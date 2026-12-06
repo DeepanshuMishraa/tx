@@ -338,7 +338,7 @@ const specs_src = [_]Spec{
     .{ .id = .session_titles, .category = .agent, .label = "Session titles", .description = "Generate a short session title from the first prompt" },
     .{ .id = .sound_level, .category = .notifications, .label = "Sound level", .description = "Choose off, on, or max sounds and terminal bells" },
     .{ .id = .prompt_history, .category = .advanced, .label = "Prompt history", .description = "Save accepted prompts and slash commands for composer history" },
-    .{ .id = .rex_session_rename, .category = .advanced, .label = "Rex session names", .description = "In a Rex tab, name the Rex session after the chat title when Rex lets agents rename sessions" },
+    .{ .id = .rex_session_rename, .category = .advanced, .label = "Rex session names", .description = "In a Rex tab, name the Rex session after the project folder once, at launch" },
 };
 
 const on_off_options = packed_words.pack(.{ "off", "on" });

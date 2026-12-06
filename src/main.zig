@@ -809,7 +809,7 @@ const App = struct {
     /// title from the first prompt of a fresh session.
     session_title_generation: bool = true,
     /// Resolved `rex_session_rename` preference: name the Rex session after
-    /// the main chat's title when Rex lets agents rename sessions.
+    /// the project folder once, at launch (T3 mode), or after the chat title.
     rex_session_rename_enabled: bool = true,
     /// Resolved `cache_warming` preference: ping a waiting Claude
     /// conversation's prompt cache so it stays alive.
@@ -3908,6 +3908,8 @@ const App = struct {
     /// Draws a T3 tool call as the transcript's own tool row.
     pub fn applyT3ToolLifecycle(self: *App, event: types.ToolLifecycleEvent) !void {
         _ = try shell_runtime.applyToolLifecycle(self.alloc, &self.shell, event);
+        // A running command row reads its command, as native rows do.
+        if (event == .authoritative_started) self.shell.nameStartedCommand(self.alloc, self.toolRegistry(self.screenAgent()), self.workspace_root, null, event.authoritative_started);
         self.shell.render_requests.request(.transcript);
     }
 

@@ -4057,6 +4057,8 @@ pub fn Runtime(comptime App: type) type {
         }
 
         fn requestRexRename(app: *App, agent: *AppAgent) void {
+            // In T3 mode the session keeps the project folder name Tx gave it at launch.
+            if (comptime @hasField(App, "t3_session")) if (app.t3_session.active()) return;
             const title = cachedSessionTitle(agent) orelse return;
             app.rex_rename.request(app.alloc, .{
                 .env = .{

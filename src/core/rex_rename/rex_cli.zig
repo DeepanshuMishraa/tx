@@ -15,7 +15,7 @@ pub const default_deadline_ms: u64 = 5000;
 const trace_scope = "rex_rename";
 const poll_step_ms: u64 = 20;
 const read_buf_bytes = 4096;
-const max_argv = 8;
+const max_argv = 20;
 
 pub const Cli = struct {
     rex_path: []const u8,

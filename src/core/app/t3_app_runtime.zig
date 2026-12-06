@@ -8,6 +8,7 @@ const ReasoningEffort = types.ReasoningEffort;
 const token_estimate = @import("../shared/token_estimate.zig");
 const pasted_blocks = @import("../input/pasted_blocks.zig");
 const list_window = @import("../shared/list_window.zig");
+const rex_workspace = @import("../rex_workspace/rex_workspace.zig");
 const connection = @import("../t3/t3.zig").connection;
 const shell_runtime = @import("../../ui/shell_runtime.zig");
 
@@ -36,14 +37,18 @@ const Config = struct {
     origin: []const u8,
     thread_id: []const u8,
     token_file: []const u8,
+    /// A read-only view of a subagent's thread, opened in a Rex pane.
+    watch: bool = false,
 
     fn fromEnvironment() ?Config {
         const origin = io_mod.getenv("FX_T3_URL");
         if (!enabled(origin)) return null;
+        const thread_id = io_mod.getenv("FX_T3_THREAD") orelse "";
         return .{
             .origin = origin orelse "",
-            .thread_id = io_mod.getenv("FX_T3_THREAD") orelse "",
+            .thread_id = thread_id,
             .token_file = io_mod.getenv("FX_T3_TOKEN_FILE") orelse "",
+            .watch = thread_id.len != 0 and equal(io_mod.getenv("FX_T3_WATCH") orelse "", "1"),
         };
     }
 };
@@ -175,6 +180,12 @@ pub const State = struct {
     initialized: bool = false,
     picker_index: usize = 0,
     picker_window_start: usize = 0,
+    rex: rex_workspace.Workspace = .{},
+    rex_started: bool = false,
+    /// The tab label last sent to Rex.
+    tab_title: std.ArrayList(u8) = .empty,
+    /// Subagents with a Rex pane: true while open, false once closed.
+    panes: std.StringHashMapUnmanaged(bool) = .empty,
     /// Answers given so far to a multi-question request, as JSON object
     /// members; T3 receives them together once the last question is answered.
     answers: std.ArrayList(u8) = .empty,
@@ -310,6 +321,9 @@ pub const State = struct {
         self.outgoing_follow_ups.deinit(alloc);
         self.live_reply.deinit(alloc);
         self.answers.deinit(alloc);
+        self.rex.deinit();
+        self.tab_title.deinit(alloc);
+        freeIds(alloc, &self.panes);
         self.answers_request.deinit(alloc);
         self.* = .{};
     }
@@ -317,6 +331,20 @@ pub const State = struct {
     pub fn tick(self: *State, app: anytype) !void {
         if (!self.active() or app.shell.render_requests.hasReason(.first_frame)) return;
         const io = io_mod.getIo();
+        if (!self.rex_started) {
+            self.rex_started = true;
+            self.rex.init(app.alloc, .{
+                .rex = .{
+                    .rex_bin_dir = io_mod.getenv("REX_BIN_DIR"),
+                    .rex_block = io_mod.getenv("REX_BLOCK"),
+                    .rex_server = io_mod.getenv("REX_SERVER"),
+                },
+                .t3_url = io_mod.getenv("FX_T3_URL"),
+            }, app.workspace_root);
+            // Once per launch; a watcher pane shares its parent's session.
+            const label = rex_workspace.sessionLabel(app.workspace_root);
+            if (app.rex_session_rename_enabled and !self.config.?.watch and label.len != 0) _ = self.rex.send(.{ .name_session = label });
+        }
         if (self.config.?.thread_id.len == 0 and !self.discovery_started) {
             self.discovery = try io.concurrent(discoverThreads, .{ self, app.alloc, io, self.config.? });
             self.discovery_started = true;
@@ -363,6 +391,7 @@ pub const State = struct {
             defer if (previous) |*old| old.deinit();
             self.projection = value;
             try self.renderMessages(app, value, if (previous) |old| old.value else .null);
+            try self.syncRex(app.alloc, value.value);
             const settled = isSettled(field(value.value, "thread"));
             if (settled and !self.thread_settled and self.settlement == null) {
                 try notice(app, "This thread is settled. Use /unsettle to continue, or /settle to open a fresh chat.", false);
@@ -770,6 +799,19 @@ pub const State = struct {
         if (equal(trimmed, "/help")) return false;
         const command_end = std.mem.indexOfAny(u8, trimmed, " \t\r\n") orelse trimmed.len;
         if (equal(trimmed[0..command_end], "/sound")) return false;
+        if (self.config.?.watch) {
+            if (trimmed.len != 0) try notice(app, "This pane only shows a subagent's work and closes when it finishes. Write to the agent in the thread's pane.", false);
+            return true;
+        }
+        if (equal(trimmed, "/new") and self.rex.available()) {
+            // In Rex every thread gets its own tab.
+            if (self.rex.send(.{ .open_tab = "" })) {
+                clearComposer(app);
+            } else {
+                try notice(app, "Rex did not take the new tab. Try /new again.", true);
+            }
+            return true;
+        }
         if (self.pendingRequest()) |request| {
             if (trimmed.len == 0) {
                 const view = self.picker(text, app.workspace_root) orelse return true;
@@ -1448,6 +1490,36 @@ pub const State = struct {
                 self.summarized.putAssumeCapacity(try app.alloc.dupe(u8, run_id), {});
             }
             return;
+        }
+    }
+
+    /// Names this Rex tab after the thread and gives each running subagent a
+    /// pane that closes when it finishes. Queues work; never waits on Rex.
+    fn syncRex(self: *State, alloc: Allocator, projection: Value) !void {
+        if (!self.rex.available() or self.config.?.watch) return;
+        const title = string(field(field(projection, "thread"), "title"));
+        if (title.len != 0 and !equal(title, "New thread") and !equal(title, self.tab_title.items)) {
+            if (self.rex.send(.{ .name_tab = title })) {
+                self.tab_title.clearRetainingCapacity();
+                try self.tab_title.appendSlice(alloc, title);
+            }
+        }
+        for (array(field(projection, "subagents"))) |entry| {
+            const id = string(field(entry, "id"));
+            const child = string(field(entry, "childThreadId"));
+            if (id.len == 0 or child.len == 0) continue;
+            const running = t3.activity.itemState(entry) == .running;
+            if (self.panes.getPtr(id)) |open| {
+                if (open.* and !running) {
+                    _ = self.rex.send(.{ .close_pane = id });
+                    open.* = false;
+                }
+                continue;
+            }
+            if (!running or self.panes.count() == max_displayed_messages) continue;
+            try self.panes.ensureUnusedCapacity(alloc, 1);
+            if (!self.rex.send(.{ .open_pane = .{ .key = id, .thread_id = child } })) continue;
+            self.panes.putAssumeCapacity(try alloc.dupe(u8, id), true);
         }
     }
 
