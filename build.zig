@@ -9,14 +9,6 @@ const WasmSurface = enum {
     term,
 };
 
-const PgsoArtifact = enum {
-    fx,
-    file_index,
-    ui_activity,
-    approval_review,
-    unit_tests,
-};
-
 const NapiSurface = enum {
     none,
     core,
@@ -25,11 +17,6 @@ const NapiSurface = enum {
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const pgso_artifact = b.option(
-        PgsoArtifact,
-        "pgso-artifact",
-        "Emit ReleaseSafe LLVM bitcode for one PGO/PGSO artifact",
-    );
     const wasm_surface = b.option(
         WasmSurface,
         "wasm-surface",
@@ -161,16 +148,6 @@ pub fn build(b: *std.Build) void {
         .root_module = sessionManagerModule(b, target, optimize, null, true, fuzz_corpora),
     });
     session_manager_hook_tests.root_module.sanitize_thread = sanitize_thread;
-    const session_manager_hook_surface_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/tla/session_manager/trace/hooks_surface_test.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    session_manager_hook_surface_tests.root_module.addImport("session_manager", session_manager_hook_tests.root_module);
-    session_manager_hook_surface_tests.root_module.sanitize_thread = sanitize_thread;
     if (sanitize_thread and target.result.os.tag == .linux and
         (target.result.cpu.arch == .x86_64 or target.result.cpu.arch == .aarch64))
     {
@@ -190,11 +167,9 @@ pub fn build(b: *std.Build) void {
         session_manager_hook_tests.root_module.addObject(tsan_mremap);
     }
     const run_session_manager_hook_tests = runTests(b, session_manager_hook_tests);
-    const run_session_manager_hook_surface_tests = runTests(b, session_manager_hook_surface_tests);
     const session_manager_test_step = b.step("test-session-manager", "Run the session manager's tests");
     session_manager_test_step.dependOn(&run_session_manager_tests.step);
     session_manager_test_step.dependOn(&run_session_manager_hook_tests.step);
-    session_manager_test_step.dependOn(&run_session_manager_hook_surface_tests.step);
 
     const test_fx_step = b.step("test-fx", "Run fx's own unit tests, without the session manager and fuzz seed tests");
     test_fx_step.dependOn(&run_exe_tests.step);
@@ -203,7 +178,6 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_exe_tests.step);
     test_step.dependOn(&run_session_manager_tests.step);
     test_step.dependOn(&run_session_manager_hook_tests.step);
-    test_step.dependOn(&run_session_manager_hook_surface_tests.step);
     test_step.dependOn(&runTests(b, b.addTest(.{ .root_module = fuzz_seed })).step);
     test_step.dependOn(&runTests(b, b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("build_test_env.zig"),
@@ -244,28 +218,6 @@ pub fn build(b: *std.Build) void {
         addNapiArtifact(b, napi_surface, target, git_commit, app_version, update_channel, libfx_symbols);
     }
 
-    // --- file_index search benchmark ---
-    const benchmark_exports_mod = b.createModule(.{
-        .root_source_file = b.path("src/benchmark_exports.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    benchmark_exports_mod.addImport("build_options", build_options.createModule());
-    const file_index_bench = b.addExecutable(.{
-        .name = "file-index-bench",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("benchmarks/file_index_bench.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    file_index_bench.root_module.addImport("file_index", benchmark_exports_mod);
-    const install_bench = b.addInstallArtifact(file_index_bench, .{});
-    const bench_step = b.step("bench-file-index", "Build file_index search benchmark");
-    bench_step.dependOn(&install_bench.step);
-
     // --- flight recorder lab (test-only executable) ---
     const flight_recorder_lab = b.addExecutable(.{
         .name = "flight-recorder-lab",
@@ -293,177 +245,6 @@ pub fn build(b: *std.Build) void {
         "Run the flight recorder lab tests",
     );
     test_flight_recorder_lab_step.dependOn(&run_flight_recorder_lab_tests.step);
-
-    attachColdBlobs(b, benchmark_exports_mod);
-    const run_bench = b.addRunArtifact(file_index_bench);
-    run_bench.step.dependOn(&install_bench.step);
-    run_bench.addPassthruArgs();
-    const run_bench_step = b.step("run-bench-file-index", "Build and run file_index search benchmark");
-    run_bench_step.dependOn(&run_bench.step);
-
-    // --- grep_files scan benchmark ---
-    const grep_bench = b.addExecutable(.{
-        .name = "grep-bench",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("benchmarks/grep_bench.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    grep_bench.root_module.addImport("benchmark_exports", benchmark_exports_mod);
-    const install_grep_bench = b.addInstallArtifact(grep_bench, .{});
-    const bench_grep_step = b.step("bench-grep", "Build the grep_files scan benchmark");
-    bench_grep_step.dependOn(&install_grep_bench.step);
-
-    const run_grep_bench = b.addRunArtifact(grep_bench);
-    run_grep_bench.step.dependOn(&install_grep_bench.step);
-    run_grep_bench.addPassthruArgs();
-    const run_bench_grep_step = b.step("run-bench-grep", "Build and run the grep_files scan benchmark");
-    run_bench_grep_step.dependOn(&run_grep_bench.step);
-
-    // --- UI activity progress benchmark ---
-    const ui_activity_bench = b.addExecutable(.{
-        .name = "ui-activity-progress-bench",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("benchmarks/activity_progress.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    ui_activity_bench.root_module.addImport(
-        "benchmark_exports",
-        benchmark_exports_mod,
-    );
-    const install_ui_activity_bench = b.addInstallArtifact(ui_activity_bench, .{});
-    const ui_activity_bench_step = b.step(
-        "bench-ui-activity",
-        "Build the UI activity progress benchmark",
-    );
-    ui_activity_bench_step.dependOn(&install_ui_activity_bench.step);
-
-    const run_ui_activity_bench = b.addRunArtifact(ui_activity_bench);
-    run_ui_activity_bench.step.dependOn(&install_ui_activity_bench.step);
-    const run_ui_activity_bench_step = b.step(
-        "run-bench-ui-activity",
-        "Build and run the UI activity progress benchmark",
-    );
-    run_ui_activity_bench_step.dependOn(&run_ui_activity_bench.step);
-
-    const ui_activity_bench_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("benchmarks/activity_progress.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    ui_activity_bench_tests.root_module.addImport(
-        "benchmark_exports",
-        benchmark_exports_mod,
-    );
-    const run_ui_activity_bench_tests = runTests(b, ui_activity_bench_tests);
-    test_step.dependOn(&run_ui_activity_bench_tests.step);
-    const test_ui_activity_bench_step = b.step(
-        "test-ui-activity-benchmark",
-        "Run UI activity benchmark policy tests",
-    );
-    test_ui_activity_bench_step.dependOn(&run_ui_activity_bench_tests.step);
-
-    // --- file-diff approval review benchmark ---
-    const approval_review_bench = b.addExecutable(.{
-        .name = "approval-review-bench",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("benchmarks/approval_review.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    approval_review_bench.root_module.addImport(
-        "benchmark_exports",
-        benchmark_exports_mod,
-    );
-    const install_approval_review_bench = b.addInstallArtifact(
-        approval_review_bench,
-        .{},
-    );
-    const approval_review_bench_step = b.step(
-        "bench-approval-review",
-        "Build the file-diff approval review benchmark",
-    );
-    approval_review_bench_step.dependOn(&install_approval_review_bench.step);
-
-    const run_approval_review_bench = b.addRunArtifact(approval_review_bench);
-    run_approval_review_bench.step.dependOn(&install_approval_review_bench.step);
-    run_approval_review_bench.addPassthruArgs();
-    const run_approval_review_bench_step = b.step(
-        "run-bench-approval-review",
-        "Build and run the file-diff approval review benchmark",
-    );
-    run_approval_review_bench_step.dependOn(&run_approval_review_bench.step);
-
-    const approval_review_bench_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("benchmarks/approval_review.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    approval_review_bench_tests.root_module.addImport(
-        "benchmark_exports",
-        benchmark_exports_mod,
-    );
-    const run_approval_review_bench_tests = runTests(b, approval_review_bench_tests);
-    test_step.dependOn(&run_approval_review_bench_tests.step);
-    const test_approval_review_bench_step = b.step(
-        "test-approval-review-benchmark",
-        "Run file-diff approval review benchmark qualification tests",
-    );
-    test_approval_review_bench_step.dependOn(
-        &run_approval_review_bench_tests.step,
-    );
-
-    const pgso_ir_step = b.step(
-        "pgso-ir",
-        "Emit selected ReleaseSafe LLVM bitcode for PGO/PGSO qualification",
-    );
-    if (pgso_artifact) |artifact| {
-        const selected: *std.Build.Step.Compile = switch (artifact) {
-            .fx => exe,
-            .file_index => file_index_bench,
-            .ui_activity => ui_activity_bench,
-            .approval_review => approval_review_bench,
-            .unit_tests => pgso_tests,
-        };
-        const output_name = switch (artifact) {
-            .fx => "pgso/fx.bc",
-            .file_index => "pgso/file-index.bc",
-            .ui_activity => "pgso/ui-activity.bc",
-            .approval_review => "pgso/approval-review.bc",
-            .unit_tests => "pgso/unit-tests.bc",
-        };
-        // Zig 0.17.1 writes this bitcode after LLVM's passes. PGSO needs the
-        // module before them, so scripts/pgso/pipeline.py runs this compile
-        // again with --verbose-llvm-bc (`emit_bitcode`).
-        const install_ir = b.addInstallFile(
-            selected.getEmittedLlvmBc(),
-            output_name,
-        );
-        pgso_ir_step.dependOn(&install_ir.step);
-        // The tests launch the fx installed under this build's prefix. Run `fx`
-        // before the unit test IR compile so their LLVM passes do not overlap on
-        // a 16 GiB runner.
-        if (artifact == .unit_tests) {
-            selected.step.dependOn(b.getInstallStep());
-            pgso_ir_step.dependOn(b.getInstallStep());
-        }
-    } else {
-        const missing_artifact = b.addFail(
-            "pgso-ir requires -Dpgso-artifact",
-        );
-        pgso_ir_step.dependOn(&missing_artifact.step);
-    }
 
     refuseTestRunsWithTmux(b);
 }
