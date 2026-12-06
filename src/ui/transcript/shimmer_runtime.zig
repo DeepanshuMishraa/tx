@@ -1,0 +1,995 @@
+// Activity rendering is surface-owned.
+
+const std = @import("std");
+const debug_trace = @import("../../core/shared/debug_trace.zig");
+const display_width = @import("../../core/shared/display_width.zig");
+const render_request = @import("../render_request.zig");
+const ui_render = @import("../render.zig");
+const render_engine = @import("../render_engine.zig");
+const transcript_blocks = render_engine.transcript_blocks;
+const vt_emulator = @import("../../core/terminal/engine.zig");
+
+const frame_surface = render_engine.frame_surface;
+const paint_plan = render_engine.paint_plan;
+
+const surface_shimmer_paint_trace_fmt = "shimmer_surface_paint row={d} visible={s} over_footer={s} label_bytes={d} label_hash={x}";
+
+pub const ActivityPaintInput = struct {
+    label: []const u8,
+    tool_label: ?[]const u8 = null,
+    shimmer_pos: i16,
+    style: ActivityPaintStyle = .thinking,
+    /// Wall-clock blink state synced to the elapsed counter; null falls back
+    /// to the frame-phase blink.
+    thinking_blink: ?bool = null,
+};
+
+pub const ActivityPaintStyle = enum {
+    thinking,
+    /// `thinking`'s bullet, color, and blink with a still label, for a
+    /// status that is not the thinking row itself.
+    live,
+    tool_marker,
+    neutral,
+    warning,
+    success,
+    danger,
+};
+
+fn activityRowLabel(label: []const u8) []const u8 {
+    var end = label.len;
+    if (std.mem.findScalar(u8, label, '\n')) |idx| end = @min(end, idx);
+    if (std.mem.findScalar(u8, label, '\r')) |idx| end = @min(end, idx);
+    return label[0..end];
+}
+
+fn omissionMarker(cols: u16) []const u8 {
+    return switch (cols) {
+        0 => "",
+        1 => ".",
+        2 => "..",
+        else => "...",
+    };
+}
+
+const ActivityLabelPreview = struct {
+    bytes: []const u8,
+    allocation: ?[]u8 = null,
+
+    fn deinit(self: ActivityLabelPreview, alloc: std.mem.Allocator) void {
+        if (self.allocation) |allocation| alloc.free(allocation);
+    }
+};
+
+fn previewActivityRowLabel(alloc: std.mem.Allocator, label: []const u8, cols: u16) !ActivityLabelPreview {
+    const row = activityRowLabel(label);
+    if (display_width.visibleWidthIgnoringAnsi(row) <= cols) return .{ .bytes = row };
+
+    const marker = omissionMarker(cols);
+    const prefix = display_width.cutPrefixIgnoringAnsi(row, @as(usize, cols) - marker.len);
+    // A link that the cut leaves open would take in the marker, so it closes first.
+    const close: []const u8 = if (transcript_blocks.linkOpenAfter(prefix)) transcript_blocks.link_close else "";
+    const allocation = try alloc.alloc(u8, prefix.len + close.len + marker.len);
+    @memcpy(allocation[0..prefix.len], prefix);
+    @memcpy(allocation[prefix.len..][0..close.len], close);
+    @memcpy(allocation[prefix.len + close.len ..], marker);
+    return .{ .bytes = allocation, .allocation = allocation };
+}
+
+fn appendStaticActivityLine(
+    alloc: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    prefix: []const u8,
+    continuation_indent_width: usize,
+    chunk: []const u8,
+    first: bool,
+) !void {
+    if (!first) try out.append(alloc, '\n');
+    if (first) {
+        try out.appendSlice(alloc, prefix);
+    } else {
+        try out.appendNTimes(alloc, ' ', continuation_indent_width);
+    }
+    try out.appendSlice(alloc, chunk);
+}
+
+fn wrappedStaticActivityLabel(
+    alloc: std.mem.Allocator,
+    label: []const u8,
+    cols: u16,
+    max_rows: u16,
+    preserve_trailing_context: bool,
+) !ActivityLabelPreview {
+    const row = activityRowLabel(label);
+    if (max_rows <= 1 or display_width.visibleWidthIgnoringAnsi(row) <= cols) {
+        return previewActivityRowLabel(alloc, row, cols);
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+
+    const safe_cols = @max(@as(usize, cols), 1);
+    const prefix_end = display_width.statusPrefixEnd(row);
+    const prefix = row[0..prefix_end];
+    const prefix_width = display_width.visibleWidthIgnoringAnsi(prefix);
+    const continuation_indent_width = @max(prefix_width, 1);
+    var remaining = row[prefix_end..];
+    var row_count: u16 = 0;
+    var first = true;
+    while (remaining.len > 0 and row_count < max_rows) {
+        const indent_width = if (first) prefix_width else continuation_indent_width;
+        const available = if (safe_cols > indent_width) safe_cols - indent_width else 1;
+        const last_row = row_count + 1 == max_rows;
+        if (last_row and display_width.visibleWidthIgnoringAnsi(remaining) > available) {
+            const marker = omissionMarker(@intCast(@min(available, std.math.maxInt(u16))));
+            const content_width = available -| marker.len;
+            // `remaining` is always the end of `row`, so `row` up to it is the
+            // text the rows above drew. A link that it leaves open would take
+            // in the marker, so it closes first.
+            const drawn = row[0 .. row.len - remaining.len];
+            if (preserve_trailing_context) {
+                const suffix = display_width.suffixByWidthIgnoringAnsi(remaining, content_width);
+                try appendStaticActivityLine(alloc, &out, prefix, continuation_indent_width, "", first);
+                if (transcript_blocks.linkOpenAfter(drawn)) try out.appendSlice(alloc, transcript_blocks.link_close);
+                try out.appendSlice(alloc, marker);
+                // The kept end starts where `row` still has a link open, which
+                // the cut left out, so it opens again after the marker. A
+                // kept end too narrow to draw anything is left out whole: it
+                // holds only escapes and zero-width marks, which would open a
+                // link with no text, close one again, or join the marker.
+                if (display_width.visibleWidthIgnoringAnsi(suffix) > 0) {
+                    if (transcript_blocks.openLinkAfter(row[0 .. row.len - suffix.len])) |open| try out.appendSlice(alloc, open);
+                    try out.appendSlice(alloc, suffix);
+                }
+            } else {
+                // A character wider than the room before the marker stays
+                // out, so the row keeps its width; the marker says the rest
+                // is cut.
+                const chunk = display_width.wrapCutIgnoringAnsi(remaining, content_width);
+                try appendStaticActivityLine(alloc, &out, prefix, continuation_indent_width, chunk, first);
+                if (transcript_blocks.linkOpenAfter(row[0 .. drawn.len + chunk.len])) {
+                    try out.appendSlice(alloc, transcript_blocks.link_close);
+                }
+                try out.appendSlice(alloc, marker);
+            }
+            remaining = "";
+        } else {
+            var chunk = display_width.wrapCutIgnoringAnsi(remaining, available);
+            if (chunk.len == 0) {
+                const unit = display_width.displayUnitAt(remaining, 0);
+                chunk = remaining[0..unit.byte_len];
+            }
+            try appendStaticActivityLine(alloc, &out, prefix, continuation_indent_width, chunk, first);
+            remaining = display_width.trimBreakWhitespace(remaining[chunk.len..]);
+        }
+        row_count += 1;
+        first = false;
+    }
+
+    if (row.len == 0) try out.appendSlice(alloc, row);
+    const allocation = try out.toOwnedSlice(alloc);
+    return .{ .bytes = allocation, .allocation = allocation };
+}
+
+pub fn paintActivityIntoSurface(
+    surface: *frame_surface.FrameSurface,
+    input: ActivityPaintInput,
+) !paint_plan.ActivityPaintResult {
+    return switch (surface.plan.activity) {
+        .none => .{ .painted = false, .row = 0, .overlay = false },
+        .transient_row => |activity| blk: {
+            if (activity.tool_row) |tool_row| {
+                const tool_label = input.tool_label orelse return error.MissingToolActivityLabel;
+                _ = try paintPlannedActivityRow(surface, .{
+                    .label = tool_label,
+                    .shimmer_pos = input.shimmer_pos,
+                    .style = .tool_marker,
+                }, tool_row, false);
+            }
+            const primary = if (activity.tool_row == null) if (input.tool_label) |tool_label|
+                ActivityPaintInput{
+                    .label = tool_label,
+                    .shimmer_pos = input.shimmer_pos,
+                    .style = .tool_marker,
+                }
+            else
+                input else input;
+            break :blk try paintPlannedActivityRow(surface, primary, activity.row, false);
+        },
+        .overlay_entry => |row| try paintPlannedActivityRow(surface, input, row, true),
+    };
+}
+
+fn paintPlannedActivityRow(
+    surface: *frame_surface.FrameSurface,
+    input: ActivityPaintInput,
+    row: u16,
+    overlay: bool,
+) !paint_plan.ActivityPaintResult {
+    if (overlay) {
+        if (!surface.plan.transcript_band.containsRow(row)) return error.WriteOutsideBand;
+    } else {
+        if (!surface.plan.activity_band.containsRow(row)) return error.WriteOutsideBand;
+    }
+
+    traceSurfaceShimmerPaint(surface, row, input.label);
+
+    const max_rows = if (overlay)
+        @as(u16, 1)
+    else
+        surface.plan.activity_band.bottom -| row +| 1;
+    const static_status = switch (input.style) {
+        .live, .neutral, .warning, .success, .danger => true,
+        .thinking, .tool_marker => false,
+    };
+    const preserve_trailing_context = switch (input.style) {
+        .warning, .danger => true,
+        .thinking, .live, .tool_marker, .neutral, .success => false,
+    };
+    const preview = if (static_status)
+        try wrappedStaticActivityLabel(
+            surface.alloc,
+            input.label,
+            surface.cols,
+            max_rows,
+            preserve_trailing_context,
+        )
+    else
+        try previewActivityRowLabel(surface.alloc, input.label, surface.cols);
+    defer preview.deinit(surface.alloc);
+    var buf: [4096]u8 = undefined;
+    const text = switch (input.style) {
+        .thinking, .live => writeThinkingBlinkText(
+            &buf,
+            preview.bytes,
+            input.thinking_blink orelse render_request.markerBlinkVisible(input.shimmer_pos),
+        ),
+        .tool_marker => writeToolMarkerBlinkText(&buf, preview.bytes, input.shimmer_pos),
+        .neutral => writeStaticStyledText(&buf, preview.bytes, ui_render.dim_style),
+        .warning => writeStaticStyledText(&buf, preview.bytes, ui_render.warning_style),
+        .success => writeStaticStyledText(&buf, preview.bytes, ui_render.green_style),
+        .danger => writeStaticStyledText(&buf, preview.bytes, ui_render.red_style),
+    };
+    const result = if (static_status and max_rows > 1)
+        try surface.writeAnsiBandNoWrap(
+            row,
+            max_rows,
+            text,
+            .activity,
+            if (overlay) .activity_over_transcript else .same_owner,
+        )
+    else
+        try surface.writeAnsiBandNoWrap(
+            row,
+            1,
+            text,
+            .activity,
+            if (overlay) .activity_over_transcript else .same_owner,
+        );
+    std.debug.assert(result.rows_touched <= max_rows);
+
+    return .{
+        .painted = true,
+        .row = row,
+        .overlay = overlay,
+    };
+}
+
+fn writeThinkingBlinkText(out: []u8, label: []const u8, marker_visible: bool) []const u8 {
+    const marker = "•";
+    if (!std.mem.startsWith(u8, label, marker)) {
+        return writeStaticStyledText(out, label, ui_render.dim_style);
+    }
+    var w: std.Io.Writer = .fixed(out);
+    if (marker_visible) {
+        w.print("{s}{s}{s}", .{ ui_render.accent_style, marker, ui_render.reset_style }) catch return label;
+    } else {
+        w.writeAll(" ") catch return label;
+    }
+    const rest = label[marker.len..];
+    // The token suffix recedes into the muted gray; the verb and elapsed
+    // counter keep the brighter label gray.
+    if (std.mem.find(u8, rest, " (↑")) |token_suffix| {
+        w.print("{s}{s}{s}{s}{s}", .{
+            ui_render.permission_auto_style,
+            rest[0..token_suffix],
+            ui_render.dim_style,
+            rest[token_suffix..],
+            ui_render.reset_style,
+        }) catch return label;
+    } else {
+        w.print("{s}{s}{s}", .{
+            ui_render.permission_auto_style,
+            rest,
+            ui_render.reset_style,
+        }) catch return label;
+    }
+    return w.buffered();
+}
+
+test "thinking blink keeps the counter bright and dims only the token suffix" {
+    var out: [256]u8 = undefined;
+    const result = writeThinkingBlinkText(&out, "• Thinking (5s) (↑10 ↓20)", true);
+
+    const label_idx = std.mem.find(u8, result, "Thinking (5s)") orelse return error.TestUnexpectedResult;
+    const dim_idx = std.mem.find(u8, result, ui_render.dim_style) orelse return error.TestUnexpectedResult;
+    const tokens_idx = std.mem.find(u8, result, "(↑10 ↓20)") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(label_idx < dim_idx);
+    try std.testing.expect(dim_idx < tokens_idx);
+
+    const plain = writeThinkingBlinkText(&out, "• Thinking (5s)", true);
+    try std.testing.expect(std.mem.find(u8, plain, ui_render.dim_style) == null);
+}
+
+fn writeStaticStyledText(out: []u8, label: []const u8, style: []const u8) []const u8 {
+    const required = style.len + label.len + ui_render.reset_style.len;
+    if (required > out.len) return label;
+    var end: usize = 0;
+    @memcpy(out[end .. end + style.len], style);
+    end += style.len;
+    @memcpy(out[end .. end + label.len], label);
+    end += label.len;
+    @memcpy(out[end .. end + ui_render.reset_style.len], ui_render.reset_style);
+    end += ui_render.reset_style.len;
+    return out[0..end];
+}
+
+test "activity status styles paint static colored text" {
+    var buf: [128]u8 = undefined;
+    const result = writeStaticStyledText(&buf, "⚠ API error", ui_render.warning_style);
+    var expected_buf: [128]u8 = undefined;
+    const expected = std.mem.print(
+        &expected_buf,
+        "{s}⚠ API error{s}",
+        .{ ui_render.warning_style, ui_render.reset_style },
+    ) catch return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(expected, result);
+}
+
+fn writeToolMarkerBlinkText(out: []u8, label: []const u8, shimmer_pos: i16) []const u8 {
+    var marker_start: usize = 0;
+    while (marker_start < label.len and label[marker_start] == 0x1b) {
+        const ansi_end = display_width.ansiSequenceEnd(label, marker_start);
+        if (ansi_end <= marker_start) break;
+        marker_start = ansi_end;
+    }
+    const marker_unit = display_width.displayUnitAt(label, marker_start);
+    if (marker_unit.byte_len == 0) return label;
+    const marker_end = @min(marker_start + marker_unit.byte_len, label.len);
+    const marker = label[marker_start..marker_end];
+    if (!std.mem.eql(u8, marker, "●") and !std.mem.eql(u8, marker, "└")) return label;
+
+    var marker_buf: [64]u8 = undefined;
+    var marker_writer: std.Io.Writer = .fixed(&marker_buf);
+    if (render_request.markerBlinkVisible(shimmer_pos)) {
+        marker_writer.print("{s}{s}{s}", .{
+            ui_render.accent_style,
+            label[marker_start..marker_end],
+            ui_render.reset_style,
+        }) catch return label;
+    } else {
+        marker_writer.writeAll(" ") catch return label;
+    }
+    const animated_marker = marker_writer.buffered();
+    const prefix = label[0..marker_start];
+    const suffix = label[marker_end..];
+    const required = prefix.len * 2 + animated_marker.len + suffix.len + ui_render.reset_style.len;
+    if (required > out.len) return label;
+
+    var end: usize = 0;
+    @memcpy(out[end .. end + prefix.len], prefix);
+    end += prefix.len;
+    @memcpy(out[end .. end + animated_marker.len], animated_marker);
+    end += animated_marker.len;
+    @memcpy(out[end .. end + prefix.len], prefix);
+    end += prefix.len;
+    @memcpy(out[end .. end + suffix.len], suffix);
+    end += suffix.len;
+    @memcpy(out[end .. end + ui_render.reset_style.len], ui_render.reset_style);
+    end += ui_render.reset_style.len;
+    return out[0..end];
+}
+
+test "tool marker shimmer accepts the minimal final connector" {
+    var out: [256]u8 = undefined;
+    const result = writeToolMarkerBlinkText(&out, "└ Running zig build", 0);
+    try std.testing.expect(std.mem.find(u8, result, "Running zig build") != null);
+    try std.testing.expect(!std.mem.eql(u8, result, "└ Running zig build"));
+
+    const unchanged = writeToolMarkerBlinkText(&out, "├ Read runtime.zig", 0);
+    try std.testing.expectEqualStrings("├ Read runtime.zig", unchanged);
+}
+
+fn traceSurfaceShimmerPaint(surface: *const frame_surface.FrameSurface, row: u16, label: []const u8) void {
+    debug_trace.logf(
+        "paint",
+        surface_shimmer_paint_trace_fmt,
+        .{
+            row,
+            if (row >= 1 and row <= surface.rows) "true" else "false",
+            if (surface.plan.footer_band.containsRow(row)) "true" else "false",
+            label.len,
+            std.hash.Wyhash.hash(0, label),
+        },
+    );
+}
+
+fn testPlan(
+    activity: render_engine.activity_overlay.ActivityPlacement,
+    activity_band: paint_plan.FrameBand,
+) paint_plan.PaintPlan {
+    return .{
+        .layout = .{
+            .rows = 6,
+            .cols = 32,
+            .content_bottom = 4,
+            .divider_top_row = 5,
+            .input_row = 5,
+            .divider_bottom_row = 5,
+            .hint_row = 6,
+        },
+        .viewport = .{
+            .top_row = 2,
+            .bottom_row = 4,
+            .start_line = 0,
+            .partial_skip_rows = 0,
+            .line_count = 1,
+            .last_visible_row = 3,
+        },
+        .footer = .{
+            .top = 5,
+            .top_divider = 5,
+            .banner = 5,
+            .banner_active = false,
+            .input_base = 5,
+            .picker_divider = 5,
+            .picker_start = 6,
+            .bottom_divider = 5,
+            .hint = 6,
+            .total_rows = 2,
+        },
+        .activity = activity,
+        .preserved_band = .{ .top = 1, .bottom = 1, .owner = .preserved_shell },
+        .transcript_band = .{ .top = 2, .bottom = 4, .owner = .transcript },
+        .activity_band = activity_band,
+        .footer_band = .{ .top = 5, .bottom = 6, .owner = .footer },
+        .invalidation = paint_plan.FrameInvalidationSet.empty(),
+        .footer_clean_allowed = true,
+        .synchronized_update = true,
+        .cursor_target = .{ .row = 5, .col = 1, .visible = true },
+        .bottom_reserved_rows = 0,
+        .preserve_scrollback = true,
+    };
+}
+
+fn testSurface(plan: paint_plan.PaintPlan) !struct {
+    shadow: vt_emulator.Grid,
+    surface: frame_surface.FrameSurface,
+} {
+    var shadow = try vt_emulator.Grid.init(std.testing.allocator, plan.layout.cols, plan.layout.rows);
+    errdefer shadow.deinit();
+    try shadow.feed("\x1b[1;1Hshell");
+
+    var surface = try frame_surface.FrameSurface.initFromShadow(std.testing.allocator, plan, shadow);
+    errdefer surface.deinit();
+    return .{ .shadow = shadow, .surface = surface };
+}
+
+test "activity surface painter writes transient activity only on planned row" {
+    var fixtures = try testSurface(testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    ));
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{ .label = "thinking", .shimmer_pos = 0 });
+
+    try std.testing.expect(result.painted);
+    try std.testing.expect(!result.overlay);
+    try std.testing.expectEqual(@as(u16, 4), result.row);
+    try std.testing.expectEqual(@as(u21, 't'), fixtures.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.activity, fixtures.surface.cellAt(4, 1).?.owner);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(3, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.transcript, fixtures.surface.cellAt(3, 1).?.owner);
+    try std.testing.expectEqual(paint_plan.CellOwner.footer, fixtures.surface.cellAt(5, 1).?.owner);
+}
+
+test "activity surface painter clamps long transient label to one row" {
+    var plan = testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    );
+    plan.layout.cols = 8;
+    var fixtures = try testSurface(plan);
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{
+        .label = "abcdefghijklmnopqrstuvwxyz",
+        .shimmer_pos = -8,
+    });
+
+    try std.testing.expect(result.painted);
+    try std.testing.expectEqual(@as(u16, 4), result.row);
+    try std.testing.expectEqual(@as(u21, 'a'), fixtures.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, '.'), fixtures.surface.cellAt(4, 6).?.codepoint);
+    try std.testing.expectEqual(@as(u21, '.'), fixtures.surface.cellAt(4, 7).?.codepoint);
+    try std.testing.expectEqual(@as(u21, '.'), fixtures.surface.cellAt(4, 8).?.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(5, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.footer, fixtures.surface.cellAt(5, 1).?.owner);
+}
+
+test "activity surface painter wraps static status labels under marker" {
+    var plan = testPlan(
+        .{ .transient_row = .{ .row = 3, .row_count = 3, .gap_above_rows = 0 } },
+        .{ .top = 3, .bottom = 5, .owner = .activity },
+    );
+    plan.layout.rows = 7;
+    plan.layout.cols = 42;
+    plan.footer_band = .{ .top = 6, .bottom = 7, .owner = .footer };
+    plan.footer.top = 6;
+    plan.footer.top_divider = 6;
+    plan.footer.banner = 6;
+    plan.footer.input_base = 6;
+    plan.footer.picker_divider = 6;
+    plan.footer.picker_start = 7;
+    plan.footer.bottom_divider = 6;
+    plan.footer.hint = 7;
+
+    var fixtures = try testSurface(plan);
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{
+        .label = "⚠ API access denied · HTTP 403 · Provider: wafer · Your team has restricted access to this provider. Contact the owner of the account.",
+        .shimmer_pos = -8,
+        .style = .danger,
+    });
+
+    try std.testing.expect(result.painted);
+    try std.testing.expectEqual(@as(u16, 3), result.row);
+    try std.testing.expectEqual(@as(u21, '⚠'), fixtures.surface.cellAt(3, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(4, 2).?.codepoint);
+    try std.testing.expect(fixtures.surface.cellAt(4, 3).?.codepoint != ' ');
+    try std.testing.expectEqual(paint_plan.CellOwner.activity, fixtures.surface.cellAt(5, 1).?.owner);
+    try std.testing.expectEqual(paint_plan.CellOwner.footer, fixtures.surface.cellAt(6, 1).?.owner);
+    try fixtures.surface.validate();
+}
+
+test "static status truncation preserves recovery action and attempt suffix" {
+    const preview = try wrappedStaticActivityLabel(
+        std.testing.allocator,
+        "⚠ Provider unavailable · no_available_providers: No providers are currently available · retrying request in 4s · attempt 4/10",
+        32,
+        3,
+        true,
+    );
+    defer preview.deinit(std.testing.allocator);
+
+    try std.testing.expect(std.mem.startsWith(u8, preview.bytes, "⚠ Provider unavailable ·"));
+    try std.testing.expect(std.mem.find(u8, preview.bytes, "no_available_providers:") != null);
+    try std.testing.expect(std.mem.find(u8, preview.bytes, "...") != null);
+    try std.testing.expect(std.mem.endsWith(u8, preview.bytes, "attempt 4/10"));
+
+    var lines = std.mem.splitScalar(u8, preview.bytes, '\n');
+    var line_count: usize = 0;
+    while (lines.next()) |line| {
+        line_count += 1;
+        try std.testing.expect(display_width.visibleWidthIgnoringAnsi(line) <= 32);
+    }
+    try std.testing.expectEqual(@as(usize, 3), line_count);
+}
+
+test "activity label cuts close a link that the cut leaves open before the marker" {
+    const alloc = std.testing.allocator;
+    const link = "\x1b]8;;https://example.com\x1b\\";
+    const close = "\x1b]8;;\x1b\\";
+
+    // One row: the cut comes inside the link.
+    const one_row = try previewActivityRowLabel(alloc, "\u{2022} " ++ link ++ "aaaaaaaaaaaaaaaa" ++ close, 10);
+    defer one_row.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2022} " ++ link ++ "aaaaa" ++ close ++ "...", one_row.bytes);
+    // The cut falls right where the link opens: the link is the text the
+    // cut leaves out, so it neither opens nor closes before the marker.
+    const at_link = try previewActivityRowLabel(alloc, "\u{2022} aaaaa" ++ link ++ "bbbb" ++ close, 10);
+    defer at_link.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2022} aaaaa...", at_link.bytes);
+
+    // The last of 2 rows ends inside the link that the first row opened.
+    const leading = try wrappedStaticActivityLabel(alloc, "\u{2713} " ++ link ++ "aaaa bbbb cccc dddd eeee" ++ close, 10, 2, false);
+    defer leading.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2713} " ++ link ++ "aaaa\n  bbbb" ++ close ++ "...", leading.bytes);
+
+    // The marker comes before the kept end, after a row that left the link
+    // open. The kept end is still inside the link, so it opens again.
+    const trailing = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ link ++ "aaaa bbbb cccc dddd eeee ffff", 10, 2, true);
+    defer trailing.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ link ++ "aaaa\n  " ++ close ++ "..." ++ link ++ " ffff", trailing.bytes);
+
+    // The link closes in the kept end, so the end opens it again up to there.
+    const closes_in_end = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ link ++ "aaaa bbbb cccc dddd eeee ff" ++ close ++ "ff", 10, 2, true);
+    defer closes_in_end.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ link ++ "aaaa\n  " ++ close ++ "..." ++ link ++ " ff" ++ close ++ "ff", closes_in_end.bytes);
+
+    // A link that opens in the kept end opens there, as in the label.
+    const opens_in_end = try wrappedStaticActivityLabel(alloc, "\u{26a0} aaaa bbbb cccc dddd eeee f" ++ link ++ "fff", 10, 2, true);
+    defer opens_in_end.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} aaaa\n  ... f" ++ link ++ "fff", opens_in_end.bytes);
+
+    // The link the kept end opens is the one open where it starts, in the
+    // label: here one that opens in the part the cut leaves out...
+    const opens_in_middle = try wrappedStaticActivityLabel(alloc, "\u{26a0} aaaa bbbb " ++ link ++ "cccc dddd eeee ffff", 10, 2, true);
+    defer opens_in_middle.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} aaaa\n  ..." ++ link ++ " ffff", opens_in_middle.bytes);
+    // ...and one that takes the place of the drawn row's link there.
+    const other = "\x1b]8;;https://other.example\x1b\\";
+    const replaced_in_middle = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ link ++ "aaaa bbbb " ++ other ++ "cccc dddd eeee ffff", 10, 2, true);
+    defer replaced_in_middle.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ link ++ "aaaa\n  " ++ close ++ "..." ++ other ++ " ffff", replaced_in_middle.bytes);
+
+    // The link opens again with its own parameters and terminator.
+    const bel_trailing_link = "\x1b]8;id=1;https://example.com\x07";
+    const bel_trailing = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ bel_trailing_link ++ "aaaa bbbb cccc dddd eeee ffff", 10, 2, true);
+    defer bel_trailing.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ bel_trailing_link ++ "aaaa\n  " ++ close ++ "..." ++ bel_trailing_link ++ " ffff", bel_trailing.bytes);
+
+    // At 5 columns the last row has room for the marker alone, so no kept
+    // end is drawn and no link opens after the marker.
+    const narrow = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ link ++ "aaaa bbbb cccc", 5, 2, true);
+    defer narrow.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ link ++ "aaa\n  " ++ close ++ "...", narrow.bytes);
+
+    // At 6 columns the kept end has room for 1 column, so a 2-column last
+    // character stays out, and what comes after it draws nothing: a link
+    // that opens, a link that closes, or a combining mark. None of it comes
+    // after the marker.
+    const opens_after_wide = try wrappedStaticActivityLabel(alloc, "\u{26a0} aaaa bbbb \u{6f22}" ++ link, 6, 2, true);
+    defer opens_after_wide.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} aaaa\n  ...", opens_after_wide.bytes);
+    const closes_after_wide = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ link ++ "aaaa bbbb \u{6f22}" ++ close, 6, 2, true);
+    defer closes_after_wide.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ link ++ "aaaa\n  " ++ close ++ "...", closes_after_wide.bytes);
+    const mark_after_wide = try wrappedStaticActivityLabel(alloc, "\u{26a0} aaaa bbbb \u{6f22}\u{0301}", 6, 2, true);
+    defer mark_after_wide.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} aaaa\n  ...", mark_after_wide.bytes);
+    // A mark whose character the cut left out stays out with it, also when
+    // the kept end draws text after it.
+    const mark_then_text = try wrappedStaticActivityLabel(alloc, "\u{26a0} aaaa bbbb \u{6f22}\u{0301}x", 6, 2, true);
+    defer mark_then_text.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} aaaa\n  ...x", mark_then_text.bytes);
+
+    // A link closed before the cut gets no second close.
+    const closed = try previewActivityRowLabel(alloc, "\u{2022} " ++ link ++ "aa" ++ close ++ " bbbbbbbbbbbb", 10);
+    defer closed.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2022} " ++ link ++ "aa" ++ close ++ " bb...", closed.bytes);
+
+    // The link opens in the last row's own text, so the rows above do not
+    // show it, and it is still open at the cut.
+    const own_row = try wrappedStaticActivityLabel(alloc, "\u{2713} aaaa b" ++ link ++ "bbb cccc dddd eeee", 10, 2, false);
+    defer own_row.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2713} aaaa\n  b" ++ link ++ "bbb" ++ close ++ "...", own_row.bytes);
+
+    // The link closes in the part that the cut leaves out, but it is open
+    // where the marker goes, so it still closes before the marker.
+    const middle = try wrappedStaticActivityLabel(alloc, "\u{26a0} " ++ link ++ "aaaa bbbb cccc" ++ close ++ " dddd eeee ffff", 10, 2, true);
+    defer middle.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{26a0} " ++ link ++ "aaaa\n  " ++ close ++ "... ffff", middle.bytes);
+
+    // A link with parameters that ends in BEL instead of ST.
+    const bel_link = "\x1b]8;id=1;https://example.com\x07";
+    const bel = try previewActivityRowLabel(alloc, "\u{2022} " ++ bel_link ++ "aaaaaaaaaaaaaaaa", 10);
+    defer bel.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2022} " ++ bel_link ++ "aaaaa" ++ close ++ "...", bel.bytes);
+}
+
+test "a cut activity label draws no character wider than the room before its marker" {
+    const alloc = std.testing.allocator;
+    // At 6 columns the last row has 1 column before "...", and "漢" takes 2.
+    const wide = try wrappedStaticActivityLabel(alloc, "\u{2713} aaaa \u{6f22}\u{5b57}\u{6f22}\u{5b57}", 6, 2, false);
+    defer wide.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2713} aaaa\n  ...", wide.bytes);
+    var rows = std.mem.splitScalar(u8, wide.bytes, '\n');
+    while (rows.next()) |row| try std.testing.expect(display_width.visibleWidthIgnoringAnsi(row) <= 6);
+
+    // A narrow character that fits still comes before the marker.
+    const narrow = try wrappedStaticActivityLabel(alloc, "\u{2713} aaaa bcdefghij", 6, 2, false);
+    defer narrow.deinit(alloc);
+    try std.testing.expectEqualStrings("\u{2713} aaaa\n  b...", narrow.bytes);
+}
+
+test "static status truncation preserves leading context for non-error statuses" {
+    const preview = try wrappedStaticActivityLabel(
+        std.testing.allocator,
+        "✓ Recovered · resumed after provider retry · later details are omitted",
+        24,
+        2,
+        false,
+    );
+    defer preview.deinit(std.testing.allocator);
+
+    try std.testing.expect(std.mem.startsWith(u8, preview.bytes, "✓ Recovered · resumed"));
+    try std.testing.expect(std.mem.endsWith(u8, preview.bytes, "..."));
+    try std.testing.expect(std.mem.find(u8, preview.bytes, "later details") == null);
+}
+
+test "activity surface painter breaks static status rows at word boundaries" {
+    var plan = testPlan(
+        .{ .transient_row = .{ .row = 3, .row_count = 2, .gap_above_rows = 0 } },
+        .{ .top = 3, .bottom = 4, .owner = .activity },
+    );
+    plan.layout.cols = 12;
+    var fixtures = try testSurface(plan);
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{
+        .label = "⚠ aaaaaa bbbb",
+        .shimmer_pos = -8,
+        .style = .danger,
+    });
+
+    try std.testing.expect(result.painted);
+    try std.testing.expectEqual(@as(u21, '⚠'), fixtures.surface.cellAt(3, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, 'a'), fixtures.surface.cellAt(3, 8).?.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(3, 10).?.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(4, 2).?.codepoint);
+    try std.testing.expectEqual(@as(u21, 'b'), fixtures.surface.cellAt(4, 3).?.codepoint);
+    try std.testing.expectEqual(@as(u21, 'b'), fixtures.surface.cellAt(4, 6).?.codepoint);
+    try fixtures.surface.validate();
+}
+
+test "activity surface painter falls back to the tool label when the stack cannot fit" {
+    var fixtures = try testSurface(testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    ));
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    _ = try paintActivityIntoSurface(&fixtures.surface, .{
+        .label = "• Thinking",
+        .tool_label = "● Running read_file",
+        .shimmer_pos = 0,
+    });
+
+    var row: std.ArrayList(u8) = .empty;
+    defer row.deinit(std.testing.allocator);
+    var target = try fixtures.surface.copyToTargetGrid(std.testing.allocator);
+    defer target.deinit();
+    try target.rowText(4, &row);
+    try std.testing.expect(std.mem.find(u8, row.items, "Running read_file") != null);
+    try std.testing.expect(std.mem.find(u8, row.items, "Thinking") == null);
+}
+
+test "activity surface painter uses width-fitting omission markers" {
+    const Case = struct {
+        cols: u16,
+        marker: []const u8,
+    };
+    const cases = [_]Case{
+        .{ .cols = 1, .marker = "." },
+        .{ .cols = 2, .marker = ".." },
+        .{ .cols = 3, .marker = "..." },
+    };
+
+    for (cases) |case| {
+        var plan = testPlan(
+            .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+            .{ .top = 4, .bottom = 4, .owner = .activity },
+        );
+        plan.layout.cols = case.cols;
+        var fixtures = try testSurface(plan);
+        defer fixtures.surface.deinit();
+        defer fixtures.shadow.deinit();
+
+        const result = try paintActivityIntoSurface(&fixtures.surface, .{
+            .label = "\x1b[1mabcdefg\x1b[0m",
+            .shimmer_pos = -8,
+        });
+
+        try std.testing.expect(result.painted);
+        for (case.marker, 0..) |byte, index| {
+            try std.testing.expectEqual(@as(u21, byte), fixtures.surface.cellAt(4, @intCast(index + 1)).?.codepoint);
+        }
+        try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(5, 1).?.codepoint);
+        try std.testing.expectEqual(paint_plan.CellOwner.footer, fixtures.surface.cellAt(5, 1).?.owner);
+        try fixtures.surface.validate();
+    }
+}
+
+test "activity surface painter treats multiline transient label as one row" {
+    var plan = testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    );
+    plan.layout.cols = 12;
+    var fixtures = try testSurface(plan);
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{
+        .label = "cat > ~/Desktop/hello-world.html <<'EOF'\n<html>\nEOF",
+        .shimmer_pos = -8,
+    });
+
+    try std.testing.expect(result.painted);
+    try std.testing.expectEqual(@as(u16, 4), result.row);
+    try std.testing.expectEqual(@as(u21, 'c'), fixtures.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, '.'), fixtures.surface.cellAt(4, 12).?.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(5, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.footer, fixtures.surface.cellAt(5, 1).?.owner);
+}
+
+test "activity surface painter overlays planned transcript row" {
+    var fixtures = try testSurface(testPlan(
+        .{ .overlay_entry = 3 },
+        paint_plan.FrameBand.empty(.activity),
+    ));
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    _ = try fixtures.surface.writeAnsiBand(3, 1, "body", .transcript, .same_owner);
+    try std.testing.expectEqual(@as(u21, 'b'), fixtures.surface.cellAt(3, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.transcript, fixtures.surface.cellAt(3, 1).?.owner);
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{ .label = "go", .shimmer_pos = 0 });
+
+    try std.testing.expect(result.painted);
+    try std.testing.expect(result.overlay);
+    try std.testing.expectEqual(@as(u16, 3), result.row);
+    try std.testing.expectEqual(@as(u21, 'g'), fixtures.surface.cellAt(3, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.activity, fixtures.surface.cellAt(3, 1).?.owner);
+    try fixtures.surface.validate();
+}
+
+test "activity surface painter limits tool animation to its marker" {
+    const plan = testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    );
+    var first = try testSurface(plan);
+    defer first.surface.deinit();
+    defer first.shadow.deinit();
+    var second = try testSurface(plan);
+    defer second.surface.deinit();
+    defer second.shadow.deinit();
+
+    const label = "● Running command\x1b[0m";
+    _ = try paintActivityIntoSurface(&first.surface, .{
+        .label = label,
+        .shimmer_pos = -8,
+        .style = .tool_marker,
+    });
+    _ = try paintActivityIntoSurface(&second.surface, .{
+        .label = label,
+        .shimmer_pos = 4,
+        .style = .tool_marker,
+    });
+
+    const first_marker = first.surface.cellAt(4, 1).?;
+    const second_marker = second.surface.cellAt(4, 1).?;
+    const first_text = first.surface.cellAt(4, 3).?;
+    const second_text = second.surface.cellAt(4, 3).?;
+    try std.testing.expectEqual(@as(u21, '●'), first_marker.codepoint);
+    try std.testing.expectEqual(@as(u21, ' '), second_marker.codepoint);
+    try std.testing.expect(first_text.style.eql(second_text.style));
+    try std.testing.expect(!first_text.style.flags.bold);
+
+    _ = try paintActivityIntoSurface(&first.surface, .{
+        .label = "thinking",
+        .shimmer_pos = -8,
+        .style = .thinking,
+    });
+    _ = try paintActivityIntoSurface(&second.surface, .{
+        .label = "thinking",
+        .shimmer_pos = 0,
+        .style = .thinking,
+    });
+    try std.testing.expect(first.surface.cellAt(4, 1).?.style.fg.eql(second.surface.cellAt(4, 1).?.style.fg));
+}
+
+test "activity surface painter honors the thinking blink override" {
+    const plan = testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    );
+    var hidden = try testSurface(plan);
+    defer hidden.surface.deinit();
+    defer hidden.shadow.deinit();
+    var visible = try testSurface(plan);
+    defer visible.surface.deinit();
+    defer visible.shadow.deinit();
+
+    _ = try paintActivityIntoSurface(&hidden.surface, .{
+        .label = "• Thinking (1s)",
+        .shimmer_pos = -render_request.animation_padding,
+        .thinking_blink = false,
+    });
+    _ = try paintActivityIntoSurface(&visible.surface, .{
+        .label = "• Thinking (1s)",
+        .shimmer_pos = 4,
+        .thinking_blink = true,
+    });
+
+    try std.testing.expectEqual(@as(u21, ' '), hidden.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, '•'), visible.surface.cellAt(4, 1).?.codepoint);
+}
+
+test "activity surface painter blinks the live bullet with the thinking row" {
+    const plan = testPlan(
+        .{ .transient_row = .{ .row = 4, .gap_above_rows = 0 } },
+        .{ .top = 4, .bottom = 4, .owner = .activity },
+    );
+    var hidden = try testSurface(plan);
+    defer hidden.surface.deinit();
+    defer hidden.shadow.deinit();
+    var visible = try testSurface(plan);
+    defer visible.surface.deinit();
+    defer visible.shadow.deinit();
+
+    // A retry status blinks its bullet in step with the thinking row, and
+    // its text holds still.
+    _ = try paintActivityIntoSurface(&hidden.surface, .{
+        .label = "• Gateway error · retrying (try 2)",
+        .style = .live,
+        .shimmer_pos = -render_request.animation_padding,
+        .thinking_blink = false,
+    });
+    _ = try paintActivityIntoSurface(&visible.surface, .{
+        .label = "• Gateway error · retrying (try 2)",
+        .style = .live,
+        .shimmer_pos = 4,
+        .thinking_blink = true,
+    });
+    try std.testing.expectEqual(@as(u21, ' '), hidden.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, '•'), visible.surface.cellAt(4, 1).?.codepoint);
+    try std.testing.expectEqual(@as(u21, 'G'), hidden.surface.cellAt(4, 3).?.codepoint);
+    try std.testing.expectEqual(@as(u21, 'G'), visible.surface.cellAt(4, 3).?.codepoint);
+}
+
+test "activity surface painter rejects activity over footer" {
+    var fixtures = try testSurface(testPlan(
+        .{ .overlay_entry = 5 },
+        paint_plan.FrameBand.empty(.activity),
+    ));
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    try std.testing.expectError(
+        error.WriteOutsideBand,
+        paintActivityIntoSurface(&fixtures.surface, .{ .label = "go", .shimmer_pos = 0 }),
+    );
+}
+
+test "activity surface painter skips none placement without writing cells" {
+    var fixtures = try testSurface(testPlan(
+        .none,
+        paint_plan.FrameBand.empty(.activity),
+    ));
+    defer fixtures.surface.deinit();
+    defer fixtures.shadow.deinit();
+
+    const result = try paintActivityIntoSurface(&fixtures.surface, .{ .label = "hidden", .shimmer_pos = 0 });
+
+    try std.testing.expect(!result.painted);
+    try std.testing.expect(!result.overlay);
+    try std.testing.expectEqual(@as(u16, 0), result.row);
+    try std.testing.expectEqual(@as(u21, ' '), fixtures.surface.cellAt(2, 1).?.codepoint);
+    try std.testing.expectEqual(paint_plan.CellOwner.transcript, fixtures.surface.cellAt(2, 1).?.owner);
+}
+
+test "activity paint trace formats omit label payload" {
+    const label = "secret prompt text";
+    const label_hash = std.hash.Wyhash.hash(0, label);
+
+    var surface_buf: [256]u8 = undefined;
+    const surface_line = try std.mem.print(
+        &surface_buf,
+        surface_shimmer_paint_trace_fmt,
+        .{ @as(u16, 3), "true", "false", label.len, label_hash },
+    );
+    try std.testing.expect(std.mem.find(u8, surface_line, "label=\"") == null);
+    try std.testing.expect(std.mem.find(u8, surface_line, label) == null);
+}
