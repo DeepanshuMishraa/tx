@@ -14,6 +14,10 @@ pub const ModelSelection = struct {
     pub const Option = struct { id: []const u8, value: Value };
 };
 
+/// How a message joins the thread's work. T3 ignores the requested dispatch
+/// mode whenever `deliveryIntent` is present (`resolveDeliveryIntent` on the
+/// server), so a queued message must omit it or the server steers it into the
+/// active run on providers that support steering.
 pub const DispatchMode = enum {
     start,
     queue,
@@ -23,9 +27,55 @@ pub const DispatchMode = enum {
         return if (self == .queue) "queue_after_active" else "start_immediately";
     }
 
-    fn deliveryIntent(self: DispatchMode) []const u8 {
-        return if (self == .steer) "steer" else "auto";
+    fn deliveryIntent(self: DispatchMode) ?[]const u8 {
+        return switch (self) {
+            .start => "auto",
+            .steer => "steer",
+            .queue => null,
+        };
     }
+
+    fn explicitQueue(self: DispatchMode) ?bool {
+        return if (self == .queue) true else null;
+    }
+};
+
+/// The decisions T3 accepts for an approval request.
+pub const ApprovalDecision = enum {
+    accept,
+    acceptForSession,
+    acceptAlways,
+    decline,
+    cancel,
+};
+
+pub const RuntimeMode = enum {
+    @"approval-required",
+    @"auto-accept-edits",
+    auto,
+    @"full-access",
+
+    pub fn parse(text: []const u8) ?RuntimeMode {
+        return std.meta.stringToEnum(RuntimeMode, text);
+    }
+};
+
+pub const InteractionMode = enum {
+    default,
+    plan,
+
+    pub fn parse(text: []const u8) ?InteractionMode {
+        return std.meta.stringToEnum(InteractionMode, text);
+    }
+};
+
+/// An image for `assets.persistChatAttachments`. `dataUrl` holds the bytes.
+pub const ImageUpload = struct {
+    type: []const u8 = "image",
+    name: []const u8,
+    mimeType: []const u8,
+    sizeBytes: u64,
+    dataUrl: []const u8,
 };
 
 pub const Session = struct {
@@ -72,18 +122,85 @@ pub const Session = struct {
 
     pub fn send(self: Session, arena: std.mem.Allocator, command_id: []const u8, message_id: []const u8, text: []const u8, attachments: []const Value, mode: DispatchMode) !Value {
         if (std.mem.trim(u8, text, " \r\t\n").len == 0 and attachments.len == 0) return error.EmptyT3Message;
-        return self.dispatch(arena, .{
-            .type = "message.dispatch",
-            .commandId = command_id,
-            .createdBy = "user",
-            .creationSource = "web",
+        return self.dispatch(arena, messagePayload(self.thread_id, command_id, message_id, text, attachments, mode));
+    }
+
+    /// Stores images on the server for `message_id` and returns the
+    /// attachment records `send` references.
+    pub fn persistAttachments(self: Session, arena: std.mem.Allocator, message_id: []const u8, uploads: []const ImageUpload) ![]const Value {
+        const result = try call(self.client, self.endpoint, arena, .persist_attachments, .{
             .threadId = self.thread_id,
             .messageId = message_id,
-            .text = text,
-            .attachments = attachments,
-            .dispatchMode = .{ .type = mode.wireMode() },
-            .deliveryIntent = mode.deliveryIntent(),
-            .freshContext = false,
+            .attachments = uploads,
+        });
+        const records = if (result == .object) result.object.get("attachments") orelse return error.InvalidT3Reply else return error.InvalidT3Reply;
+        if (records != .array or records.array.items.len != uploads.len) return error.InvalidT3Reply;
+        return records.array.items;
+    }
+
+    pub fn approve(self: Session, arena: std.mem.Allocator, command_id: []const u8, request_id: []const u8, decision: ApprovalDecision) !Value {
+        return self.dispatch(arena, .{
+            .type = "runtime-request.respond",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+            .requestId = request_id,
+            .decision = @tagName(decision),
+        });
+    }
+
+    /// `answers` maps question IDs to the chosen labels or typed text.
+    pub fn answer(self: Session, arena: std.mem.Allocator, command_id: []const u8, request_id: []const u8, answers: Value) !Value {
+        return self.dispatch(arena, .{
+            .type = "runtime-request.respond",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+            .requestId = request_id,
+            .answers = answers,
+        });
+    }
+
+    pub fn rename(self: Session, arena: std.mem.Allocator, command_id: []const u8, title: []const u8) !Value {
+        return self.dispatch(arena, .{
+            .type = "thread.metadata.update",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+            .title = title,
+        });
+    }
+
+    pub fn archive(self: Session, arena: std.mem.Allocator, command_id: []const u8) !Value {
+        return self.dispatch(arena, .{
+            .type = "thread.archive",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+        });
+    }
+
+    pub fn setRuntimeMode(self: Session, arena: std.mem.Allocator, command_id: []const u8, mode: RuntimeMode) !Value {
+        return self.dispatch(arena, .{
+            .type = "thread.runtime-mode.set",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+            .runtimeMode = @tagName(mode),
+        });
+    }
+
+    pub fn setInteractionMode(self: Session, arena: std.mem.Allocator, command_id: []const u8, mode: InteractionMode) !Value {
+        return self.dispatch(arena, .{
+            .type = "thread.interaction-mode.set",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+            .interactionMode = @tagName(mode),
+        });
+    }
+
+    pub fn stopSubagent(self: Session, arena: std.mem.Allocator, command_id: []const u8, run_id: []const u8, subagent_id: []const u8) !Value {
+        return self.dispatch(arena, .{
+            .type = "subagent.stop",
+            .commandId = command_id,
+            .threadId = self.thread_id,
+            .runId = run_id,
+            .subagentId = subagent_id,
         });
     }
 
@@ -125,6 +242,48 @@ pub const Session = struct {
         return call(self.client, self.endpoint, arena, .command, command);
     }
 };
+
+fn messagePayload(thread_id: []const u8, command_id: []const u8, message_id: []const u8, text: []const u8, attachments: []const Value, mode: DispatchMode) MessagePayload {
+    return .{
+        .commandId = command_id,
+        .threadId = thread_id,
+        .messageId = message_id,
+        .text = text,
+        .attachments = attachments,
+        .dispatchMode = .{ .type = mode.wireMode() },
+        .deliveryIntent = mode.deliveryIntent(),
+        .explicitQueue = mode.explicitQueue(),
+    };
+}
+
+const MessagePayload = struct {
+    type: []const u8 = "message.dispatch",
+    commandId: []const u8,
+    createdBy: []const u8 = "user",
+    creationSource: []const u8 = "web",
+    threadId: []const u8,
+    messageId: []const u8,
+    text: []const u8,
+    attachments: []const Value,
+    dispatchMode: struct { type: []const u8 },
+    deliveryIntent: ?[]const u8,
+    explicitQueue: ?bool,
+};
+
+test "a queued follow-up omits the delivery intent so T3 cannot steer it" {
+    const alloc = std.testing.allocator;
+    const options: std.json.Stringify.Options = .{ .emit_null_optional_fields = false };
+    const queued = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", "next", &.{}, .queue), options);
+    defer alloc.free(queued);
+    try std.testing.expect(std.mem.indexOf(u8, queued, "deliveryIntent") == null);
+    try std.testing.expect(std.mem.indexOf(u8, queued, "\"explicitQueue\":true") != null);
+    try std.testing.expect(std.mem.indexOf(u8, queued, "\"queue_after_active\"") != null);
+
+    const steered = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", "now", &.{}, .steer), options);
+    defer alloc.free(steered);
+    try std.testing.expect(std.mem.indexOf(u8, steered, "\"deliveryIntent\":\"steer\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, steered, "explicitQueue") == null);
+}
 
 pub fn call(
     client: *std.http.Client,

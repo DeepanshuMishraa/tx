@@ -1,0 +1,211 @@
+//! Maps T3 turn items onto the tool rows the FX transcript draws. T3 names
+//! tools after each provider (`Read`, `Bash`, `command_execution`); the
+//! transcript reads FX tool names and arguments, so each item is translated
+//! here once. Pure: no I/O, no clock.
+const std = @import("std");
+const types = @import("../shared/types.zig");
+const Value = std.json.Value;
+
+pub const State = enum { running, completed, failed, cancelled };
+
+pub const Tool = struct {
+    /// The FX tool name the transcript formats.
+    name: []const u8,
+    kind: types.ToolActivityKind,
+    /// FX-shaped arguments, owned by the caller's allocator.
+    arguments_json: []const u8,
+    state: State,
+    /// What the tool returned, borrowed from the item.
+    result: ?[]const u8 = null,
+};
+
+/// The row for `item`, or null when the item is not a tool call.
+pub fn tool(alloc: std.mem.Allocator, item: Value) !?Tool {
+    const kind = string(field(item, "type"));
+    const state = itemState(item);
+    if (eql(kind, "command_execution")) {
+        var result_state = state;
+        const exit = field(item, "exitCode");
+        const failed_output = field(item, "outputIndicatesFailure");
+        if (state == .completed and ((exit == .integer and exit.integer != 0) or (failed_output == .bool and failed_output.bool))) result_state = .failed;
+        return .{
+            .name = "shell",
+            .kind = .command,
+            .arguments_json = try args(alloc, .{ .command = string(field(item, "input")) }),
+            .state = result_state,
+            .result = optionalString(field(item, "output")),
+        };
+    }
+    if (eql(kind, "file_change")) return .{
+        .name = "edit_file",
+        .kind = .edit,
+        .arguments_json = try args(alloc, .{ .path = string(field(item, "fileName")) }),
+        .state = state,
+    };
+    if (eql(kind, "web_search")) return .{
+        .name = "web_search",
+        .kind = .read,
+        .arguments_json = try args(alloc, .{ .query = firstString(field(item, "patterns")) }),
+        .state = state,
+    };
+    if (eql(kind, "file_search")) return .{
+        .name = "glob_files",
+        .kind = .list,
+        .arguments_json = try args(alloc, .{ .pattern = string(field(item, "pattern")) }),
+        .state = state,
+    };
+    if (eql(kind, "dynamic_tool") or eql(kind, "mcp_tool_call")) return try providerTool(alloc, item, state);
+    return null;
+}
+
+/// A provider's own tool, such as Claude's `Read` or `Bash`.
+fn providerTool(alloc: std.mem.Allocator, item: Value, state: State) !Tool {
+    const name = string(field(item, "toolName"));
+    const input = field(item, "input");
+    const result = optionalString(field(item, "output"));
+    const Mapping = struct { names: []const []const u8, fx: []const u8, kind: types.ToolActivityKind };
+    const mappings = [_]Mapping{
+        .{ .names = &.{ "Read", "read", "read_file", "view" }, .fx = "read_file", .kind = .read },
+        .{ .names = &.{ "Write", "write", "write_file", "create" }, .fx = "write_file", .kind = .write },
+        .{ .names = &.{ "Edit", "MultiEdit", "edit", "edit_file", "str_replace", "apply_patch", "NotebookEdit" }, .fx = "edit_file", .kind = .edit },
+        .{ .names = &.{ "Bash", "bash", "shell", "exec_command", "run_command" }, .fx = "shell", .kind = .command },
+        .{ .names = &.{ "Glob", "glob", "list_files", "LS", "ls" }, .fx = "glob_files", .kind = .list },
+        .{ .names = &.{ "Grep", "grep", "search", "rg" }, .fx = "grep_files", .kind = .list },
+        .{ .names = &.{ "WebFetch", "web_fetch", "fetch" }, .fx = "web_fetch", .kind = .read },
+        .{ .names = &.{ "WebSearch", "web_search" }, .fx = "web_search", .kind = .read },
+        .{ .names = &.{ "Task", "Agent", "spawn_agent", "subagent" }, .fx = "subagent", .kind = .subagent },
+    };
+    for (mappings) |mapping| {
+        for (mapping.names) |candidate| {
+            if (!eql(name, candidate)) continue;
+            const arguments = switch (mapping.kind) {
+                .read, .write, .edit => if (eql(mapping.fx, "web_fetch"))
+                    try args(alloc, .{ .url = firstOf(input, &.{ "url", "uri" }) })
+                else if (eql(mapping.fx, "web_search"))
+                    try args(alloc, .{ .query = firstOf(input, &.{ "query", "q" }) })
+                else
+                    try args(alloc, .{ .path = firstOf(input, &.{ "file_path", "path", "notebook_path", "filePath" }) }),
+                .command => try args(alloc, .{ .command = firstOf(input, &.{ "command", "cmd" }) }),
+                .list => try args(alloc, .{ .pattern = firstOf(input, &.{ "pattern", "query", "path" }), .path = firstOf(input, &.{"path"}) }),
+                .subagent => try args(alloc, .{ .description = firstOf(input, &.{ "description", "prompt" }) }),
+                else => unreachable,
+            };
+            return .{ .name = mapping.fx, .kind = mapping.kind, .arguments_json = arguments, .state = state, .result = result };
+        }
+    }
+    // Any other tool keeps its own name and arguments, as an MCP call does.
+    const raw = if (input == .null) try alloc.dupe(u8, "{}") else try std.json.Stringify.valueAlloc(alloc, input, .{});
+    return .{ .name = if (name.len == 0) "tool" else name, .kind = .mcp, .arguments_json = raw, .state = state, .result = result };
+}
+
+pub fn itemState(item: Value) State {
+    const status = string(field(item, "status"));
+    if (eql(status, "completed")) return .completed;
+    if (eql(status, "failed") or eql(status, "error")) return .failed;
+    if (eql(status, "cancelled") or eql(status, "interrupted") or eql(status, "declined") or eql(status, "superseded")) return .cancelled;
+    return .running;
+}
+
+/// A subagent from `projection.subagents`, drawn as FX's subagent row.
+pub fn subagent(alloc: std.mem.Allocator, entry: Value) !Tool {
+    const title = string(field(entry, "title"));
+    return .{
+        .name = "subagent",
+        .kind = .subagent,
+        .arguments_json = try args(alloc, .{ .description = if (title.len != 0) title else string(field(entry, "prompt")) }),
+        .state = itemState(entry),
+        .result = optionalString(field(entry, "result")),
+    };
+}
+
+/// The FX turn for a T3 run: its ordinal, which T3 puts at the end of the ID.
+pub fn turnId(run_id: []const u8) u64 {
+    const colon = std.mem.lastIndexOfScalar(u8, run_id, ':') orelse return std.hash.Wyhash.hash(0, run_id);
+    return std.fmt.parseUnsigned(u64, run_id[colon + 1 ..], 10) catch std.hash.Wyhash.hash(0, run_id);
+}
+
+pub fn outcome(state: State) types.ToolOutcomeKind {
+    return switch (state) {
+        .running, .completed => .completed,
+        .failed => .failed,
+        .cancelled => .cancelled,
+    };
+}
+
+fn args(alloc: std.mem.Allocator, value: anytype) ![]const u8 {
+    return std.json.Stringify.valueAlloc(alloc, value, .{});
+}
+
+fn firstOf(value: Value, keys: []const []const u8) []const u8 {
+    if (value == .string) return value.string;
+    for (keys) |key| {
+        const found = string(field(value, key));
+        if (found.len != 0) return found;
+    }
+    return "";
+}
+
+fn firstString(value: Value) []const u8 {
+    if (value != .array or value.array.items.len == 0) return "";
+    return string(value.array.items[0]);
+}
+
+fn optionalString(value: Value) ?[]const u8 {
+    return if (value == .string and value.string.len != 0) value.string else null;
+}
+
+fn field(value: Value, key: []const u8) Value {
+    return if (value == .object) value.object.get(key) orelse .null else .null;
+}
+
+fn string(value: Value) []const u8 {
+    return if (value == .string) value.string else "";
+}
+
+fn eql(a: []const u8, b: []const u8) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+test "T3 tool items become FX tool rows with FX arguments" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const items = try std.json.parseFromSliceLeaky(Value, alloc,
+        \\[{"type":"command_execution","status":"completed","input":"zig build","exitCode":1,"output":"error"},
+        \\ {"type":"dynamic_tool","status":"running","toolName":"Read","input":{"file_path":"/repo/a.zig"}},
+        \\ {"type":"dynamic_tool","status":"completed","toolName":"Grep","input":{"pattern":"fn main","path":"src"}},
+        \\ {"type":"dynamic_tool","status":"completed","toolName":"mcp__docs__search","input":{"q":"x"}},
+        \\ {"type":"file_change","status":"completed","fileName":"/repo/b.zig"},
+        \\ {"type":"web_search","status":"completed","patterns":["zig 0.17"]},
+        \\ {"type":"assistant_message","status":"completed","text":"hi"}]
+    , .{});
+    const rows = items.array.items;
+
+    const shell = (try tool(alloc, rows[0])).?;
+    try std.testing.expectEqualStrings("shell", shell.name);
+    try std.testing.expectEqualStrings("{\"command\":\"zig build\"}", shell.arguments_json);
+    try std.testing.expectEqual(State.failed, shell.state);
+    try std.testing.expectEqualStrings("error", shell.result.?);
+
+    const read = (try tool(alloc, rows[1])).?;
+    try std.testing.expectEqualStrings("read_file", read.name);
+    try std.testing.expectEqualStrings("{\"path\":\"/repo/a.zig\"}", read.arguments_json);
+    try std.testing.expectEqual(State.running, read.state);
+
+    const grep = (try tool(alloc, rows[2])).?;
+    try std.testing.expectEqualStrings("grep_files", grep.name);
+    try std.testing.expectEqualStrings("{\"pattern\":\"fn main\",\"path\":\"src\"}", grep.arguments_json);
+
+    const other = (try tool(alloc, rows[3])).?;
+    try std.testing.expectEqualStrings("mcp__docs__search", other.name);
+    try std.testing.expectEqual(types.ToolActivityKind.mcp, other.kind);
+
+    try std.testing.expectEqualStrings("edit_file", (try tool(alloc, rows[4])).?.name);
+    try std.testing.expectEqualStrings("{\"query\":\"zig 0.17\"}", (try tool(alloc, rows[5])).?.arguments_json);
+    try std.testing.expect(try tool(alloc, rows[6]) == null);
+}
+
+test "T3 run IDs map to stable FX turn numbers" {
+    try std.testing.expectEqual(@as(u64, 7), turnId("run:thread:abc:ordinal:7"));
+    try std.testing.expect(turnId("odd") != 0);
+}

@@ -595,6 +595,8 @@ test {
     _ = @import("core/t3/connection.zig");
     _ = @import("core/t3/rpc.zig");
     _ = @import("core/t3/websocket.zig");
+    _ = @import("core/t3/t3.zig");
+    _ = @import("core/t3/turn.zig");
     _ = @import("core/team_readiness/team_readiness.zig");
     _ = @import("core/terminal/action_executor.zig");
     _ = @import("core/terminal/client.zig");

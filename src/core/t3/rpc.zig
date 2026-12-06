@@ -17,6 +17,7 @@ pub const Method = enum {
     thread_updates,
     project_mutation,
     command,
+    persist_attachments,
 
     fn wireName(self: Method) []const u8 {
         return switch (self) {
@@ -26,6 +27,7 @@ pub const Method = enum {
             .thread_updates => "orchestration.subscribeThread",
             .project_mutation => "projects.mutate",
             .command => "orchestration.dispatchCommand",
+            .persist_attachments => "assets.persistChatAttachments",
         };
     }
 };
@@ -156,7 +158,9 @@ pub const Exchange = struct {
             .tag = method.wireName(),
             .payload = payload,
             .headers = @as([]const Value, &.{}),
-        }, .{});
+            // T3 schemas mark many fields `optional`, which rejects an explicit null.
+            // A `NullOr` field is written with the untyped `null`, which this keeps.
+        }, .{ .emit_null_optional_fields = false });
         defer client.allocator.free(json);
         try socket.sendText(json);
 

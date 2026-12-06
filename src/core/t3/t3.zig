@@ -17,3 +17,15 @@ pub const Session = session.Session;
 pub const DispatchMode = session.DispatchMode;
 pub const ModelSelection = session.ModelSelection;
 pub const call = session.call;
+pub const ApprovalDecision = session.ApprovalDecision;
+pub const RuntimeMode = session.RuntimeMode;
+pub const InteractionMode = session.InteractionMode;
+pub const ImageUpload = session.ImageUpload;
+pub const activity = @import("activity.zig");
+pub const requests = @import("requests.zig");
+
+test {
+    _ = activity;
+    _ = requests;
+    _ = session;
+}
