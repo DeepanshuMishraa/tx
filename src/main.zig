@@ -193,6 +193,7 @@ const paste_framing = @import("core/input/paste_framing.zig");
 const registered_entities = @import("core/input/registered_entities.zig");
 const ui_render = @import("ui/render.zig");
 const shell_runtime = @import("ui/shell_runtime.zig");
+const paste_blocks_mod = @import("core/input/pasted_blocks.zig");
 const cursor_probe = @import("ui/terminal/cursor_probe.zig");
 const ui_program_status = @import("ui/terminal/program_status.zig");
 const ui_program_resume = @import("ui/terminal/program_resume.zig");
@@ -3902,6 +3903,25 @@ const App = struct {
 
     pub fn writeT3AssistantText(self: *App, text: []const u8) !void {
         try SessionAppRuntime.writeAssistantHistoryMarkdown(self, text);
+    }
+
+    /// Draws a T3 tool call as the transcript's own tool row.
+    pub fn applyT3ToolLifecycle(self: *App, event: types.ToolLifecycleEvent) !void {
+        _ = try shell_runtime.applyToolLifecycle(self.alloc, &self.shell, event);
+        self.shell.render_requests.request(.transcript);
+    }
+
+    /// Images pasted into the composer, which a T3 send uploads.
+    pub fn t3PendingImages(self: *App) []const types.ImageAttachment {
+        return self.screenAgent().pending_images.items;
+    }
+
+    /// Drops the composer's images and paste blocks once a T3 send owns copies.
+    pub fn clearT3ComposerAttachments(self: *App) void {
+        const agent = self.screenAgent();
+        for (agent.pending_images.items) |image| types.freeImageAttachment(self.alloc, image);
+        agent.pending_images.clearRetainingCapacity();
+        paste_blocks_mod.clearBlocks(self.alloc, &self.input_runtime.entities.pasted_blocks);
     }
 
     pub fn writeT3LiveReply(self: *App, text: []const u8) !void {

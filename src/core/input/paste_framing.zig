@@ -92,6 +92,10 @@ pub const Settlement = union(enum) {
 /// the same paste instead (`State.continueAfterEndMarker`).
 const Finish = struct {
     dropped_suffix_bytes: usize,
+    /// The whole suffix was one Return, as a terminal multiplexer's
+    /// "paste and submit" sends it (`rex send --submit`). The suffix is still
+    /// dropped here; the caller decides whether its context may submit.
+    lone_return: bool = false,
 };
 
 /// Whether a paste owned by `owner` keeps `byte`. Other bytes are dropped
@@ -113,6 +117,8 @@ pub const State = struct {
     /// Bytes that followed the end marker in the delivery that ended the paste.
     /// Kept through `beginHandling` so the empty-paste check can read them.
     unsafe_suffix_bytes: usize = 0,
+    /// The suffix's first byte, valid while `unsafe_suffix_bytes` > 0.
+    suffix_first_byte: u8 = 0,
     /// How much of a start marker came right after the end marker.
     continuation_match_len: usize = 0,
     end_match_len: usize = 0,
@@ -264,7 +270,10 @@ pub const State = struct {
             .end_candidate => if (self.awaitsContinuation())
                 .none
             else
-                .{ .finish = .{ .dropped_suffix_bytes = self.unsafe_suffix_bytes } },
+                .{ .finish = .{
+                    .dropped_suffix_bytes = self.unsafe_suffix_bytes,
+                    .lone_return = self.unsafe_suffix_bytes == 1 and (self.suffix_first_byte == '\r' or self.suffix_first_byte == '\n'),
+                } },
         };
     }
 
@@ -457,6 +466,7 @@ pub const State = struct {
     /// the paste; any other byte keeps the whole suffix dropped.
     fn advanceContinuationMatcher(self: *State, byte: u8) bool {
         const opens_suffix = self.unsafe_suffix_bytes == self.continuation_match_len;
+        if (self.unsafe_suffix_bytes == 0) self.suffix_first_byte = byte;
         self.unsafe_suffix_bytes +|= 1;
         if (!opens_suffix or byte != paste_start_marker[self.continuation_match_len]) {
             self.continuation_match_len = 0;
@@ -671,6 +681,16 @@ test "composer overflow survives an ignored suffix" {
     try std.testing.expectEqual(BoundaryState.end_candidate, state.boundary);
     try std.testing.expect(state.overflow_bytes > 0);
     try std.testing.expectEqual(Settlement{ .finish = .{ .dropped_suffix_bytes = 1 } }, state.settleDeliveryEpoch());
+}
+
+test "a paste followed only by Return reports a lone return" {
+    var state: State = .{};
+    defer state.deinit(std.testing.allocator);
+    state.begin(.composer, 64);
+    for ("hi") |byte| try state.consumeByte(std.testing.allocator, byte);
+    for (paste_end_marker) |byte| try state.consumeByte(std.testing.allocator, byte);
+    try state.consumeByte(std.testing.allocator, '\r');
+    try std.testing.expectEqual(Settlement{ .finish = .{ .dropped_suffix_bytes = 1, .lone_return = true } }, state.settleDeliveryEpoch());
 }
 
 test "discarding remainder preserves buffered bytes and end-marker progress" {
@@ -1069,8 +1089,9 @@ fn expectSuffixDroppedWhole(alloc: Allocator, payload: []const u8, suffix: *std.
     for (suffix.items) |byte| try state.consumeByte(alloc, byte);
 
     try std.testing.expectEqualStrings(payload, state.buffer.items);
+    const lone_return = suffix.items.len == 1 and (suffix.items[0] == '\r' or suffix.items[0] == '\n');
     try std.testing.expectEqual(
-        Settlement{ .finish = .{ .dropped_suffix_bytes = suffix.items.len } },
+        Settlement{ .finish = .{ .dropped_suffix_bytes = suffix.items.len, .lone_return = lone_return } },
         state.settleDeliveryEpoch(),
     );
 }

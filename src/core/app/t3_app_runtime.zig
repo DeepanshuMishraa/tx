@@ -52,6 +52,20 @@ const Snapshot = struct {
     last_model: ?t3.ModelSelection = null,
     follow_up: ?FollowUp = null,
     messages: []const t3.turn.Message = &.{},
+    /// Turn items in T3's order, and how each user message shows.
+    items: []const Value = &.{},
+    visibility: std.StringHashMapUnmanaged(t3.turn.Visibility) = .empty,
+
+    /// Fills the derived views. Storage belongs to the snapshot's arena.
+    fn index(self: *Snapshot) !void {
+        const arena = self.arena.allocator();
+        self.messages = try t3.turn.orderedMessages(arena, self.value);
+        self.items = try t3.turn.orderedItems(arena, self.value);
+        for (self.messages) |view| {
+            const id = string(field(view.value, "id"));
+            if (id.len != 0) try self.visibility.put(arena, id, view.visibility);
+        }
+    }
 
     fn deinit(self: *Snapshot) void {
         self.arena.deinit();
@@ -153,6 +167,8 @@ pub const State = struct {
     catalog: ?Snapshot = null,
     displayed: std.StringHashMapUnmanaged(void) = .empty,
     summarized: std.StringHashMapUnmanaged(void) = .empty,
+    /// The tool rows drawn so far, by T3 item ID, and how each last ended.
+    tools: std.StringHashMapUnmanaged(t3.activity.State) = .empty,
     preferred: ?std.json.Parsed(t3.ModelSelection) = null,
     pending_prompt: ?PendingPrompt = null,
     follow_up: ?FollowUp = null,
@@ -252,6 +268,7 @@ pub const State = struct {
         if (self.preferred) |preferred| preferred.deinit();
         freeIds(alloc, &self.displayed);
         freeIds(alloc, &self.summarized);
+        freeIds(alloc, &self.tools);
         for (self.outgoing_follow_ups.items) |follow_up| alloc.free(follow_up.text);
         self.outgoing_follow_ups.deinit(alloc);
         self.live_reply.deinit(alloc);
@@ -478,6 +495,7 @@ pub const State = struct {
         self.live_reply.clearRetainingCapacity();
         freeIds(app.alloc, &self.displayed);
         freeIds(app.alloc, &self.summarized);
+        freeIds(app.alloc, &self.tools);
         try app.clearT3Transcript();
     }
 
@@ -1042,46 +1060,74 @@ pub const State = struct {
                 break;
             }
         }
+        for (messages) |view| {
+            if (equal(string(field(view.value, "role")), "user")) self.removeFollowUp(app.alloc, string(field(view.value, "id")));
+        }
         var partial: []const u8 = "";
-        for (messages, 0..) |view, index| {
-            const message = view.value;
-            const role = string(field(message, "role"));
-            const text = string(field(message, "text"));
-            if (equal(role, "user")) self.removeFollowUp(app.alloc, string(field(message, "id")));
-            switch (view.visibility) {
-                .queued, .steering, .hidden => continue,
-                .transcript, .steered => {},
+        var running_tool: ?types.ToolActivityKind = null;
+        var current_run: []const u8 = "";
+        for (snapshot.items) |item| {
+            const run_id = string(field(item, "runId"));
+            if (!equal(run_id, current_run)) {
+                if (current_run.len != 0) try self.finishRun(app, projection, current_run);
+                current_run = run_id;
             }
-            if (!equal(role, "user") and !equal(role, "assistant")) continue;
-            if (t3.turn.isStreaming(message)) {
-                if (equal(role, "assistant")) partial = text;
-                continue;
-            }
-            if (view.visibility == .steered) {
-                const labeled = try app.alloc.print("Steered · {s}", .{text});
-                defer app.alloc.free(labeled);
-                try self.writeMessage(app, string(field(message, "id")), role, labeled);
-            } else try self.writeMessage(app, string(field(message, "id")), role, text);
-            if (equal(role, "assistant") and self.summarized.count() < max_displayed_messages) {
-                const run_id = string(field(message, "runId"));
-                if (run_id.len == 0 or self.summarized.contains(run_id)) continue;
-                for (messages[index + 1 ..]) |next| {
-                    if (equal(string(field(next.value, "runId")), run_id) and equal(string(field(next.value, "role")), "assistant")) break;
-                } else {
-                    for (runs) |run| {
-                        if (!equal(string(field(run, "id")), run_id)) continue;
-                        if (t3.turn.summary(projection, run)) |summary| {
-                            try self.writeSummary(app, run_id, summary);
-                        }
-                        break;
-                    }
+            const kind = string(field(item, "type"));
+            const id = string(field(item, "id"));
+            if (equal(kind, "user_message")) {
+                const message_id = string(field(item, "messageId"));
+                const visibility = snapshot.visibility.get(message_id) orelse .transcript;
+                switch (visibility) {
+                    .queued, .steering, .hidden => continue,
+                    .transcript, .steered => {},
+                }
+                const text = try userText(app.alloc, item, visibility == .steered);
+                defer app.alloc.free(text);
+                try self.writeMessage(app, message_id, "user", text);
+            } else if (equal(kind, "assistant_message")) {
+                const text = string(field(item, "text"));
+                if (t3.turn.isStreaming(item)) {
+                    partial = text;
+                    continue;
+                }
+                // A new reply replaces the live tail before it lands in history.
+                if (partial.len != 0) partial = "";
+                try self.writeMessage(app, string(field(item, "messageId")), "assistant", text);
+            } else if (try t3.activity.tool(app.alloc, item)) |row| {
+                defer app.alloc.free(row.arguments_json);
+                try self.applyTool(app, id, run_id, row);
+                if (row.state == .running) running_tool = row.kind;
+            } else if (equal(kind, "error")) {
+                try self.noticeOnce(app, id, firstText(item, &.{ "message", "text", "title" }), true);
+            } else if (equal(kind, "system_notice")) {
+                try self.noticeOnce(app, id, firstText(item, &.{ "message", "text", "title" }), false);
+            } else if (equal(kind, "handoff")) {
+                const body = try app.alloc.print("Switched to {s}", .{string(field(item, "toModel"))});
+                defer app.alloc.free(body);
+                try self.noticeOnce(app, id, body, false);
+            } else if (equal(kind, "compaction") and t3.activity.itemState(item) == .completed) {
+                try self.noticeOnce(app, id, "Context compacted", false);
+            } else if (equal(kind, "proposed_plan") and t3.activity.itemState(item) != .running) {
+                const plan = firstText(item, &.{ "planMarkdown", "markdown", "text", "explanation" });
+                if (plan.len != 0) {
+                    const body = try app.alloc.print("**Proposed plan**\n\n{s}", .{plan});
+                    defer app.alloc.free(body);
+                    try self.writeMessage(app, id, "assistant", body);
                 }
             }
         }
+        for (array(field(projection, "subagents"))) |entry| {
+            const row = try t3.activity.subagent(app.alloc, entry);
+            defer app.alloc.free(row.arguments_json);
+            try self.applyTool(app, string(field(entry, "id")), string(field(entry, "runId")), row);
+            if (row.state == .running) running_tool = .subagent;
+        }
+        if (current_run.len != 0) try self.finishRun(app, projection, current_run);
         const active_run = t3.turn.activeRun(projection);
         self.remote_stream = if (active_run == .null) .{} else .{
             .active = true,
-            .phase = if (partial.len == 0) .thinking else .generating,
+            .phase = if (running_tool) |tool| (if (tool == .subagent) .waiting_for_subagent else .running) else if (partial.len == 0) .thinking else .generating,
+            .last_activity_kind = running_tool,
             .turn_started_ms = t3.turn.startedAt(active_run) orelse if (self.remote_stream.active) self.remote_stream.turn_started_ms else io_mod.milliTimestamp(),
             .token_progress = t3.turn.progress(projection, active_run),
         };
@@ -1103,6 +1149,71 @@ pub const State = struct {
         } else {
             try app.writeT3AssistantText(safe);
         }
+        self.displayed.putAssumeCapacity(owned, {});
+    }
+
+    /// Starts or finishes the tool row for a T3 item. Each row starts once
+    /// and finishes once, however many snapshots repeat the item.
+    fn applyTool(self: *State, app: anytype, id: []const u8, run_id: []const u8, row: t3.activity.Tool) !void {
+        if (id.len == 0) return;
+        const lifecycle_id: types.ToolLifecycleId = .{ .turn_id = t3.activity.turnId(run_id), .call_id = id };
+        const known = self.tools.getPtr(id);
+        if (known == null) {
+            if (self.tools.count() == max_displayed_messages) return;
+            try self.tools.ensureUnusedCapacity(app.alloc, 1);
+            const owned = try app.alloc.dupe(u8, id);
+            errdefer app.alloc.free(owned);
+            try app.applyT3ToolLifecycle(.{ .authoritative_started = .{
+                .id = lifecycle_id,
+                .reconciles_provisional_call_id = null,
+                .tool_name = row.name,
+                .activity_kind = row.kind,
+                .arguments_json = row.arguments_json,
+            } });
+            self.tools.putAssumeCapacity(owned, .running);
+            var running = row;
+            running.state = .running;
+            const status = try running.phrase(app.alloc, app.workspace_root);
+            defer app.alloc.free(status);
+            try app.applyT3ToolLifecycle(.{ .progress = .{ .id = lifecycle_id, .text = status } });
+        }
+        const state = self.tools.getPtr(id) orelse return;
+        if (row.state == .running or state.* != .running) return;
+        const summary = try row.phrase(app.alloc, app.workspace_root);
+        defer app.alloc.free(summary);
+        try app.applyT3ToolLifecycle(.{ .terminal = .{
+            .id = lifecycle_id,
+            .outcome = .{ .kind = t3.activity.outcome(row.state), .summary = summary },
+            .result = row.result,
+        } });
+        state.* = row.state;
+    }
+
+    /// Closes a finished run's tool group and writes its summary once.
+    fn finishRun(self: *State, app: anytype, projection: Value, run_id: []const u8) !void {
+        if (self.summarized.contains(run_id) or self.summarized.count() == max_displayed_messages) return;
+        for (array(field(projection, "runs"))) |run| {
+            if (!equal(string(field(run, "id")), run_id)) continue;
+            const result = t3.turn.outcome(projection, run) orelse return;
+            try app.applyT3ToolLifecycle(.{ .turn_finished = .{ .turn_id = t3.activity.turnId(run_id), .outcome = result } });
+            if (t3.turn.summary(projection, run)) |summary| {
+                try self.writeSummary(app, run_id, summary);
+            } else {
+                try self.summarized.ensureUnusedCapacity(app.alloc, 1);
+                self.summarized.putAssumeCapacity(try app.alloc.dupe(u8, run_id), {});
+            }
+            return;
+        }
+    }
+
+    fn noticeOnce(self: *State, app: anytype, id: []const u8, body: []const u8, failure: bool) !void {
+        if (id.len == 0 or body.len == 0 or self.displayed.contains(id) or self.displayed.count() == max_displayed_messages) return;
+        try self.displayed.ensureUnusedCapacity(app.alloc, 1);
+        const owned = try app.alloc.dupe(u8, id);
+        errdefer app.alloc.free(owned);
+        const safe = try text_utils.dupeTerminalSafeText(app.alloc, body);
+        defer app.alloc.free(safe);
+        try notice(app, safe, failure);
         self.displayed.putAssumeCapacity(owned, {});
     }
 
@@ -1226,7 +1337,7 @@ fn followThread(self: *State, alloc: Allocator, io: std.Io, config: Config) !voi
                 var projection: Snapshot = .{ .arena = .init(alloc) };
                 errdefer projection.deinit();
                 projection.value = try session.projection(projection.arena.allocator());
-                projection.messages = try t3.turn.orderedMessages(projection.arena.allocator(), projection.value);
+                try projection.index();
                 received_projection = true;
                 self.mutex.lockUncancelable(io);
                 if (self.pending_projection) |*previous| previous.deinit();
@@ -1522,7 +1633,32 @@ fn destroyJob(job: *ActionJob, alloc: Allocator) void {
     alloc.destroy(job);
 }
 
-fn freeIds(alloc: Allocator, ids: *std.StringHashMapUnmanaged(void)) void {
+/// A user message as the transcript shows it, with its attachments named.
+/// Owned by the caller.
+fn userText(alloc: Allocator, item: Value, steered: bool) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(alloc);
+    errdefer out.deinit();
+    if (steered) try out.writer.writeAll("Steered · ");
+    try out.writer.writeAll(string(field(item, "text")));
+    for (array(field(item, "attachments"))) |attachment| {
+        const name = string(field(attachment, "name"));
+        const kind = string(field(attachment, "type"));
+        try out.writer.print("\n[{s}: {s}]", .{ if (equal(kind, "image")) "Image" else "File", if (name.len != 0) name else "attachment" });
+    }
+    return out.toOwnedSlice();
+}
+
+/// The first non-empty text field among `keys`.
+fn firstText(item: Value, keys: []const []const u8) []const u8 {
+    for (keys) |key| {
+        const text = string(field(item, key));
+        if (text.len != 0) return text;
+    }
+    return "";
+}
+
+/// Frees a map whose keys the map owns.
+fn freeIds(alloc: Allocator, ids: anytype) void {
     var keys = ids.keyIterator();
     while (keys.next()) |id| alloc.free(id.*);
     ids.deinit(alloc);

@@ -31,11 +31,31 @@ fn running(status: []const u8) bool {
         equal(u8, status, "running") or equal(u8, status, "waiting");
 }
 
+pub const Visibility = enum { transcript, queued, steering, steered, hidden };
+
 pub const Message = struct {
     value: Value,
     run_order: usize,
-    visibility: enum { transcript, queued, steering, steered, hidden } = .transcript,
+    visibility: Visibility = .transcript,
 };
+
+/// The thread's turn items in the order T3 recorded them. The ordinal holds
+/// the run number in its high digits, so it orders runs and items in one key.
+pub fn orderedItems(alloc: std.mem.Allocator, projection: Value) ![]Value {
+    const source = array(field(projection, "turnItems"));
+    const result = try alloc.dupe(Value, source);
+    std.mem.sort(Value, result, {}, itemBefore);
+    return result;
+}
+
+fn itemBefore(_: void, left: Value, right: Value) bool {
+    return ordinal(left) < ordinal(right);
+}
+
+fn ordinal(item: Value) i64 {
+    const value = field(item, "ordinal");
+    return if (value == .integer) value.integer else std.math.maxInt(i64);
+}
 
 /// A queued prompt can have an earlier creation time than the preceding
 /// assistant reply. Use run order for the transcript and message order within a run.
@@ -89,7 +109,7 @@ fn messageBefore(_: void, left: Message, right: Message) bool {
     return left.run_order < right.run_order;
 }
 
-fn outcome(projection: Value, run: Value) ?types.TurnPresentationOutcome {
+pub fn outcome(projection: Value, run: Value) ?types.TurnPresentationOutcome {
     const status = string(field(run, "status"));
     if (equal(u8, status, "interrupted") or equal(u8, status, "cancelled")) return .interrupted;
     if (equal(u8, status, "failed")) return .failed;

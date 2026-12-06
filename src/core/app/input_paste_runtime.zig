@@ -322,6 +322,16 @@ pub fn PasteEditRuntime(comptime App: type) type {
                 );
             }
             try finishPaste(app, agent, max_input_len);
+            // Rex's paste-and-submit (`rex send --submit`, its composer)
+            // delivers the text and one Return together. In a Rex pane the
+            // T3 composer takes that Return as the person's Enter; any other
+            // suffix stays dropped.
+            if (comptime @hasDecl(App, "submitT3Composer")) {
+                if (finish.lone_return and owner == .composer and app.usesT3Session() and io_mod.getenv("REX_BLOCK") != null) {
+                    _ = try app.submitT3Composer();
+                    return true;
+                }
+            }
             if (finish.dropped_suffix_bytes > 0) {
                 try app.writeDomainNotice(.{
                     .topic = "input",
