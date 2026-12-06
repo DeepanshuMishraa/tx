@@ -2082,8 +2082,9 @@ test "T3 terminal groups models by instance and takes thinking choices from the 
     state.config.?.thread_id = "";
     const commands = state.picker("/mod", "/project").?;
     try std.testing.expectEqual(.commands, commands.kind);
-    try std.testing.expectEqual(@as(usize, 1), commands.count);
+    try std.testing.expectEqual(@as(usize, 2), commands.count);
     try std.testing.expectEqualStrings("/model", commands.ids[0]);
+    try std.testing.expectEqualStrings("/mode", commands.ids[1]);
     try std.testing.expect(state.picker("/modu", "/project") == null);
     const saved_projection = state.projection;
     state.projection = null;
