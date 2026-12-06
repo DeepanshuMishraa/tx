@@ -6,6 +6,7 @@ const text_utils = @import("../shared/text_utils.zig");
 const types = @import("../shared/types.zig");
 const ReasoningEffort = types.ReasoningEffort;
 const token_estimate = @import("../shared/token_estimate.zig");
+const pasted_blocks = @import("../input/pasted_blocks.zig");
 const connection = @import("../t3/t3.zig").connection;
 const shell_runtime = @import("../../ui/shell_runtime.zig");
 
@@ -83,8 +84,21 @@ const OutgoingFollowUp = struct {
     message_id: ?[32]u8 = null,
 };
 
+/// T3's own default for new threads (`DEFAULT_RUNTIME_MODE` on the server).
+/// `/mode` changes it for the current thread and the threads Tx opens next.
+const default_runtime_mode: t3.RuntimeMode = .@"full-access";
+
+/// An image the composer holds, read from disk when the send runs.
+const ImageRef = struct { path: []const u8, media_type: []const u8 };
+
 const Action = union(enum) {
-    send: struct { text: []const u8, mode: t3.DispatchMode, follow_up: bool = false },
+    send: struct {
+        text: []const u8,
+        mode: t3.DispatchMode,
+        follow_up: bool = false,
+        first_message: bool = false,
+        images: []const ImageRef = &.{},
+    },
     follow_up_preference: FollowUp,
     selection: t3.ModelSelection,
     create: struct {
@@ -92,7 +106,17 @@ const Action = union(enum) {
         workspace: []const u8,
         model: t3.ModelSelection,
         prompt: ?[]const u8 = null,
+        images: []const ImageRef = &.{},
+        runtime_mode: t3.RuntimeMode = default_runtime_mode,
     },
+    approve: struct { request_id: []const u8, decision: t3.ApprovalDecision },
+    /// `answers_json` is a JSON object of question IDs to answers.
+    answer: struct { request_id: []const u8, answers_json: []const u8 },
+    rename: []const u8,
+    archive,
+    runtime_mode: t3.RuntimeMode,
+    interaction_mode: t3.InteractionMode,
+    stop_subagent: struct { run_id: []const u8, subagent_id: []const u8 },
     stop,
     settle,
     unsettle,
@@ -172,6 +196,7 @@ pub const State = struct {
     preferred: ?std.json.Parsed(t3.ModelSelection) = null,
     pending_prompt: ?PendingPrompt = null,
     follow_up: ?FollowUp = null,
+    runtime_mode: t3.RuntimeMode = default_runtime_mode,
     outgoing_follow_ups: std.ArrayList(OutgoingFollowUp) = .empty,
     stop_after_ack: bool = false,
     settlement: ?Settlement = null,
@@ -643,9 +668,15 @@ pub const State = struct {
     }
 
     /// True when the attached thread owns Enter.
-    pub fn submit(self: *State, app: anytype, has_images: bool) !bool {
+    pub fn submit(self: *State, app: anytype) !bool {
         if (!self.active()) return false;
-        const text = app.input_runtime.edit_state.input.items;
+        const draft = app.input_runtime.edit_state.input.items;
+        // Collapsed paste placeholders expand back to the text the user pasted.
+        const expanded = try pasted_blocks.expand(app.alloc, draft, app.input_runtime.entities.pasted_blocks.items);
+        defer if (expanded.owned) app.alloc.free(expanded.text);
+        const text = expanded.text;
+        const images = try composerImages(app.alloc, app.t3PendingImages());
+        defer app.alloc.free(images);
         const trimmed = std.mem.trim(u8, text, " \t\r\n");
         if (equal(trimmed, "/quit")) {
             if (!try self.requestExit(app)) return false;
@@ -671,10 +702,6 @@ pub const State = struct {
             false;
         if (self.stop_job != null or (self.job != null and (trimmed[0] == '/' or !busy))) {
             try notice(app, "Waiting for T3 to acknowledge the previous command.", true);
-            return true;
-        }
-        if (has_images or app.input_runtime.entities.pasted_blocks.items.len != 0) {
-            try notice(app, "Attachments and expanded paste blocks are unavailable in T3 mode. Your draft is still in the composer.", true);
             return true;
         }
         if (trimmed[0] == '/') {
@@ -711,6 +738,10 @@ pub const State = struct {
             return true;
         }
         if (busy and !self.thread_settled) {
+            if (images.len != 0) {
+                try notice(app, "Images can only go with a new turn. Send them once T3 finishes, or /stop first. Your draft is still in the composer.", false);
+                return true;
+            }
             try self.enqueueFollowUp(app, text);
             return true;
         }
@@ -727,16 +758,21 @@ pub const State = struct {
                 try notice(app, message, false);
                 return true;
             };
-            try self.createThread(app, selected, text);
-            try self.presentSubmittedPrompt(app, self.job.?.prompt_id, text);
+            try self.createThread(app, selected, text, images);
+            try self.presentSubmittedPrompt(app, self.job.?.prompt_id, text, images);
             return true;
         }
         if (self.thread_settled) {
             try notice(app, "This thread is settled. Use /unsettle to continue. Your message is still in the composer.", false);
             return true;
         }
-        try self.startAction(app.alloc, .{ .send = .{ .text = text, .mode = .start } });
-        try self.presentSubmittedPrompt(app, self.job.?.message_id, text);
+        try self.startAction(app.alloc, .{ .send = .{
+            .text = text,
+            .mode = .start,
+            .first_message = self.projection.?.messages.len == 0,
+            .images = images,
+        } });
+        try self.presentSubmittedPrompt(app, self.job.?.message_id, text, images);
         return true;
     }
 
@@ -824,7 +860,7 @@ pub const State = struct {
         return rows.toOwnedSlice(alloc);
     }
 
-    fn presentSubmittedPrompt(self: *State, app: anytype, id: [32]u8, text: []const u8) !void {
+    fn presentSubmittedPrompt(self: *State, app: anytype, id: [32]u8, text: []const u8, images: []const ImageRef) !void {
         self.pending_prompt = .{
             .id = id,
             .stream = .{
@@ -833,9 +869,14 @@ pub const State = struct {
                 .token_progress = .{ .input_tokens = token_estimate.textTokens(text), .input_exact = false },
             },
         };
-        // The action owns the submitted text after the composer is cleared.
-        try self.writeMessage(app, &id, "user", text);
+        // The action owns the submitted text and images after the composer is cleared.
+        var shown: std.Io.Writer.Allocating = .init(app.alloc);
+        defer shown.deinit();
+        try shown.writer.writeAll(text);
+        for (images) |image| try shown.writer.print("\n[Image: {s}]", .{std.fs.path.basename(image.path)});
+        try self.writeMessage(app, &id, "user", shown.written());
         clearComposer(app);
+        app.clearT3ComposerAttachments();
         app.playInteractionSound();
     }
 
@@ -996,7 +1037,7 @@ pub const State = struct {
         return if (self.threads) |snapshot| projectInWorkspace(snapshot.value, cwd) else .null;
     }
 
-    fn createThread(self: *State, app: anytype, model: t3.ModelSelection, prompt: ?[]const u8) !void {
+    fn createThread(self: *State, app: anytype, model: t3.ModelSelection, prompt: ?[]const u8, images: []const ImageRef) !void {
         const project = field(if (self.projection) |snapshot| snapshot.value else .null, "thread");
         const active_project = string(field(project, "projectId"));
         const project_id = if (active_project.len != 0) active_project else string(field(self.workspaceProject(app.workspace_root), "id"));
@@ -1005,6 +1046,8 @@ pub const State = struct {
             .workspace = app.workspace_root,
             .model = model,
             .prompt = prompt,
+            .images = images,
+            .runtime_mode = self.runtime_mode,
         } });
     }
 
@@ -1040,7 +1083,7 @@ pub const State = struct {
                 try notice(app, "Waiting for T3 to receive your follow-ups.", false);
                 return;
             }
-            try self.createThread(app, selection, null);
+            try self.createThread(app, selection, null, &.{});
         } else {
             try self.startAction(app.alloc, .{ .selection = selection });
         }
@@ -1249,6 +1292,8 @@ pub const State = struct {
                 .text = try arena.dupe(u8, send.text),
                 .mode = if (retry_same_draft) retry.?.action.send.mode else send.mode,
                 .follow_up = send.follow_up,
+                .first_message = send.first_message,
+                .images = try copyImages(arena, send.images),
             } },
             .follow_up_preference => |mode| .{ .follow_up_preference = mode },
             .selection => |selection| .{ .selection = try copySelection(arena, selection) },
@@ -1257,7 +1302,16 @@ pub const State = struct {
                 .workspace = try arena.dupe(u8, create.workspace),
                 .model = try copySelection(arena, create.model),
                 .prompt = if (create.prompt) |prompt| try arena.dupe(u8, prompt) else null,
+                .images = try copyImages(arena, create.images),
+                .runtime_mode = create.runtime_mode,
             } },
+            .approve => |approve| .{ .approve = .{ .request_id = try arena.dupe(u8, approve.request_id), .decision = approve.decision } },
+            .answer => |answer| .{ .answer = .{ .request_id = try arena.dupe(u8, answer.request_id), .answers_json = try arena.dupe(u8, answer.answers_json) } },
+            .rename => |title| .{ .rename = try arena.dupe(u8, title) },
+            .archive => .archive,
+            .runtime_mode => |mode| .{ .runtime_mode = mode },
+            .interaction_mode => |mode| .{ .interaction_mode = mode },
+            .stop_subagent => |stop| .{ .stop_subagent = .{ .run_id = try arena.dupe(u8, stop.run_id), .subagent_id = try arena.dupe(u8, stop.subagent_id) } },
             .stop => .stop,
             .settle => .settle,
             .unsettle => .unsettle,
@@ -1432,9 +1486,25 @@ fn applyAction(job: *ActionJob, io: std.Io, config: Config) !void {
     };
     switch (job.action) {
         .send => |send| {
-            _ = try session.send(alloc, &job.command_id, &job.message_id, send.text, &.{}, send.mode);
+            const attachments = try uploadImages(alloc, session, &job.message_id, send.images);
+            _ = try session.send(alloc, &job.command_id, &job.message_id, .{
+                .text = send.text,
+                .attachments = attachments,
+                .mode = send.mode,
+                .first_message = send.first_message,
+            });
             remember = job.model_to_remember;
         },
+        .approve => |approve| _ = try session.approve(alloc, &job.command_id, approve.request_id, approve.decision),
+        .answer => |answer| {
+            const answers = try std.json.parseFromSliceLeaky(Value, alloc, answer.answers_json, .{});
+            _ = try session.answer(alloc, &job.command_id, answer.request_id, answers);
+        },
+        .rename => |title| _ = try session.rename(alloc, &job.command_id, title),
+        .archive => _ = try session.archive(alloc, &job.command_id),
+        .runtime_mode => |mode| _ = try session.setRuntimeMode(alloc, &job.command_id, mode),
+        .interaction_mode => |mode| _ = try session.setInteractionMode(alloc, &job.command_id, mode),
+        .stop_subagent => |stop| _ = try session.stopSubagent(alloc, &job.command_id, stop.run_id, stop.subagent_id),
         .follow_up_preference => |mode| try t3.preference.saveFollowUp(alloc, endpoint.origin, mode),
         .selection => |selection| {
             _ = try session.selectModel(alloc, &job.command_id, selection);
@@ -1456,11 +1526,17 @@ fn applyAction(job: *ActionJob, io: std.Io, config: Config) !void {
             }
             var new_session = session;
             new_session.thread_id = &job.message_id;
-            _ = try new_session.create(alloc, &job.command_id, project_id, "New thread", create.model);
+            _ = try new_session.create(alloc, &job.command_id, project_id, "New thread", create.model, create.runtime_mode);
             job.created_thread = true;
             remember = create.model;
             if (create.prompt) |prompt| {
-                _ = try new_session.send(alloc, &job.prompt_id, &job.prompt_id, prompt, &.{}, .start);
+                const attachments = try uploadImages(alloc, new_session, &job.prompt_id, create.images);
+                _ = try new_session.send(alloc, &job.prompt_id, &job.prompt_id, .{
+                    .text = prompt,
+                    .attachments = attachments,
+                    .mode = .start,
+                    .first_message = true,
+                });
             }
         },
         .stop => _ = try session.stop(alloc, &job.command_id),
@@ -1470,6 +1546,51 @@ fn applyAction(job: *ActionJob, io: std.Io, config: Config) !void {
         },
         .unsettle => _ = try session.unsettle(alloc, &job.command_id),
     }
+}
+
+/// The largest image Tx uploads, matching what providers accept per image.
+const max_image_bytes = 20 * 1024 * 1024;
+
+/// Reads each image, stores it on the server for `message_id`, and returns
+/// the attachment records the message references. Storage belongs to `alloc`.
+fn uploadImages(alloc: Allocator, session: t3.Session, message_id: []const u8, images: []const ImageRef) ![]const Value {
+    if (images.len == 0) return &.{};
+    const io = session.client.io;
+    const uploads = try alloc.alloc(t3.ImageUpload, images.len);
+    for (images, uploads) |image, *upload| {
+        const bytes = std.Io.Dir.cwd().readFileAlloc(io, image.path, alloc, .limited(max_image_bytes)) catch |err| switch (err) {
+            error.StreamTooLong => return error.T3ImageTooLarge,
+            else => return err,
+        };
+        const prefix = try std.fmt.allocPrint(alloc, "data:{s};base64,", .{image.media_type});
+        const encoded_len = std.base64.standard.Encoder.calcSize(bytes.len);
+        const data_url = try alloc.alloc(u8, prefix.len + encoded_len);
+        @memcpy(data_url[0..prefix.len], prefix);
+        _ = std.base64.standard.Encoder.encode(data_url[prefix.len..], bytes);
+        upload.* = .{
+            .name = std.Io.Dir.path.basename(image.path),
+            .mimeType = image.media_type,
+            .sizeBytes = bytes.len,
+            .dataUrl = data_url,
+        };
+    }
+    return session.persistAttachments(alloc, message_id, uploads);
+}
+
+/// Borrows the composer's pending images; the slice is valid until they are cleared.
+fn composerImages(alloc: Allocator, pending: anytype) ![]const ImageRef {
+    const refs = try alloc.alloc(ImageRef, pending.len);
+    for (pending, refs) |image, *ref| ref.* = .{ .path = image.path, .media_type = image.media_type };
+    return refs;
+}
+
+fn copyImages(alloc: Allocator, images: []const ImageRef) ![]const ImageRef {
+    const copies = try alloc.alloc(ImageRef, images.len);
+    for (images, copies) |image, *copy| copy.* = .{
+        .path = try alloc.dupe(u8, image.path),
+        .media_type = try alloc.dupe(u8, image.media_type),
+    };
+    return copies;
 }
 
 fn randomId(io: std.Io) [32]u8 {

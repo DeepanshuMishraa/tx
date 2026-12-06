@@ -29,3 +29,4 @@ test {
     _ = requests;
     _ = session;
 }
+pub const Outgoing = session.Outgoing;

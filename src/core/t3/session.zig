@@ -83,7 +83,7 @@ pub const Session = struct {
     endpoint: protocol.Endpoint,
     thread_id: []const u8,
 
-    pub fn create(self: Session, arena: std.mem.Allocator, command_id: []const u8, project_id: []const u8, title: []const u8, model: ModelSelection) !Value {
+    pub fn create(self: Session, arena: std.mem.Allocator, command_id: []const u8, project_id: []const u8, title: []const u8, model: ModelSelection, runtime_mode: RuntimeMode) !Value {
         return self.dispatch(arena, .{
             .type = "thread.create",
             .commandId = command_id,
@@ -93,7 +93,7 @@ pub const Session = struct {
             .projectId = project_id,
             .title = title,
             .modelSelection = model,
-            .runtimeMode = "approval-required",
+            .runtimeMode = @tagName(runtime_mode),
             .interactionMode = "default",
             .branch = null,
             .worktreePath = null,
@@ -120,9 +120,9 @@ pub const Session = struct {
         return call(self.client, self.endpoint, arena, .thread, .{ .threadId = self.thread_id });
     }
 
-    pub fn send(self: Session, arena: std.mem.Allocator, command_id: []const u8, message_id: []const u8, text: []const u8, attachments: []const Value, mode: DispatchMode) !Value {
-        if (std.mem.trim(u8, text, " \r\t\n").len == 0 and attachments.len == 0) return error.EmptyT3Message;
-        return self.dispatch(arena, messagePayload(self.thread_id, command_id, message_id, text, attachments, mode));
+    pub fn send(self: Session, arena: std.mem.Allocator, command_id: []const u8, message_id: []const u8, message: Outgoing) !Value {
+        if (std.mem.trim(u8, message.text, " \r\t\n").len == 0 and message.attachments.len == 0) return error.EmptyT3Message;
+        return self.dispatch(arena, messagePayload(self.thread_id, command_id, message_id, message));
     }
 
     /// Stores images on the server for `message_id` and returns the
@@ -243,16 +243,40 @@ pub const Session = struct {
     }
 };
 
-fn messagePayload(thread_id: []const u8, command_id: []const u8, message_id: []const u8, text: []const u8, attachments: []const Value, mode: DispatchMode) MessagePayload {
+/// A message for `Session.send`.
+pub const Outgoing = struct {
+    text: []const u8,
+    attachments: []const Value = &.{},
+    mode: DispatchMode,
+    /// Set on a thread's first message. T3 names a thread from its first
+    /// message only when the message carries a seed (`seedsUntitledThread`
+    /// on the server); the seed is the title until the generated one lands.
+    first_message: bool = false,
+};
+
+/// The longest title seed, in bytes, cut at a character boundary.
+const max_title_seed_bytes = 80;
+
+fn titleSeed(text: []const u8) ?[]const u8 {
+    const trimmed = std.mem.trim(u8, text, " \t\r\n");
+    const line_end = std.mem.indexOfScalar(u8, trimmed, '\n') orelse trimmed.len;
+    var end = @min(line_end, max_title_seed_bytes);
+    while (end != 0 and end < trimmed.len and trimmed[end] & 0xc0 == 0x80) end -= 1;
+    const seed = std.mem.trim(u8, trimmed[0..end], " \t\r");
+    return if (seed.len == 0) null else seed;
+}
+
+fn messagePayload(thread_id: []const u8, command_id: []const u8, message_id: []const u8, message: Outgoing) MessagePayload {
     return .{
         .commandId = command_id,
         .threadId = thread_id,
         .messageId = message_id,
-        .text = text,
-        .attachments = attachments,
-        .dispatchMode = .{ .type = mode.wireMode() },
-        .deliveryIntent = mode.deliveryIntent(),
-        .explicitQueue = mode.explicitQueue(),
+        .text = message.text,
+        .attachments = message.attachments,
+        .titleSeed = if (message.first_message) titleSeed(message.text) orelse "New thread" else null,
+        .dispatchMode = .{ .type = message.mode.wireMode() },
+        .deliveryIntent = message.mode.deliveryIntent(),
+        .explicitQueue = message.mode.explicitQueue(),
     };
 }
 
@@ -265,6 +289,7 @@ const MessagePayload = struct {
     messageId: []const u8,
     text: []const u8,
     attachments: []const Value,
+    titleSeed: ?[]const u8,
     dispatchMode: struct { type: []const u8 },
     deliveryIntent: ?[]const u8,
     explicitQueue: ?bool,
@@ -273,16 +298,30 @@ const MessagePayload = struct {
 test "a queued follow-up omits the delivery intent so T3 cannot steer it" {
     const alloc = std.testing.allocator;
     const options: std.json.Stringify.Options = .{ .emit_null_optional_fields = false };
-    const queued = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", "next", &.{}, .queue), options);
+    const queued = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", .{ .text = "next", .mode = .queue }), options);
     defer alloc.free(queued);
     try std.testing.expect(std.mem.indexOf(u8, queued, "deliveryIntent") == null);
     try std.testing.expect(std.mem.indexOf(u8, queued, "\"explicitQueue\":true") != null);
     try std.testing.expect(std.mem.indexOf(u8, queued, "\"queue_after_active\"") != null);
 
-    const steered = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", "now", &.{}, .steer), options);
+    const steered = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", .{ .text = "now", .mode = .steer }), options);
     defer alloc.free(steered);
     try std.testing.expect(std.mem.indexOf(u8, steered, "\"deliveryIntent\":\"steer\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, steered, "explicitQueue") == null);
+    try std.testing.expect(std.mem.indexOf(u8, steered, "titleSeed") == null);
+}
+
+test "a thread's first message seeds its title from the first line" {
+    const alloc = std.testing.allocator;
+    const first = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", .{
+        .text = "  Fix the login redirect\nand add a test",
+        .mode = .start,
+        .first_message = true,
+    }), .{ .emit_null_optional_fields = false });
+    defer alloc.free(first);
+    try std.testing.expect(std.mem.indexOf(u8, first, "\"titleSeed\":\"Fix the login redirect\"") != null);
+    try std.testing.expectEqualStrings("é", titleSeed("é").?);
+    try std.testing.expect(titleSeed(" \n") == null);
 }
 
 pub fn call(

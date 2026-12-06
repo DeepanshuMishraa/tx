@@ -3970,7 +3970,7 @@ const App = struct {
 
     pub fn submitT3Composer(self: *App) !bool {
         if (comptime host_target.is_wasm) return false;
-        return self.t3_session.submit(self, self.screenAgent().pending_images.items.len != 0);
+        return self.t3_session.submit(self);
     }
 
     pub fn loopCollectFacts(ctx: *anyopaque) !void {
