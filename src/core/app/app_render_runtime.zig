@@ -831,6 +831,7 @@ pub fn Runtime(comptime App: type) type {
                 @memcpy(t3_picker_labels[0..picker.count], picker.labels[0..picker.count]);
                 picker_items = t3_picker_labels[0..picker.count];
                 picker_index = picker.index;
+                picker_window_start = picker.window_start;
                 picker_anchor = picker.prefix.len;
                 model_picker_stage = if (picker.kind == .effort or picker.kind == .model_effort) .effort else .model;
             }

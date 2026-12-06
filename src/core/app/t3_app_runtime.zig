@@ -7,6 +7,7 @@ const types = @import("../shared/types.zig");
 const ReasoningEffort = types.ReasoningEffort;
 const token_estimate = @import("../shared/token_estimate.zig");
 const pasted_blocks = @import("../input/pasted_blocks.zig");
+const list_window = @import("../shared/list_window.zig");
 const connection = @import("../t3/t3.zig").connection;
 const shell_runtime = @import("../../ui/shell_runtime.zig");
 
@@ -91,6 +92,9 @@ const default_runtime_mode: t3.RuntimeMode = .@"full-access";
 /// An image the composer holds, read from disk when the send runs.
 const ImageRef = struct { path: []const u8, media_type: []const u8 };
 
+/// Picker ids for a question's options; ids must be short ASCII tokens.
+const option_ids = [_][]const u8{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" };
+
 const Action = union(enum) {
     send: struct {
         text: []const u8,
@@ -125,7 +129,7 @@ const Action = union(enum) {
 const Settlement = enum { fresh_chat, exit };
 
 pub const Picker = struct {
-    pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up };
+    pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up, modes, approval, question };
 
     kind: Kind,
     prefix: []const u8,
@@ -133,6 +137,8 @@ pub const Picker = struct {
     labels: [128][]const u8 = undefined,
     count: usize = 0,
     index: usize = 0,
+    /// First visible row when the list is taller than the footer allows.
+    window_start: usize = 0,
 
     fn add(self: *Picker, id: []const u8, label: []const u8, query: []const u8) void {
         if (self.count == self.ids.len or id.len == 0 or id.len > 256) return;
@@ -168,6 +174,12 @@ pub const State = struct {
     config: ?Config = null,
     initialized: bool = false,
     picker_index: usize = 0,
+    picker_window_start: usize = 0,
+    /// Answers given so far to a multi-question request, as JSON object
+    /// members; T3 receives them together once the last question is answered.
+    answers: std.ArrayList(u8) = .empty,
+    answered: usize = 0,
+    answers_request: std.ArrayList(u8) = .empty,
 
     // Only these three fields cross the lock from the refresh task to the UI.
     mutex: std.Io.Mutex = .init,
@@ -297,6 +309,8 @@ pub const State = struct {
         for (self.outgoing_follow_ups.items) |follow_up| alloc.free(follow_up.text);
         self.outgoing_follow_ups.deinit(alloc);
         self.live_reply.deinit(alloc);
+        self.answers.deinit(alloc);
+        self.answers_request.deinit(alloc);
         self.* = .{};
     }
 
@@ -525,14 +539,62 @@ pub const State = struct {
     }
 
     pub fn picker(self: *State, input: []const u8, cwd: []const u8) ?Picker {
+        var view = self.buildPicker(input, cwd) orelse return null;
+        view.window_start = list_window.updateEdgeStart(self.picker_window_start, view.count, view.index, list_window.default_max_picker_rows);
+        return view;
+    }
+
+    /// The request the active run waits on, unless Tx already sent its answer.
+    fn pendingRequest(self: *const State) ?t3.requests.Pending {
+        const snapshot = self.projection orelse return null;
+        if (self.job) |job| if (job.action == .approve or job.action == .answer) return null;
+        return t3.requests.pending(snapshot.value);
+    }
+
+    fn answeredSoFar(self: *const State, request_id: []const u8) usize {
+        return if (equal(self.answers_request.items, request_id)) self.answered else 0;
+    }
+
+    fn requestPicker(self: *const State, request: t3.requests.Pending) ?Picker {
+        switch (request.kind) {
+            .approval => {
+                var view: Picker = .{ .kind = .approval, .prefix = "" };
+                var buf: [8]t3.requests.Choice = undefined;
+                for (t3.requests.choices(request, &buf)) |choice| view.add(@tagName(choice.decision), choice.label, "");
+                return view;
+            },
+            .user_input => {
+                const questions = request.questions();
+                const next = self.answeredSoFar(request.id);
+                if (next >= questions.len) return null;
+                var view: Picker = .{ .kind = .question, .prefix = "" };
+                for (array(field(questions[next], "options")), 0..) |option, index| {
+                    if (index == option_ids.len) break;
+                    view.add(option_ids[index], string(field(option, "label")), "");
+                }
+                return if (view.count == 0) null else view;
+            },
+        }
+    }
+
+    fn buildPicker(self: *State, input: []const u8, cwd: []const u8) ?Picker {
         if (!self.active()) return null;
+        if (input.len == 0) {
+            const request = self.pendingRequest() orelse return null;
+            var view = self.requestPicker(request) orelse return null;
+            view.index = self.picker_index % view.count;
+            return view;
+        }
         const command_end = std.mem.indexOfScalar(u8, input, ' ') orelse {
             if (input.len == 0 or input[0] != '/') return null;
             var view: Picker = .{ .kind = .commands, .prefix = "" };
             const attached = self.config.?.thread_id.len != 0;
-            for ([_][]const u8{ "/model", "/provider", "/new", "/resume", "/effort", "/stop", "/settle", "/unsettle", "/followup", "/sound", "/help", "/quit" }) |command| {
+            for ([_][]const u8{ "/model", "/provider", "/new", "/resume", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/sound", "/help", "/quit" }) |command| {
                 if (equal(command, "/resume") and attached) continue;
-                if ((equal(command, "/effort") or equal(command, "/stop") or equal(command, "/settle") or equal(command, "/unsettle")) and !attached) continue;
+                const thread_only = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
+                if (!attached and for (thread_only) |only| {
+                    if (equal(command, only)) break true;
+                } else false) continue;
                 if (std.mem.startsWith(u8, command, input)) view.add(command, command, "");
             }
             if (view.count == 0) return null;
@@ -550,11 +612,31 @@ pub const State = struct {
             view.index = self.picker_index % view.count;
             return view;
         }
+        if (equal(name, "/mode")) {
+            var view: Picker = .{ .kind = .modes, .prefix = input[0 .. command_end + 1] };
+            const current = field(field(if (self.projection) |snapshot| snapshot.value else .null, "thread"), "runtimeMode");
+            const active_mode = t3.RuntimeMode.parse(string(current)) orelse self.runtime_mode;
+            inline for (comptime std.enums.values(t3.RuntimeMode)) |mode| {
+                const label = switch (mode) {
+                    .@"approval-required" => "Ask before every action",
+                    .@"auto-accept-edits" => "Accept edits, ask before commands",
+                    .auto => "Let the provider decide",
+                    .@"full-access" => "Never ask",
+                };
+                view.add(@tagName(mode), if (mode == active_mode) label ++ " (current)" else label, argument);
+            }
+            if (view.count == 0) return null;
+            view.index = self.picker_index % view.count;
+            return view;
+        }
         if (equal(name, "/resume") and self.config.?.thread_id.len == 0) {
             const threads = self.threads orelse return null;
             var view: Picker = .{ .kind = .threads, .prefix = input[0 .. command_end + 1] };
+            // Threads from this workspace's project only; every project when T3 has none for it.
+            const project_id = string(field(self.workspaceProject(cwd), "id"));
             for (array(field(threads.value, "threads"))) |thread| {
                 if (!isThreadAvailable(thread)) continue;
+                if (project_id.len != 0 and !equal(string(field(thread, "projectId")), project_id)) continue;
                 view.add(string(field(thread, "id")), string(field(thread, "title")), argument);
             }
             if (view.count == 0) return null;
@@ -581,7 +663,7 @@ pub const State = struct {
             const provider = catalog.provider(entry) orelse continue;
             if (!provider.available) continue;
             switch (kind) {
-                .threads, .commands, .follow_up => unreachable,
+                .threads, .commands, .follow_up, .modes, .approval, .question => unreachable,
                 .providers, .model_providers => view.add(provider.id, provider.label, query),
                 .models => {
                     if (!equal(provider.id, argument[0..model_group_end.?])) continue;
@@ -618,13 +700,15 @@ pub const State = struct {
     pub fn movePicker(self: *State, app: anytype, delta: i32) bool {
         const view = self.picker(app.input_runtime.edit_state.input.items, app.workspace_root) orelse return false;
         self.picker_index = @intCast(@mod(@as(i64, @intCast(view.index)) + delta, @as(i64, @intCast(view.count))));
+        self.picker_window_start = list_window.updateEdgeStart(view.window_start, view.count, self.picker_index, list_window.default_max_picker_rows);
         app.shell.render_requests.request(.footer);
         return true;
     }
 
     fn hasArguments(command: []const u8) bool {
         return equal(command, "/resume") or equal(command, "/provider") or
-            equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup");
+            equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup") or
+            equal(command, "/mode") or equal(command, "/rename");
     }
 
     fn expandCommand(self: *State, app: anytype, command: []const u8) !void {
@@ -686,6 +770,18 @@ pub const State = struct {
         if (equal(trimmed, "/help")) return false;
         const command_end = std.mem.indexOfAny(u8, trimmed, " \t\r\n") orelse trimmed.len;
         if (equal(trimmed[0..command_end], "/sound")) return false;
+        if (self.pendingRequest()) |request| {
+            if (trimmed.len == 0) {
+                const view = self.picker(text, app.workspace_root) orelse return true;
+                try self.respond(app, request, view.ids[view.index], view.labels[view.index]);
+                return true;
+            }
+            if (request.kind == .user_input and trimmed[0] != '/' and images.len == 0) {
+                try self.respond(app, request, "", trimmed);
+                clearComposer(app);
+                return true;
+            }
+        }
         if (trimmed.len == 0) return true;
         if (equal(trimmed, "/stop")) {
             if (!try self.stopActive(app)) try notice(app, "No active T3 turn.", false);
@@ -774,6 +870,58 @@ pub const State = struct {
         } });
         try self.presentSubmittedPrompt(app, self.job.?.message_id, text, images);
         return true;
+    }
+
+    /// Answers the pending request with a picked choice, or with typed text
+    /// when `choice` is empty. A multi-question request is sent once every
+    /// question has an answer.
+    fn respond(self: *State, app: anytype, request: t3.requests.Pending, choice: []const u8, label: []const u8) !void {
+        if (self.job != null or self.stop_job != null) {
+            try notice(app, "Waiting for T3 to acknowledge the previous command.", true);
+            return;
+        }
+        self.picker_index = 0;
+        switch (request.kind) {
+            .approval => {
+                const decision = std.meta.stringToEnum(t3.ApprovalDecision, choice) orelse return;
+                try self.startAction(app.alloc, .{ .approve = .{ .request_id = request.id, .decision = decision } });
+                try notice(app, label, false);
+            },
+            .user_input => {
+                const questions = request.questions();
+                const next = self.answeredSoFar(request.id);
+                if (next >= questions.len) return;
+                if (next == 0) {
+                    self.answers.clearRetainingCapacity();
+                    self.answers_request.clearRetainingCapacity();
+                    try self.answers_request.appendSlice(app.alloc, request.id);
+                }
+                const member = try std.fmt.allocPrint(app.alloc, "{s}{f}:{f}", .{
+                    if (next == 0) "" else ",",
+                    std.json.fmt(string(field(questions[next], "id")), .{}),
+                    std.json.fmt(label, .{}),
+                });
+                defer app.alloc.free(member);
+                try self.answers.appendSlice(app.alloc, member);
+                self.answered = next + 1;
+                const asked = string(field(questions[next], "question"));
+                const shown = try std.fmt.allocPrint(app.alloc, "{s} → {s}", .{ if (asked.len != 0) asked else "Answer", label });
+                defer app.alloc.free(shown);
+                try notice(app, shown, false);
+                if (self.answered < questions.len) {
+                    app.shell.render_requests.request(.footer);
+                    return;
+                }
+                const answers_json = try std.fmt.allocPrint(app.alloc, "{{{s}}}", .{self.answers.items});
+                defer app.alloc.free(answers_json);
+                self.answers.clearRetainingCapacity();
+                self.answered = 0;
+                self.answers_request.clearRetainingCapacity();
+                try self.startAction(app.alloc, .{ .answer = .{ .request_id = request.id, .answers_json = answers_json } });
+            },
+        }
+        app.playInteractionSound();
+        app.shell.render_requests.request(.footer);
     }
 
     fn followUpMode(self: *const State) FollowUp {
@@ -918,6 +1066,58 @@ pub const State = struct {
                 try self.startAction(app.alloc, .unsettle);
             } else {
                 try notice(app, if (self.projection == null) "Loading the T3 thread." else "This thread is already active.", false);
+            }
+            clearComposer(app);
+            return;
+        }
+        if (equal(name, "/mode")) {
+            const mode = t3.RuntimeMode.parse(argument) orelse {
+                try notice(app, "Use /mode approval-required, auto-accept-edits, auto, or full-access.", true);
+                return;
+            };
+            self.runtime_mode = mode;
+            if (self.config.?.thread_id.len != 0) try self.startAction(app.alloc, .{ .runtime_mode = mode });
+            const body = try app.alloc.print("Runtime mode: {s}", .{@tagName(mode)});
+            defer app.alloc.free(body);
+            try notice(app, body, false);
+            clearComposer(app);
+            return;
+        }
+        if (equal(name, "/plan") or equal(name, "/rename") or equal(name, "/archive") or equal(name, "/agents")) {
+            if (self.config.?.thread_id.len == 0 or self.projection == null) {
+                try notice(app, "Open a T3 thread first.", false);
+                clearComposer(app);
+                return;
+            }
+            const thread = field(self.projection.?.value, "thread");
+            if (equal(name, "/plan")) {
+                const planning = equal(string(field(thread, "interactionMode")), "plan");
+                const next: t3.InteractionMode = if (argument.len != 0) t3.InteractionMode.parse(argument) orelse {
+                    try notice(app, "Use /plan, /plan plan, or /plan default.", true);
+                    return;
+                } else if (planning) .default else .plan;
+                try self.startAction(app.alloc, .{ .interaction_mode = next });
+                try notice(app, if (next == .plan) "Plan mode on: the agent proposes a plan before editing." else "Plan mode off.", false);
+            } else if (equal(name, "/rename")) {
+                if (argument.len == 0) {
+                    try notice(app, "Use /rename <title>.", true);
+                    return;
+                }
+                try self.startAction(app.alloc, .{ .rename = argument });
+            } else if (equal(name, "/archive")) {
+                try self.startAction(app.alloc, .archive);
+                try notice(app, "Archived this thread. Use /new to start another.", false);
+            } else {
+                var out: std.Io.Writer.Allocating = .init(app.alloc);
+                defer out.deinit();
+                for (array(field(self.projection.?.value, "subagents"))) |entry| {
+                    try out.writer.print("{s}{f} · {f}", .{
+                        if (out.written().len == 0) "" else "\n",
+                        text_utils.terminalSafe(string(field(entry, "status"))),
+                        text_utils.terminalSafe(firstText(entry, &.{ "title", "prompt" })),
+                    });
+                }
+                try notice(app, if (out.written().len == 0) "No subagents in this thread." else out.written(), false);
             }
             clearComposer(app);
             return;
@@ -1148,6 +1348,8 @@ pub const State = struct {
                 const body = try app.alloc.print("Switched to {s}", .{string(field(item, "toModel"))});
                 defer app.alloc.free(body);
                 try self.noticeOnce(app, id, body, false);
+            } else if (equal(kind, "approval_request") or equal(kind, "user_input_request")) {
+                try self.announceRequest(app, projection, item);
             } else if (equal(kind, "compaction") and t3.activity.itemState(item) == .completed) {
                 try self.noticeOnce(app, id, "Context compacted", false);
             } else if (equal(kind, "proposed_plan") and t3.activity.itemState(item) != .running) {
@@ -1246,6 +1448,38 @@ pub const State = struct {
                 self.summarized.putAssumeCapacity(try app.alloc.dupe(u8, run_id), {});
             }
             return;
+        }
+    }
+
+    /// Shows a request the run is waiting on, once, with how to answer it.
+    fn announceRequest(self: *State, app: anytype, projection: Value, item: Value) !void {
+        const request_id = string(field(item, "requestId"));
+        const request = t3.requests.pending(projection) orelse return;
+        if (!equal(request.id, request_id)) return;
+        var body: std.Io.Writer.Allocating = .init(app.alloc);
+        defer body.deinit();
+        switch (request.kind) {
+            .approval => {
+                try body.writer.print("Approval needed: {s}", .{request.prompt()});
+                const reason = request.reason();
+                if (reason.len != 0) try body.writer.print("\n{s}", .{reason});
+                try body.writer.writeAll("\nPick a choice below and press Enter.");
+            },
+            .user_input => {
+                try body.writer.writeAll("The agent has a question:");
+                for (request.questions()) |question| {
+                    const header = string(field(question, "header"));
+                    if (header.len != 0) try body.writer.print("\n{s}:", .{header});
+                    try body.writer.print("\n{s}", .{string(field(question, "question"))});
+                }
+                try body.writer.writeAll("\nPick an option below, or type your own answer and press Enter.");
+            },
+        }
+        const was_shown = self.displayed.contains(request_id);
+        try self.noticeOnce(app, request_id, body.written(), false);
+        if (!was_shown and self.displayed.contains(request_id)) {
+            app.playInteractionSound();
+            app.shell.render_requests.request(.footer);
         }
     }
 
