@@ -33,6 +33,8 @@ pub const Command = union(enum) {
     close_pane: []const u8,
     /// Closes the pane Tx runs in, which ends Tx.
     close_tab,
+    /// Asks the Rex app to show the tab Tx runs in.
+    show_tab,
 
     fn dupe(self: Command, alloc: std.mem.Allocator) !Command {
         return switch (self) {
@@ -42,6 +44,7 @@ pub const Command = union(enum) {
             .open_pane => |pane| .{ .open_pane = .{ .key = try alloc.dupe(u8, pane.key), .thread_id = try alloc.dupe(u8, pane.thread_id) } },
             .close_pane => |key| .{ .close_pane = try alloc.dupe(u8, key) },
             .close_tab => .close_tab,
+            .show_tab => .show_tab,
         };
     }
 };
@@ -210,14 +213,9 @@ pub const Workspace = struct {
                 try self.addTx(arena, &argv, thread_id, false);
                 const created = cli.capture(argv.items(), &out) orelse return error.RexWindowNewFailed;
                 const window_id = try jsonString(arena, created, "window_id");
-                // `--focus` moves the server's focus; the app shows the tab
-                // only when asked to select it.
-                const whoami = cli.capture(&.{ "whoami", "--json" }, &out) orelse return error.RexWhoamiFailed;
-                const session_id = try jsonString(arena, whoami, "session_id");
-                const session_arg = try std.fmt.allocPrint(arena, "session_id={s}", .{session_id});
-                const window_arg = try std.fmt.allocPrint(arena, "window_id={s}", .{window_id});
-                _ = cli.capture(&.{ "do", "session.select", session_arg, window_arg }, &out) orelse return error.RexSessionSelectFailed;
+                try showWindow(arena, cli, &out, window_id);
             },
+            .show_tab => try showWindow(arena, cli, &out, null),
             .open_pane => |pane| {
                 if (self.findPane(pane.key) != null) return;
                 if (self.pane_count == max_panes) return error.TooManyRexPanes;
@@ -290,6 +288,18 @@ const Argv = struct {
 };
 
 /// The block a `rex split --json` reply created.
+/// Asks the Rex app to show `window_id`, or Tx's own window when null.
+/// Moving the server's focus (`--focus`) leaves the app on the tab it was
+/// showing; the app's `session.select` changes it.
+fn showWindow(arena: std.mem.Allocator, cli: rex_cli.Cli, out: *[max_output_bytes]u8, window_id: ?[]const u8) !void {
+    const whoami = cli.capture(&.{ "whoami", "--json" }, out) orelse return error.RexWhoamiFailed;
+    const session_id = try jsonString(arena, whoami, "session_id");
+    const window = window_id orelse try jsonString(arena, whoami, "window_id");
+    const session_arg = try std.fmt.allocPrint(arena, "session_id={s}", .{session_id});
+    const window_arg = try std.fmt.allocPrint(arena, "window_id={s}", .{window});
+    _ = cli.capture(&.{ "do", "session.select", session_arg, window_arg }, out) orelse return error.RexSessionSelectFailed;
+}
+
 /// The string `key` at the top of `json`, copied into `arena`.
 fn jsonString(arena: std.mem.Allocator, json: []const u8, key: []const u8) ![]const u8 {
     // Copied: callers reuse the buffer `json` lives in.

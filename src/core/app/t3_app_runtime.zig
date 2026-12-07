@@ -387,6 +387,10 @@ pub const State = struct {
             // Once per launch; a watcher pane shares its parent's session.
             const label = rex_workspace.sessionLabel(app.workspace_root);
             if (app.rex_session_rename_enabled and !self.config.?.watch and label.len != 0) _ = self.rex.send(.{ .name_session = label });
+            // Rex's "Tx: Threads…" sets this for the tab it opens. The app
+            // may not know the tab yet when the palette's action ends, so
+            // the Tx running in it asks the app to show it.
+            if (equal(io_mod.getenv("FX_T3_SHOW_TAB") orelse "", "1")) _ = self.rex.send(.show_tab);
         }
         if (self.config.?.thread_id.len == 0 and !self.discovery_started) {
             self.discovery = try io.concurrent(discoverThreads, .{ self, app.alloc, io, self.config.? });

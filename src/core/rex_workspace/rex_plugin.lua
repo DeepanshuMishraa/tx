@@ -134,7 +134,9 @@ function M.setup(opts)
 
   local function open_thread(ctx, thread)
     -- Rex's shell flavor takes the command as an argv list.
-    local command = { "/usr/bin/env", "FX_T3_THREAD=" .. thread.threadId }
+    -- FX_T3_SHOW_TAB makes that Tx ask the app to show its tab once it runs;
+    -- the app may not know the tab yet when this action ends.
+    local command = { "/usr/bin/env", "FX_T3_THREAD=" .. thread.threadId, "FX_T3_SHOW_TAB=1" }
     if opts.t3_url ~= nil then command[#command + 1] = "FX_T3_URL=" .. opts.t3_url end
     command[#command + 1] = tx
     local options = { command = command }
