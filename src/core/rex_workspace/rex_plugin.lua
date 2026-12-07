@@ -23,14 +23,21 @@ local DEFAULT_PATH = table.concat({
   "/bin",
 }, ":")
 
--- In display order. `rex.ui.pick` has no section headers, so rows are sorted
--- by group and each row names its group.
+-- In display order. `rex.ui.pick` has no section headers, so each group
+-- gets a header row (id `group:<n>`) followed by its threads, indented.
+-- Icons must be among the names Rex's custom UI docs list.
 M.groups = {
   { title = "Needs input", icon = "person" },
   { title = "Working", icon = "clock" },
-  { title = "Done", icon = "checkmark" },
+  { title = "Done", icon = "star" },
   { title = "Settled", icon = "tag" },
 }
+
+-- The group a header row's id names, or nil for a thread's id.
+function M.header_group(id)
+  if type(id) ~= "string" then return nil end
+  return tonumber(id:match("^group:(%d+)$"))
+end
 
 local BUSY = { queued = true, preparing = true, starting = true, running = true, waiting = true }
 
@@ -71,8 +78,9 @@ local function ago(stamp)
 end
 
 -- The picker rows for `threads` (T3's `thread list --json`), subagent
--- threads left out, grouped, newest first within a group.
-function M.rows(threads)
+-- threads left out: each non-empty group's header, then its threads, newest
+-- first. With `only_group`, just that group's threads and no headers.
+function M.rows(threads, only_group)
   local kept = {}
   for index, thread in ipairs(threads) do
     if type(thread) == "table" and text(thread.threadId) ~= "" and text(thread.parentThreadId) == "" then
@@ -84,21 +92,36 @@ function M.rows(threads)
     if a.group ~= b.group then return a.group < b.group end
     return a.order < b.order
   end)
+  local counts = {}
+  for _, entry in ipairs(kept) do counts[entry.group] = (counts[entry.group] or 0) + 1 end
   local rows = {}
+  local last_group = nil
   for _, entry in ipairs(kept) do
-    local thread, group = entry.thread, M.groups[entry.group]
-    local parts = {}
-    if text(thread.model) ~= "" then parts[#parts + 1] = thread.model end
-    local when = ago(thread.updatedAt)
-    if when ~= nil then parts[#parts + 1] = when end
-    local title = text(thread.title)
-    rows[#rows + 1] = {
-      id = thread.threadId,
-      title = title ~= "" and title or "Untitled thread",
-      subtitle = table.concat(parts, " · "),
-      icon = group.icon,
-      detail = group.title,
-    }
+    if only_group == nil or entry.group == only_group then
+      local thread, group = entry.thread, M.groups[entry.group]
+      if only_group == nil and entry.group ~= last_group then
+        last_group = entry.group
+        local count = counts[entry.group]
+        rows[#rows + 1] = {
+          id = "group:" .. entry.group,
+          title = group.title,
+          icon = group.icon,
+          detail = count == 1 and "1 thread" or (count .. " threads"),
+        }
+      end
+      local parts = {}
+      if text(thread.model) ~= "" then parts[#parts + 1] = thread.model end
+      local when = ago(thread.updatedAt)
+      if when ~= nil then parts[#parts + 1] = when end
+      local title = text(thread.title)
+      rows[#rows + 1] = {
+        id = thread.threadId,
+        -- Indented under its group's header.
+        title = (only_group == nil and "    " or "") .. (title ~= "" and title or "Untitled thread"),
+        subtitle = table.concat(parts, " · "),
+        detail = group.title,
+      }
+    end
   end
   return rows
 end
@@ -246,13 +269,19 @@ function M.setup(opts)
     run = function(ctx, args)
       if ctx.session_id == nil then error("tx: run Threads from a Rex session.", 0) end
       local dir = (args and text(args.dir) ~= "" and args.dir) or project_dir(ctx)
-      local rows = M.rows(list_threads(dir))
+      local threads = list_threads(dir)
+      local rows = M.rows(threads)
       if #rows == 0 then error("tx: this project has no T3 threads yet. Send a prompt in Tx to start one.", 0) end
-      local chosen, reason, detail = rex.ui.pick{
-        title = "Threads",
-        placeholder = "Search threads",
-        items = rows,
-      }
+      -- Names the project, so a list from the wrong folder is easy to spot.
+      local project = dir ~= nil and dir:match("([^/]+)/*$") or nil
+      local title = project ~= nil and ("Threads · " .. project) or "Threads"
+      local chosen, reason, detail = rex.ui.pick{ title = title, placeholder = "Search threads", items = rows }
+      -- A group's header opens a list of just that group.
+      local group = M.header_group(chosen)
+      if group ~= nil then
+        rows = M.rows(threads, group)
+        chosen, reason, detail = rex.ui.pick{ title = title .. " · " .. M.groups[group].title, placeholder = "Search threads", items = rows }
+      end
       if chosen == nil then
         if reason == "failed" and detail ~= nil then rex.log("warn", "tx: picker failed: " .. tostring(detail)) end
         return nil
@@ -263,11 +292,11 @@ function M.setup(opts)
         show_window(ctx, window_id)
         return { focused = block_id }
       end
-      local title = "Thread"
-      for _, row in ipairs(rows) do
-        if row.id == chosen then title = row.title end
+      local tab_title = "Thread"
+      for _, thread in ipairs(threads) do
+        if thread.threadId == chosen and text(thread.title) ~= "" then tab_title = thread.title end
       end
-      open_thread(ctx, chosen, title, dir)
+      open_thread(ctx, chosen, tab_title, dir)
       return { opened = chosen }
     end,
   }
