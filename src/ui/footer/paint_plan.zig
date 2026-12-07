@@ -288,6 +288,15 @@ pub fn composeFooterFrame(
         }, ctx.inline_completion_suffix);
         cursor_row = cursor.row;
         cursor_col = cursor.col;
+        // The thumbnails sit in the rows the geometry reserved above the
+        // text (`composerPreviewRows`).
+        const text_rows: u16 = @intCast(@min(input.input_window.row_count, std.math.maxInt(u16)));
+        const preview_rows = (input.input_extra +| 1) -| text_rows;
+        var tile_row: u16 = 0;
+        while (tile_row < preview_rows) : (tile_row += 1) {
+            var preview_row = try input_presentation.composeComposerPreviewRow(alloc, ctx.pending_images, shell.layout.cols, tile_row);
+            try pushFooterBandRow(alloc, &frame, plan, base_row -| (text_rows + preview_rows - 1 - tile_row), &preview_row);
+        }
     }
 
     if (approval_active or question_active or wait_card_active or compact_command_active or input.show_picker) {
