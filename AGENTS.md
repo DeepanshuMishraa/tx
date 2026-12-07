@@ -48,7 +48,7 @@ zig fmt src/           # format all source files
 zig fmt --check src/   # the formatting check CI runs
 ```
 
-The test suites under `tests/` use Bun but are separate from the Zig codebase. `tests/tla/` holds the TLA+ models. See **Testing** and **TLA+ Models** below.
+`tests/` holds only fuzz corpora and fixtures that the Zig tests read. The TLA+ models were removed in Tx; references to `tests/tla/` below describe the design they checked.
 
 ## Code Style
 

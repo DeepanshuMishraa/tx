@@ -8,7 +8,7 @@ Tx inherits FX’s scripting and embedding surfaces. Scripts call it with `tx as
 
 ## Features inherited from FX
 
-- **Small and fast**: CI fails a pull request if any benchmarked command, such as `tx help` or `tx status --json`, takes longer than 2 ms on Linux ([benchmarks](benchmarks/)). Stable releases for Apple silicon must also fit under a fixed size limit.
+- **Small and fast**: a single native Zig binary with no runtime to install. Stable releases for Apple silicon must fit under a fixed size limit.
 - **Built-in tools**: fx finds, reads, and edits files, runs shell commands, searches the web and reads URLs, and delegates work to subagents. A development server or file watcher can keep running while it works ([tools](https://fx.sh/docs/capabilities/tools)).
 - **Model choice**: sign in to Vercel AI Gateway, use a ChatGPT or Grok subscription, or connect an OpenAI-compatible Chat Completions endpoint such as Ollama or OpenRouter ([custom model connections](https://fx.sh/docs/configure-fx/custom-model-connections)).
 - **Inline output**: you can scroll, search, and copy the conversation like any other command's output, and tmux bindings and copy mode keep working. Terminals that support the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status) can also show when fx is busy or waiting for you.
@@ -43,7 +43,30 @@ Tx shows the prompt as soon as you send it and follows the reply as T3 generates
 
 `/settle` settles the thread in T3 and opens a fresh composer. Settled threads remain in `/resume` for review. Use `/unsettle` to continue one. Quitting with `/quit` or two presses of Ctrl+C settles the current thread before exit. The next chat keeps your last confirmed provider, model, and thinking level.
 
-Use a T3 Code client for live tool details, input requests, file attachments, and thread management.
+Tool calls, file edits, searches, subagents, and plans appear as FX tool rows. When the agent asks for approval or asks a question, Tx shows it and lists the choices under an empty composer. Press Enter to pick one, or type your own answer to a question.
+
+Paste an image file path or a screenshot into the composer to attach it. Tx uploads it to T3 with the message. Long pastes collapse to a placeholder and expand again when you send.
+
+The first message gives T3 a title seed, so T3 names the thread as T3 Code does.
+
+| Command | What it does |
+| --- | --- |
+| `/mode` | Choose the runtime mode: ask before every action, accept edits, let the provider decide, or full access (the default for new threads). |
+| `/plan` | Turn plan mode on or off for this thread. |
+| `/rename <title>` | Rename this thread. |
+| `/archive` | Archive this thread. |
+| `/agents` | List this thread's subagents and their status. |
+
+`/resume` lists the threads of the project you started Tx in.
+
+### Rex
+
+In a Rex terminal, Tx sets up the workspace:
+
+- The Rex session takes the project folder's name once, at launch. Turn this off with the `rex_session_rename` setting.
+- The tab follows the thread's title.
+- `/new` opens a new thread in a new tab.
+- Each running subagent opens a read-only pane beside the thread. The pane closes when the subagent finishes.
 
 ## Embed and extend
 
@@ -60,15 +83,6 @@ The CLI also picks up these extensions:
 - **Skills**: fx loads skills from `.fx/skills` and `~/.fx/skills`, and from the folders other agents use, such as `.claude/skills` and `.agents/skills`. The model sees each skill's name and description and reads the full instructions only when it needs them, so installed skills take little room in the context ([skills](https://fx.sh/docs/capabilities/skills)).
 - **MCP servers**: `/mcp add slack` sets up Slack, and `tx mcp` manages servers from your terminal. A server's tool schemas load when the model looks for them ([MCP](https://fx.sh/docs/capabilities/mcp)).
 - **Project instructions**: fx follows the `AGENTS.md` in your project, nested `AGENTS.md` files for the directories they cover, and `~/.fx/AGENTS.md` for your own instructions across projects ([project instructions](https://fx.sh/docs/configure-fx/project-instructions)).
-
-## Examples
-
-[`examples/`](examples) has small libfx apps you can run with an AI Gateway API key:
-
-- [`node-chat`](examples/node-chat): a terminal chat with streamed replies.
-- [`browser-agent`](examples/browser-agent): the agent in WebAssembly behind a plain HTML form.
-- [`nextjs-agent`](examples/nextjs-agent): a Next.js App Router form with a streaming route handler.
-- [`nuxt-agent`](examples/nuxt-agent): the same idea in Nuxt, with a Nitro route.
 
 ## Documentation
 
@@ -103,7 +117,7 @@ zig build
 
 Test your changes with the freshly built `./zig-out/bin/tx`, because a bare `tx` may be an older copy on your `PATH`.
 
-`zig build test` runs the unit tests, which sit next to the code they cover. The end-to-end tests in [`tests/e2e/`](tests/e2e) drive the built binary through tmux and need [Bun](https://bun.sh).
+`zig build test-fx` runs the unit tests, which sit next to the code they cover. Pass `-Dtest-filter="..."` to run a subset.
 
 The source is laid out like this:
 
@@ -119,8 +133,7 @@ fx/
 │   ├── mcp/         MCP engine
 │   └── acp/         Agent Client Protocol server
 ├── sdk/             libfx, the JavaScript library
-├── tests/           end-to-end tests and model evals
-└── benchmarks/      startup, memory, and latency benchmarks
+└── tests/           fuzz corpora and test fixtures
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. It covers verification, CI, and PR labels. If a coding agent is helping you, point it at [For coding agents](#for-coding-agents).
