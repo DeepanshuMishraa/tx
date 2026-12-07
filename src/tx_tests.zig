@@ -233,16 +233,37 @@ test "Tx renames only sessions Rex or Tx named" {
 
 // --- thread groups ---
 
-test "threads group as T3's sidebar does: needs input, working, settled" {
+test "threads group as needs input, working, done, settled" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     try testing.expectEqual(thread_group.Group.working, thread_group.of(try parse(a, "{\"status\":\"running\",\"settled\":false}")));
     try testing.expectEqual(thread_group.Group.working, thread_group.of(try parse(a, "{\"status\":\"completed\",\"blockedOnThreadWait\":true}")));
-    try testing.expectEqual(thread_group.Group.needs_input, thread_group.of(try parse(a, "{\"status\":\"waiting\"}")));
-    try testing.expectEqual(thread_group.Group.needs_input, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settled\":false}")));
+    try testing.expectEqual(thread_group.Group.working, thread_group.of(try parse(a, "{\"status\":\"waiting\"}")));
+    // Only a pending approval or question needs the person.
+    try testing.expectEqual(thread_group.Group.needs_input, thread_group.of(try parse(a, "{\"status\":\"running\",\"pendingRuntimeRequest\":{\"kind\":\"user_input\"}}")));
+    try testing.expectEqual(thread_group.Group.needs_input, thread_group.of(try parse(a, "{\"status\":\"running\",\"pendingRequestCount\":1}")));
+    try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"status\":\"completed\",\"pendingRuntimeRequest\":null,\"pendingRequestCount\":0,\"settled\":true}")));
+    try testing.expectEqual(thread_group.Group.done, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settled\":false}")));
+    try testing.expectEqual(thread_group.Group.done, thread_group.of(try parse(a, "{\"status\":\"interrupted\"}")));
     try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"status\":\"running\",\"settled\":true}")));
     try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"settledAt\":\"2026-12-07T06:14:19.629Z\"}")));
+}
+
+// --- error messages and /errors ---
+
+test "T3 connection errors explain what to do" {
+    const unreachable_server = t3.failure.explain(error.ConnectionRefused) orelse return error.TestExpectedExplanation;
+    try testing.expect(std.mem.indexOf(u8, unreachable_server, "T3 Code") != null);
+    try testing.expect(t3.failure.explain(error.T3SignInRequired) != null);
+    // An error with no specific advice is named by the caller instead.
+    try testing.expectEqual(@as(?[]const u8, null), t3.failure.explain(error.OutOfMemory));
+}
+
+test "/errors takes on or off" {
+    try testing.expectEqual(t3.preference.ErrorNotices.off, t3.preference.ErrorNotices.parseName("off\n").?);
+    try testing.expectEqual(t3.preference.ErrorNotices.on, t3.preference.ErrorNotices.parseName("on").?);
+    try testing.expectEqual(@as(?t3.preference.ErrorNotices, null), t3.preference.ErrorNotices.parseName("maybe"));
 }
 
 // --- Rex plugin install ---

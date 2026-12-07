@@ -1,6 +1,6 @@
 -- Tx for Rex: "Tx: Threads…" lists the project's T3 threads in Rex's palette,
--- grouped as T3's sidebar groups them: threads that need you first, then
--- threads that are working, then settled ones. Choosing a thread focuses the
+-- grouped: threads waiting on an approval or an answer first, then working
+-- ones, then finished ones nobody settled, then settled ones. Choosing a thread focuses the
 -- tab that shows it, or opens a new tab running Tx on it.
 --
 -- `tx rex install` writes this file and loads it from Rex's init.lua:
@@ -28,21 +28,25 @@ local DEFAULT_PATH = table.concat({
 M.groups = {
   { title = "Needs input", icon = "person" },
   { title = "Working", icon = "clock" },
+  { title = "Done", icon = "checkmark" },
   { title = "Settled", icon = "tag" },
 }
 
-local RUNNING = { preparing = true, starting = true, running = true }
+local BUSY = { queued = true, preparing = true, starting = true, running = true, waiting = true }
 
 local function text(value)
   return type(value) == "string" and value or ""
 end
 
--- 1 needs input, 2 working, 3 settled. A run waiting on the person, or a
--- finished run nobody settled, needs input.
+-- 1 needs input, 2 working, 3 done, 4 settled. Only a pending approval or
+-- question needs the person; `pendingRequestCount` comes from
+-- `t3 thread show`, since `t3 thread list` doesn't report it. Matches
+-- `thread_group.zig`.
 function M.group_of(thread)
-  if thread.settled == true then return 3 end
-  if RUNNING[text(thread.status)] or thread.blockedOnThreadWait == true then return 2 end
-  return 1
+  if type(thread.pendingRequestCount) == "number" and thread.pendingRequestCount > 0 then return 1 end
+  if thread.settled == true then return 4 end
+  if BUSY[text(thread.status)] or thread.blockedOnThreadWait == true then return 2 end
+  return 3
 end
 
 -- Seconds since the epoch for T3's UTC timestamps, such as
@@ -99,11 +103,6 @@ function M.rows(threads)
   return rows
 end
 
--- Single quotes for a POSIX shell.
-local function quote(value)
-  return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
-end
-
 function M.setup(opts)
   opts = opts or {}
   local tx = opts.tx or "tx"
@@ -120,23 +119,39 @@ function M.setup(opts)
     return nil
   end
 
+  -- Runs t3 and decodes its JSON; raises an error that says what went wrong
+  -- and what to do, using t3's own explanation when it gives one.
+  local function t3_json(argv, doing)
+    local result, err = rex.exec(argv, { env = env, timeout = 15 })
+    if result == nil then
+      error("tx: couldn't run `" .. t3 .. "` to " .. doing .. " (" .. tostring(err) .. "). Install T3 Code and make sure its `t3` command is on PATH.", 0)
+    end
+    if not result.ok then
+      local why = text(result.stderr):gsub("^%s+", ""):gsub("%s+$", "")
+      if why == "" then why = text(result.stdout):gsub("^%s+", ""):gsub("%s+$", "") end
+      if why == "" then why = "t3 exited with status " .. tostring(result.code or result.status or "?") .. " and gave no reason. Check that T3 Code is running." end
+      error("tx: couldn't " .. doing .. ". " .. why, 0)
+    end
+    local ok, value = pcall(rex.json.decode, result.stdout or "")
+    if not ok or type(value) ~= "table" then
+      error("tx: couldn't " .. doing .. ": t3 printed something that isn't JSON. Update T3 Code and Tx so they match.", 0)
+    end
+    return value
+  end
+
   local function list_threads(dir)
     local argv = { t3, "thread", "list", "--json" }
     if dir ~= nil and dir ~= "" then
       argv[#argv + 1] = "--project"
       argv[#argv + 1] = dir
     end
-    local result, err = rex.exec(argv, { env = env, timeout = 15 })
-    if result == nil then
-      error("tx: couldn't run t3 (" .. tostring(err) .. "). Is T3 Code installed and on PATH?", 0)
-    end
-    if not result.ok then
-      local why = text(result.stderr):gsub("^%s+", ""):gsub("%s+$", "")
-      error("tx: t3 couldn't list threads" .. (why ~= "" and (": " .. why) or "."), 0)
-    end
-    local ok, threads = pcall(rex.json.decode, result.stdout or "")
-    if not ok or type(threads) ~= "table" then
-      error("tx: t3 printed something that isn't a thread list.", 0)
+    local threads = t3_json(argv, "list T3 threads")
+    -- Only unsettled threads can wait on the person; ask T3 which do.
+    for _, thread in ipairs(threads) do
+      if type(thread) == "table" and thread.settled ~= true and text(thread.threadId) ~= "" and text(thread.parentThreadId) == "" then
+        local ok, shown = pcall(t3_json, { t3, "thread", "show", thread.threadId, "--json", "--messages", "1" }, "read a thread")
+        if ok and type(shown.thread) == "table" then thread.pendingRequestCount = shown.thread.pendingRequestCount end
+      end
     end
     return threads
   end
@@ -162,9 +177,10 @@ function M.setup(opts)
   end
 
   local function open_thread(ctx, thread_id, title, dir)
-    local command = "/usr/bin/env FX_T3_THREAD=" .. quote(thread_id)
-    if opts.t3_url ~= nil then command = command .. " FX_T3_URL=" .. quote(opts.t3_url) end
-    command = command .. " " .. quote(tx)
+    -- Rex's shell flavor takes the command as an argv list.
+    local command = { "/usr/bin/env", "FX_T3_THREAD=" .. thread_id }
+    if opts.t3_url ~= nil then command[#command + 1] = "FX_T3_URL=" .. opts.t3_url end
+    command[#command + 1] = tx
     local options = { command = command }
     if dir ~= nil and dir ~= "" then options.cwd = dir end
     local _, err = rex.session.new_window{

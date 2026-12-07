@@ -31,6 +31,8 @@ pub const Command = union(enum) {
     open_pane: struct { key: []const u8, thread_id: []const u8 },
     /// Closes the pane opened under this key.
     close_pane: []const u8,
+    /// Closes the pane Tx runs in, which ends Tx.
+    close_tab,
 
     fn dupe(self: Command, alloc: std.mem.Allocator) !Command {
         return switch (self) {
@@ -39,6 +41,7 @@ pub const Command = union(enum) {
             .open_tab => |thread_id| .{ .open_tab = try alloc.dupe(u8, thread_id) },
             .open_pane => |pane| .{ .open_pane = .{ .key = try alloc.dupe(u8, pane.key), .thread_id = try alloc.dupe(u8, pane.thread_id) } },
             .close_pane => |key| .{ .close_pane = try alloc.dupe(u8, key) },
+            .close_tab => .close_tab,
         };
     }
 };
@@ -231,6 +234,7 @@ pub const Workspace = struct {
                 }
                 _ = cli.capture(&.{ "block", "close", pane.block }, &out) orelse return error.RexBlockCloseFailed;
             },
+            .close_tab => _ = cli.capture(&.{ "block", "close", target.block }, &out) orelse return error.RexBlockCloseFailed,
         }
     }
 

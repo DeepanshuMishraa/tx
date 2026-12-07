@@ -39,7 +39,7 @@ Use `/followup` to choose Queue or Steer. Queue sends the follow-up to T3 for th
 
 Tx shows the prompt as soon as you send it and follows the reply as T3 generates it. The turn summary shows elapsed time, an estimate of the tokens you typed, and the output token count T3 reports when available. The footer shows your selected thinking level or the model's default. Use `/sound` to control Tx's cues. For Rex on a Mac connected to a remote Tx session, enable **Play sounds** in **Settings → Notifications → Program Activity** for Rex's activity cues.
 
-`/settle` settles the thread in T3 and opens a fresh composer. Settled threads remain in `/threads` for review. Use `/unsettle` to continue one. Quitting with `/quit` or two presses of Ctrl+C settles the current thread before exit. The next chat keeps your last confirmed provider, model, and thinking level.
+`/settle` settles the thread in T3 and opens a fresh composer; in Rex it closes the thread's tab instead. Settled threads remain in `/threads` for review. Use `/unsettle` to continue one. Quitting with `/quit` or two presses of Ctrl+C settles the current thread before exit. The next chat keeps your last confirmed provider, model, and thinking level.
 
 Tool calls, file edits, searches, subagents, and plans appear as FX tool rows. When the agent asks for approval or asks a question, Tx shows it and lists the choices under an empty composer. Press Enter to pick one, or type your own answer to a question.
 
@@ -55,7 +55,9 @@ The first message gives T3 a title seed, so T3 names the thread as T3 Code does.
 | `/archive` | Archive this thread. |
 | `/agents` | List this thread's subagents and their status. |
 
-`/threads` lists the threads of the project you started Tx in, grouped as T3's sidebar groups them: needs input, working, then settled.
+`/threads` lists the threads of the project you started Tx in, grouped as needs input (waiting on an approval or a question), working, done (finished, not settled), then settled.
+
+`/errors off` hides the errors and warnings T3 reports, such as an MCP server that failed to start; `/errors on` shows them again. Tx remembers the choice. Tx's own connection errors always show and say what to do, for example when the T3 server isn't running.
 
 ### Rex
 
@@ -66,7 +68,7 @@ In a Rex terminal, Tx sets up the workspace:
 - `/new` opens a new thread in a new tab.
 - Each running subagent opens a read-only pane beside the thread. The pane closes when the subagent finishes.
 
-Run `tx rex install`, then `rex config reload`, to add **Tx: Threads…** to Rex's command palette. It lists the project's threads in the same three groups. Choose one to switch to its tab, or to open it in a new tab when no tab shows it. `tx rex uninstall` removes it.
+Run `tx rex install`, then `rex config reload`, to add **Tx: Threads…** to Rex's command palette. It lists the project's threads in the same groups. Choose one to switch to its tab, or to open it in a new tab when no tab shows it. `tx rex uninstall` removes it.
 
 ## Documentation
 

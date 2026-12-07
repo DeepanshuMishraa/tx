@@ -74,3 +74,40 @@ pub fn saveFollowUp(alloc: Allocator, origin: []const u8, mode: FollowUp) !void 
     try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
     try io_mod.writeFileAtomic(alloc, file, @tagName(mode));
 }
+
+/// Whether the transcript shows the errors and warnings T3 reports, such as
+/// an MCP server that failed to start. Tx's own failures always show.
+pub const ErrorNotices = enum {
+    on,
+    off,
+
+    pub fn parseName(name: []const u8) ?ErrorNotices {
+        return std.meta.stringToEnum(ErrorNotices, std.mem.trim(u8, name, " \t\r\n"));
+    }
+};
+
+fn errorNoticesPath(alloc: Allocator) ![]const u8 {
+    const profile = (try profiles.activeRoot(alloc, io_mod.homeDir())) orelse return error.T3ProfileUnavailable;
+    defer alloc.free(profile);
+    return std.Io.Dir.path.join(alloc, &.{ profile, "t3", "error-notices" });
+}
+
+/// The saved choice, or `on` when none is saved.
+pub fn loadErrorNotices(alloc: Allocator) !ErrorNotices {
+    const file = try errorNoticesPath(alloc);
+    defer alloc.free(file);
+    const bytes = switch (io_mod.readRegularFile(alloc, file, 32)) {
+        .bytes => |bytes| bytes,
+        .missing => return .on,
+        .too_large, .unreadable => return error.InvalidT3ErrorNoticesPreference,
+    };
+    defer alloc.free(bytes);
+    return ErrorNotices.parseName(bytes) orelse error.InvalidT3ErrorNoticesPreference;
+}
+
+pub fn saveErrorNotices(alloc: Allocator, choice: ErrorNotices) !void {
+    const file = try errorNoticesPath(alloc);
+    defer alloc.free(file);
+    try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
+    try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
+}

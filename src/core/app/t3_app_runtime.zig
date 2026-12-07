@@ -25,6 +25,7 @@ const max_follow_ups = 32;
 const max_follow_up_previews = 4;
 const max_follow_up_preview_bytes = 512;
 const FollowUp = t3.preference.FollowUp;
+const ErrorNotices = t3.preference.ErrorNotices;
 
 pub const Footer = struct {
     model: []const u8 = "T3",
@@ -134,7 +135,7 @@ const Action = union(enum) {
 const Settlement = enum { fresh_chat, exit };
 
 pub const Picker = struct {
-    pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up, modes, approval, question };
+    pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up, error_notices, modes, approval, question };
 
     kind: Kind,
     prefix: []const u8,
@@ -221,6 +222,8 @@ pub const State = struct {
     follow_up: ?FollowUp = null,
     runtime_mode: t3.RuntimeMode = default_runtime_mode,
     outgoing_follow_ups: std.ArrayList(OutgoingFollowUp) = .empty,
+    /// The /errors choice; null until first read from the profile.
+    error_notices: ?ErrorNotices = null,
     stop_after_ack: bool = false,
     settlement: ?Settlement = null,
     thread_settled: bool = false,
@@ -408,7 +411,7 @@ pub const State = struct {
             app.shell.render_requests.request(.footer);
         }
         if (discovery_error) |err| {
-            try report(app, "Thread discovery", err);
+            try report(app, "Couldn't load threads", err);
             try notice(app, "Use /threads and Tab to retry.", false);
         }
         if (threads) |snapshot| {
@@ -434,7 +437,10 @@ pub const State = struct {
             try self.syncRex(app.alloc, value.value);
             const settled = isSettled(field(value.value, "thread"));
             if (settled and !self.thread_settled and self.settlement == null) {
-                try notice(app, "This thread is settled. Use /unsettle to continue, or /settle to open a fresh chat.", false);
+                try notice(app, if (self.rex.available())
+                    "This thread is settled. Use /unsettle to continue, or /settle to close this tab."
+                else
+                    "This thread is settled. Use /unsettle to continue, or /settle to open a fresh chat.", false);
             }
             self.thread_settled = settled;
             app.shell.render_requests.request(.footer);
@@ -442,7 +448,7 @@ pub const State = struct {
         if (failure != self.last_reported_failure) {
             self.last_reported_failure = failure;
             app.shell.render_requests.request(.footer);
-            if (failure) |err| try report(app, "Connection", err);
+            if (failure) |err| try report(app, "Lost the T3 connection", err);
         }
 
         if (self.stop_job) |job| {
@@ -474,7 +480,7 @@ pub const State = struct {
                     if (self.preferred) |previous| previous.deinit();
                     self.preferred = .{ .value = selection, .arena = arena };
                 }
-                if (job.preference_failure) |err| try report(app, "Save model preference", err);
+                if (job.preference_failure) |err| try report(app, "Couldn't save the model choice", err);
             }
             if (job.created_thread) {
                 try self.attach(app.alloc, &job.message_id);
@@ -521,7 +527,7 @@ pub const State = struct {
                     self.uncertain_send = job;
                     retained = true;
                 }
-                try report(app, "Command", err);
+                try report(app, "Couldn't send to T3", err);
                 if (stop_requested and self.config.?.thread_id.len != 0 and self.stop_job == null) try self.startAction(app.alloc, .stop);
                 return;
             }
@@ -597,6 +603,9 @@ pub const State = struct {
             app.should_exit = true;
             return;
         }
+        // In Rex, /settle closes the thread's tab; closing the pane ends Tx.
+        // The fresh composer below stays in case Rex can't close it.
+        _ = self.rex.send(.close_tab);
         try self.attach(app.alloc, "");
         self.discovery_started = self.discovery != null;
         self.pending_prompt = null;
@@ -658,7 +667,7 @@ pub const State = struct {
             if (input.len == 0 or input[0] != '/') return null;
             var view: Picker = .{ .kind = .commands, .prefix = "" };
             const attached = self.config.?.thread_id.len != 0;
-            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/sound", "/help", "/quit" }) |command| {
+            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/sound", "/help", "/quit" }) |command| {
                 if (equal(command, "/threads") and attached) continue;
                 const thread_only = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
                 if (!attached and for (thread_only) |only| {
@@ -677,6 +686,15 @@ pub const State = struct {
             const current = self.followUpMode();
             view.add(@tagName(current), if (current == .queue) "Queue (current)" else "Steer (current)", argument);
             view.add(if (current == .queue) "steer" else "queue", if (current == .queue) "Steer" else "Queue", argument);
+            if (view.count == 0) return null;
+            view.index = self.picker_index % view.count;
+            return view;
+        }
+        if (equal(name, "/errors")) {
+            var view: Picker = .{ .kind = .error_notices, .prefix = input[0 .. command_end + 1] };
+            const current = self.errorNotices();
+            view.add(@tagName(current), if (current == .on) "Show T3 errors (current)" else "Hide T3 errors (current)", argument);
+            view.add(if (current == .on) "off" else "on", if (current == .on) "Hide T3 errors" else "Show T3 errors", argument);
             if (view.count == 0) return null;
             view.index = self.picker_index % view.count;
             return view;
@@ -734,7 +752,7 @@ pub const State = struct {
             const provider = catalog.provider(entry) orelse continue;
             if (!provider.available) continue;
             switch (kind) {
-                .threads, .commands, .follow_up, .modes, .approval, .question => unreachable,
+                .threads, .commands, .follow_up, .error_notices, .modes, .approval, .question => unreachable,
                 .providers, .model_providers => view.add(provider.id, provider.label, query),
                 .models => {
                     if (!equal(provider.id, argument[0..model_group_end.?])) continue;
@@ -778,7 +796,7 @@ pub const State = struct {
 
     fn hasArguments(command: []const u8) bool {
         return equal(command, "/threads") or equal(command, "/provider") or
-            equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup") or
+            equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup") or equal(command, "/errors") or
             equal(command, "/mode") or equal(command, "/rename");
     }
 
@@ -1013,6 +1031,24 @@ pub const State = struct {
         app.shell.render_requests.request(.footer);
     }
 
+    /// The /errors choice, read from the profile the first time it's needed.
+    fn errorNotices(self: *State) ErrorNotices {
+        if (self.error_notices) |choice| return choice;
+        // An unreadable choice shows errors, so nothing is hidden by mistake.
+        var buffer: [3 * std.Io.Dir.max_path_bytes]u8 = undefined;
+        var fixed = std.heap.FixedBufferAllocator.init(&buffer);
+        const choice = t3.preference.loadErrorNotices(fixed.allocator()) catch .on;
+        self.error_notices = choice;
+        return choice;
+    }
+
+    /// Whether to draw a T3 `error` item or `system_notice`. With /errors off
+    /// only `info` notices show; T3 treats a notice with no level as a warning.
+    fn showsServerNotice(self: *State, kind: []const u8, item: Value) bool {
+        const info = equal(kind, "system_notice") and equal(string(field(item, "level")), "info");
+        return info or self.errorNotices() == .on;
+    }
+
     fn followUpMode(self: *const State) FollowUp {
         if (self.follow_up) |mode| return mode;
         const config = if (self.catalog) |catalog| catalog.value else .null;
@@ -1135,6 +1171,19 @@ pub const State = struct {
                 return;
             };
             try self.startAction(app.alloc, .{ .follow_up_preference = mode });
+            clearComposer(app);
+            return;
+        }
+        if (equal(name, "/errors")) {
+            const choice = ErrorNotices.parseName(argument) orelse {
+                try notice(app, "Use /errors on or /errors off.", false);
+                return;
+            };
+            self.error_notices = choice;
+            t3.preference.saveErrorNotices(app.alloc, choice) catch |err| {
+                try report(app, "Couldn't save the /errors choice (it applies until Tx exits)", err);
+            };
+            try notice(app, if (choice == .on) "T3 errors and warnings show in the transcript." else "T3 errors and warnings are hidden. Use /errors on to show them.", false);
             clearComposer(app);
             return;
         }
@@ -1430,9 +1479,9 @@ pub const State = struct {
                 try self.applyTool(app, id, run_id, row);
                 if (row.state == .running) running_tool = row.kind;
             } else if (equal(kind, "error")) {
-                try self.noticeOnce(app, id, firstText(item, &.{ "message", "text", "title" }), true);
+                if (self.showsServerNotice(kind, item)) try self.noticeOnce(app, id, firstText(item, &.{ "message", "text", "title" }), true);
             } else if (equal(kind, "system_notice")) {
-                try self.noticeOnce(app, id, firstText(item, &.{ "message", "text", "title" }), false);
+                if (self.showsServerNotice(kind, item)) try self.noticeOnce(app, id, firstText(item, &.{ "message", "text", "title" }), false);
             } else if (equal(kind, "handoff")) {
                 const body = try app.alloc.print("Switched to {s}", .{string(field(item, "toModel"))});
                 defer app.alloc.free(body);
@@ -2110,7 +2159,10 @@ fn notice(app: anytype, body: []const u8, failure: bool) !void {
 }
 
 fn report(app: anytype, subject: []const u8, failure: anyerror) !void {
-    const body = try app.alloc.print("{s}: {s}", .{ subject, @errorName(failure) });
+    const body = if (t3.failure.explain(failure)) |why|
+        try app.alloc.print("{s}: {s}", .{ subject, why })
+    else
+        try app.alloc.print("{s}: unexpected error {s}.", .{ subject, @errorName(failure) });
     defer app.alloc.free(body);
     try notice(app, body, true);
 }
@@ -2131,7 +2183,7 @@ fn equal(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
-/// Orders the list as T3's sidebar groups it (needs input, working, settled;
+/// Orders the list by group (needs input, working, done, settled;
 /// newest first within a group) and gives each thread a `txLabel` that names
 /// its group, for `/threads`. Labels live in `arena`, the snapshot's.
 fn groupThreads(arena: Allocator, snapshot: Value) !void {
