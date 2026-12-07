@@ -23,6 +23,8 @@ zig build
 ./zig-out/bin/tx
 ```
 
+Tx doesn't update itself, and `tx upgrade` declines: FX's release channel ships FX, which would replace Tx. To update, pull this repository, run `zig build -Doptimize=ReleaseFast`, and copy `zig-out/bin/tx` over the installed binary.
+
 ## Use the terminal with T3 Code
 
 Run the fork's `tx` binary on the machine running T3 Code. From a project checkout, Tx finds the local T3 service, pairs once through the installed `t3` CLI, and opens a blank composer. The first prompt starts a new T3 thread. Use `/threads` to attach to a saved thread, or `/new` to pick a provider and model before creating one.
@@ -59,7 +61,7 @@ The first message gives T3 a title seed, so T3 names the thread as T3 Code does.
 
 `/errors off` hides the errors and warnings T3 reports, such as an MCP server that failed to start; `/errors on` shows them again. Tx remembers the choice. Tx's own connection errors always show and say what to do, for example when the T3 server isn't running.
 
-`/usage` shows the usage limits T3 reports for the selected model's provider, such as Claude's 5-hour session and weekly windows, as the share left and when each resets. `/widget on` adds a meter per window to the footer after the model and thinking level, refreshed every minute; `/widget off` hides it. Tx remembers the choice.
+`/usage` shows the usage limits T3 reports for the selected model's provider, such as Claude's 5-hour session and weekly windows, as the share left and when each resets. `/widget on` adds a meter per window to the footer after the model and thinking level, refreshed every minute; `/widget off` hides it. Tx remembers the choice. `/clear` wipes the screen and draws the thread again, which drops `/usage` panels and Tx's other notes but keeps the conversation.
 
 ### Rex
 

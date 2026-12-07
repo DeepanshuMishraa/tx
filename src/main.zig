@@ -947,11 +947,9 @@ const App = struct {
                 SessionAppRuntime.queueInterruptedTurnHint(&app);
             }
         }
-        const env_disabled = if (io_mod.getenv("FX_AUTO_UPGRADE")) |val| env_settings.autoUpgradeOff(val) else false;
-        if (env_disabled or !auto_upgrade.shouldEnableForCurrentExecutable()) {
-            app.auto_upgrade_enabled = false;
-        }
-        if (comptime !host_profile.auto_upgrade) app.auto_upgrade_enabled = false;
+        // Tx never updates itself: FX's release channel ships FX, and
+        // installing it would replace Tx with FX.
+        app.auto_upgrade_enabled = false;
         try HostConfigAppRuntime.restore(&app, &app.main_agent, builtin_modes.registry);
         SessionAppRuntime.syncTerminalTitle(&app, &app.main_agent);
         return app;

@@ -717,7 +717,7 @@ pub const State = struct {
             if (input.len == 0 or input[0] != '/') return null;
             var view: Picker = .{ .kind = .commands, .prefix = "" };
             const attached = self.config.?.thread_id.len != 0;
-            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/sound", "/help", "/quit" }) |command| {
+            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/clear", "/sound", "/help", "/quit" }) |command| {
                 if (equal(command, "/threads") and attached) continue;
                 const thread_only = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
                 if (!attached and for (thread_only) |only| {
@@ -960,6 +960,11 @@ pub const State = struct {
             clearComposer(app);
             return true;
         }
+        if (equal(trimmed, "/clear")) {
+            try self.clearScreen(app);
+            clearComposer(app);
+            return true;
+        }
         if (self.settlement != null) {
             try notice(app, "Waiting to settle the T3 thread. Your draft is still in the composer.", false);
             return true;
@@ -1161,6 +1166,23 @@ pub const State = struct {
         if (self.usage_poll != null and self.usage_poll_repeats and self.catalog != null) return self.writeUsage(app);
         self.usage_report_pending = true;
         if (self.usage_poll == null) try self.startUsagePoll(app.alloc, false);
+    }
+
+    /// `/clear`: wipes the screen and draws the thread again from T3, so
+    /// what Tx printed on its own, such as `/usage` panels, goes and the
+    /// conversation stays.
+    fn clearScreen(self: *State, app: anytype) !void {
+        // A reply still streaming would be drawn twice.
+        if (self.stream().active) {
+            try notice(app, "Use /clear once the turn ends.", false);
+            return;
+        }
+        freeIds(app.alloc, &self.displayed);
+        freeIds(app.alloc, &self.summarized);
+        freeIds(app.alloc, &self.tools);
+        self.live_reply.clearRetainingCapacity();
+        try app.clearT3Transcript();
+        if (self.projection) |snapshot| try self.renderMessages(app, snapshot, .null);
     }
 
     fn writeUsage(self: *State, app: anytype) !void {
