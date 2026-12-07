@@ -179,6 +179,21 @@ pub const Reporter = struct {
         return self.clear(token, process.pid, process.time_s);
     }
 
+    /// Reports `argv` as the command that resumes `key`, once per key, the
+    /// way `update` reports a session. Tx reports a T3 thread this way.
+    pub fn updateArgv(self: *Reporter, token: []const u8, process: Process, key: []const u8, argv: []const []const u8) ?[]const u8 {
+        if (self.isLastSessionId(key)) return null;
+        self.rememberSessionId(key);
+        if (key.len <= max_session_id_bytes) {
+            const command = Command{ .pid = process.pid, .time_s = process.time_s, .argv = argv, .cwd = process.cwd };
+            if (encodeReport(&self.sequence, command, token)) |sequence| {
+                self.reported = true;
+                return sequence;
+            }
+        }
+        return self.clear(token, process.pid, process.time_s);
+    }
+
     /// True when `update` can report `resume_value` for this process. Ask before
     /// `update`: `update` records the session ID even when its report does not
     /// fit, so a caller that falls back to the ID cannot call it again.

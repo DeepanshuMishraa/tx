@@ -12,6 +12,9 @@ const requests = @import("core/t3/requests.zig");
 const websocket = @import("core/t3/websocket.zig");
 const rex_plan = @import("core/rex_rename/plan.zig");
 const rex_workspace = @import("core/rex_workspace/rex_workspace.zig");
+const rex_plugin = @import("core/rex_workspace/rex_plugin.zig");
+const thread_group = @import("core/t3/thread_group.zig");
+const program_resume = @import("ui/terminal/program_resume.zig");
 
 fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, arena, json, .{});
@@ -226,4 +229,80 @@ test "Tx renames only sessions Rex or Tx named" {
     try testing.expectEqual(rex_plan.Decision.already_named, rex_plan.decide("tx", "tx", null));
     try testing.expectEqual(rex_plan.Decision.rename, rex_plan.decide("old title", "new title", "old title"));
     try testing.expectEqual(rex_plan.Decision.named_by_someone_else, rex_plan.decide("My Work", "tx", "old title"));
+}
+
+// --- thread groups ---
+
+test "threads group as T3's sidebar does: needs input, working, settled" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqual(thread_group.Group.working, thread_group.of(try parse(a, "{\"status\":\"running\",\"settled\":false}")));
+    try testing.expectEqual(thread_group.Group.working, thread_group.of(try parse(a, "{\"status\":\"completed\",\"blockedOnThreadWait\":true}")));
+    try testing.expectEqual(thread_group.Group.needs_input, thread_group.of(try parse(a, "{\"status\":\"waiting\"}")));
+    try testing.expectEqual(thread_group.Group.needs_input, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settled\":false}")));
+    try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"status\":\"running\",\"settled\":true}")));
+    try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"settledAt\":\"2026-12-07T06:14:19.629Z\"}")));
+}
+
+// --- Rex plugin install ---
+
+test "Rex's config path follows REX_CONFIG, then XDG, then HOME" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const explicit = try rex_plugin.Paths.resolve(a, "/etc/rex/main.lua", "/x", "/h");
+    try testing.expectEqualStrings("/etc/rex/main.lua", explicit.init_file);
+    try testing.expectEqualStrings("/etc/rex/plugins/tx/init.lua", explicit.plugin_file);
+    const xdg = try rex_plugin.Paths.resolve(a, "", "/x", "/h");
+    try testing.expectEqualStrings("/x/rex/init.lua", xdg.init_file);
+    const home = try rex_plugin.Paths.resolve(a, null, null, "/h");
+    try testing.expectEqualStrings("/h/.config/rex/init.lua", home.init_file);
+    try testing.expectError(error.RexConfigFolderUnknown, rex_plugin.Paths.resolve(a, null, null, null));
+}
+
+test "install adds Tx's block once, reinstall replaces it, uninstall removes only it" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const user = "rex.bind(\"cmd+b\", \"client.sidebar.toggle\")\n";
+    const block = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/bin/t\"x");
+    try testing.expect(std.mem.indexOf(u8, block, "setup({ tx = \"/bin/t\\\"x\" })") != null);
+
+    const installed = try rex_plugin.withBlock(a, user, block);
+    try testing.expect(std.mem.startsWith(u8, installed, user));
+    try testing.expect(std.mem.endsWith(u8, installed, block));
+
+    const newer = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/opt/tx");
+    const reinstalled = try rex_plugin.withBlock(a, installed, newer);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, reinstalled, "-- >>> tx >>>"));
+    try testing.expect(std.mem.indexOf(u8, reinstalled, "/opt/tx") != null);
+
+    const removed = try rex_plugin.withBlock(a, reinstalled, null);
+    try testing.expectEqualStrings(user ++ "\n", removed);
+
+    try testing.expectError(error.RexInitBlockUnterminated, rex_plugin.withBlock(a, "-- >>> tx >>>\nno end", null));
+}
+
+test "the Rex plugin defines the palette action" {
+    try testing.expect(std.mem.indexOf(u8, rex_plugin.source, "name = \"tx_threads\"") != null);
+    try testing.expect(std.mem.indexOf(u8, rex_plugin.source, "rex.ui.pick") != null);
+}
+
+// --- thread resume record ---
+
+test "a thread's resume record carries FX_T3_THREAD and changes only with the thread" {
+    const token = "abcdefghijklmnopqrstuvwxyz012345";
+    var reporter: program_resume.Reporter = .{};
+    const process: program_resume.Reporter.Process = .{ .pid = 42, .time_s = 1_800_000_000, .executable = "tx", .cwd = "/repo" };
+    const argv = [_][]const u8{ "/usr/bin/env", "FX_T3_THREAD=t-1", "tx" };
+    const report = reporter.updateArgv(token, process, "t-1", &argv) orelse return error.NoReport;
+    try testing.expect(std.mem.startsWith(u8, report, "\x1b]7577;pid=42:time=1800000000:argv="));
+    var encoded: [64]u8 = undefined;
+    const thread_arg = std.base64.standard.Encoder.encode(&encoded, "FX_T3_THREAD=t-1");
+    try testing.expect(std.mem.indexOf(u8, report, thread_arg) != null);
+    try testing.expect(reporter.reported);
+
+    try testing.expectEqual(@as(?[]const u8, null), reporter.updateArgv(token, process, "t-1", &argv));
+    try testing.expect(reporter.updateArgv(token, process, "t-2", &argv) != null);
 }

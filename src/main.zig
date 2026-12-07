@@ -155,6 +155,7 @@ const process_provider = @import("core/execution/process_provider.zig");
 const terminal_client_runtime = @import("core/terminal/client.zig");
 const terminal_native_session = @import("core/terminal/native_session.zig");
 const mcp_owner = mcp_host.owner;
+const rex_plugin = @import("core/rex_workspace/rex_plugin.zig");
 const session_runtime = @import("core/session/session.zig");
 const session_codec = @import("core/session/session_codec.zig");
 const session_child_store = @import("core/session/session_child_store.zig");
@@ -4148,7 +4149,7 @@ const App = struct {
         AgentsAppRuntime.lendPrompt(self);
         AgentsAppRuntime.reportSubagentStatus(self);
         HerdrAppRuntime.reconcile(self);
-        SessionAppRuntime.reportProgramResume(self);
+        if (self.t3_session.active()) self.t3_session.reportResume(self) else SessionAppRuntime.reportProgramResume(self);
         SessionAppRuntime.noticeRexRule(self);
     }
 
@@ -4699,6 +4700,27 @@ fn mainC(c_argc: c_int, c_argv: [*][*:0]c_char, c_envp: [*:null]?[*:0]c_char) !v
     // Before any mode runs, since terminal helpers write under fx's folder too.
     try useFxHomeFromEnv(raw_env);
 
+    if (rexPluginActionRaw(raw_args)) |action| {
+        io_mod.setRawEnviron(raw_env);
+        const process_args = argsFromRaw(raw_args);
+        var threaded = std.Io.Threaded.init(processAllocator(), processIoOptions(process_args, environBlockFromRaw(raw_env)));
+        defer threaded.deinit();
+        io_mod.setIo(threaded.io());
+        var exe_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const exe_len = try std.process.executablePath(threaded.io(), &exe_buf);
+        rex_plugin.run(processAllocator(), action, exe_buf[0..exe_len]) catch |err| {
+            const message = switch (err) {
+                error.RexConfigFolderUnknown => "tx: couldn't find Rex's config folder. Set REX_CONFIG or HOME and try again.\n",
+                error.RexInitBlockUnterminated => "tx: Rex's init.lua has a `-- >>> tx >>>` line without its `-- <<< tx <<<` end. Fix or remove that block, then try again. Nothing was changed.\n",
+                else => "tx: couldn't update Rex's config. Nothing was changed if this happened before the files were written.\n",
+            };
+            std.Io.File.stderr().writeStreamingAll(threaded.io(), message) catch {};
+            debug_trace.logf("rex_plugin", "failed err={s}", .{@errorName(err)});
+            return err;
+        };
+        return;
+    }
+
     if (mcp_owner.isModeRaw(raw_args)) {
         io_mod.setRawEnviron(raw_env);
         const process_args = argsFromRaw(raw_args);
@@ -4823,6 +4845,12 @@ fn writeTopLevelHelpFast(raw_env: RawEnviron) !void {
         style,
     );
     try writeStdoutFast(text);
+}
+
+/// `tx rex install` or `tx rex uninstall`; null for any other command line.
+fn rexPluginActionRaw(raw_args: []const [*:0]const u8) ?rex_plugin.Action {
+    if (raw_args.len != 3 or !std.mem.eql(u8, std.mem.span(raw_args[1]), "rex")) return null;
+    return std.meta.stringToEnum(rex_plugin.Action, std.mem.span(raw_args[2]));
 }
 
 fn isBuiltinRunnerInvocation(raw_args: []const [*:0]const u8) bool {

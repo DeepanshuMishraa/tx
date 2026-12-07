@@ -236,6 +236,46 @@ pub const State = struct {
         return self.config != null;
     }
 
+    /// Tells the terminal (OSC 7577) that `FX_T3_THREAD=<id> tx` resumes this
+    /// tab. Rex then brings the thread back after a restart, and the Rex
+    /// "Tx: Threads…" picker finds the tab by that argument. A fresh
+    /// composer withdraws the record; a subagent watcher reports nothing.
+    pub fn reportResume(self: *State, app: anytype) void {
+        const App = @TypeOf(app.*);
+        if (!self.active() or self.config.?.watch) return;
+        const token = App.programResumeToken() orelse return;
+        const pid: u32 = @intCast(std.c.getpid());
+        const time_s = @divFloor(io_mod.milliTimestamp(), std.time.ms_per_s);
+        const thread_id = self.config.?.thread_id;
+        if (thread_id.len == 0) {
+            const bytes = app.program_resume.clear(token, pid, time_s) orelse return;
+            // The same thread, attached again, reports again.
+            app.program_resume.last_session_len = null;
+            app.writeProgramResume(bytes);
+            return;
+        }
+        if (!app.program_resume.changed(thread_id)) return;
+        var exe_buf: [2 * std.Io.Dir.max_path_bytes]u8 = undefined;
+        const exe = App.programResumeExecutable(&exe_buf) orelse "tx";
+        var thread_buf: [256]u8 = undefined;
+        var url_buf: [1024]u8 = undefined;
+        var argv: [4][]const u8 = undefined;
+        var count: usize = 0;
+        argv[count] = "/usr/bin/env";
+        count += 1;
+        argv[count] = std.fmt.bufPrint(&thread_buf, "FX_T3_THREAD={s}", .{thread_id}) catch return;
+        count += 1;
+        if (io_mod.getenv("FX_T3_URL")) |url| {
+            argv[count] = std.fmt.bufPrint(&url_buf, "FX_T3_URL={s}", .{url}) catch return;
+            count += 1;
+        }
+        argv[count] = exe;
+        count += 1;
+        const process: @TypeOf(app.program_resume).Process = .{ .pid = pid, .time_s = time_s, .executable = exe, .cwd = app.workspace_root };
+        const bytes = app.program_resume.updateArgv(token, process, thread_id, argv[0..count]) orelse return;
+        app.writeProgramResume(bytes);
+    }
+
     pub fn footer(self: *const State, cwd: []const u8) Footer {
         var view: Footer = .{};
         view.stream = self.stream();
@@ -369,7 +409,7 @@ pub const State = struct {
         }
         if (discovery_error) |err| {
             try report(app, "Thread discovery", err);
-            try notice(app, "Use /resume and Tab to retry.", false);
+            try notice(app, "Use /threads and Tab to retry.", false);
         }
         if (threads) |snapshot| {
             if (self.threads) |*old| old.deinit();
@@ -618,8 +658,8 @@ pub const State = struct {
             if (input.len == 0 or input[0] != '/') return null;
             var view: Picker = .{ .kind = .commands, .prefix = "" };
             const attached = self.config.?.thread_id.len != 0;
-            for ([_][]const u8{ "/model", "/provider", "/new", "/resume", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/sound", "/help", "/quit" }) |command| {
-                if (equal(command, "/resume") and attached) continue;
+            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/sound", "/help", "/quit" }) |command| {
+                if (equal(command, "/threads") and attached) continue;
                 const thread_only = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
                 if (!attached and for (thread_only) |only| {
                     if (equal(command, only)) break true;
@@ -658,7 +698,7 @@ pub const State = struct {
             view.index = self.picker_index % view.count;
             return view;
         }
-        if (equal(name, "/resume") and self.config.?.thread_id.len == 0) {
+        if (equal(name, "/threads") and self.config.?.thread_id.len == 0) {
             const threads = self.threads orelse return null;
             var view: Picker = .{ .kind = .threads, .prefix = input[0 .. command_end + 1] };
             // Threads from this workspace's project only; every project when T3 has none for it.
@@ -666,7 +706,7 @@ pub const State = struct {
             for (array(field(threads.value, "threads"))) |thread| {
                 if (!isThreadAvailable(thread)) continue;
                 if (project_id.len != 0 and !equal(string(field(thread, "projectId")), project_id)) continue;
-                view.add(string(field(thread, "id")), string(field(thread, "title")), argument);
+                view.add(string(field(thread, "id")), threadLabel(thread), argument);
             }
             if (view.count == 0) return null;
             view.index = self.picker_index % view.count;
@@ -735,7 +775,7 @@ pub const State = struct {
     }
 
     fn hasArguments(command: []const u8) bool {
-        return equal(command, "/resume") or equal(command, "/provider") or
+        return equal(command, "/threads") or equal(command, "/provider") or
             equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup") or
             equal(command, "/mode") or equal(command, "/rename");
     }
@@ -747,7 +787,7 @@ pub const State = struct {
         clearComposer(app);
         try app.input_runtime.insertionState().insertSlice(app.alloc, replacement, .clear);
         self.picker_index = 0;
-        if (equal(command, "/resume") and self.threads == null and self.discovery == null) {
+        if (equal(command, "/threads") and self.threads == null and self.discovery == null) {
             self.discovery_started = false;
         }
     }
@@ -801,6 +841,11 @@ pub const State = struct {
         if (equal(trimmed[0..command_end], "/sound")) return false;
         if (self.config.?.watch) {
             if (trimmed.len != 0) try notice(app, "This pane only shows a subagent's work and closes when it finishes. Write to the agent in the thread's pane.", false);
+            return true;
+        }
+        if (equal(trimmed, "/threads") and self.config.?.thread_id.len != 0) {
+            // The list attaches a thread to a fresh composer only.
+            try notice(app, "Use /new or /settle for a fresh composer, then /threads to pick a thread.", false);
             return true;
         }
         if (equal(trimmed, "/new") and self.rex.available()) {
@@ -1071,7 +1116,7 @@ pub const State = struct {
     }
 
     fn submitSlash(self: *State, app: anytype, text: []const u8) !void {
-        if (equal(text, "/resume") and self.config.?.thread_id.len == 0) {
+        if (equal(text, "/threads") and self.config.?.thread_id.len == 0) {
             if (self.discovery == null) {
                 if (self.threads) |*snapshot| snapshot.deinit();
                 self.threads = null;
@@ -1967,6 +2012,7 @@ fn readThreads(self: *State, alloc: Allocator, io: std.Io, config: Config) !Snap
     if (reply != .events) return error.MissingT3ThreadList;
     for (reply.events) |event| {
         snapshot.value = threadListSnapshot(event) orelse continue;
+        try groupThreads(snapshot.arena.allocator(), snapshot.value);
         snapshot.last_model = t3.preference.load(snapshot.arena.allocator(), endpoint.origin) catch |err| blk: {
             if (err == error.Canceled) return err;
             // A broken preference cannot prevent opening a fresh composer.
@@ -2081,4 +2127,29 @@ fn string(value: Value) []const u8 {
 
 fn equal(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
+}
+
+/// Orders the list as T3's sidebar groups it (needs input, working, settled;
+/// newest first within a group) and gives each thread a `txLabel` that names
+/// its group, for `/threads`. Labels live in `arena`, the snapshot's.
+fn groupThreads(arena: Allocator, snapshot: Value) !void {
+    const threads = field(snapshot, "threads");
+    if (threads != .array) return;
+    // Stable, so the newest-first order holds within a group.
+    std.mem.sort(Value, threads.array.items, {}, groupBefore);
+    for (threads.array.items) |*thread| {
+        if (thread.* != .object) continue;
+        const title = string(field(thread.*, "title"));
+        const label = try std.fmt.allocPrint(arena, "{s} · {s}", .{ if (title.len != 0) title else "Untitled thread", t3.thread_group.of(thread.*).title() });
+        try thread.object.put(arena, "txLabel", .{ .string = label });
+    }
+}
+
+fn groupBefore(_: void, left: Value, right: Value) bool {
+    return @backingInt(t3.thread_group.of(left)) < @backingInt(t3.thread_group.of(right));
+}
+
+fn threadLabel(thread: Value) []const u8 {
+    const label = string(field(thread, "txLabel"));
+    return if (label.len != 0) label else string(field(thread, "title"));
 }

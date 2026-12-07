@@ -1,0 +1,213 @@
+-- Tx for Rex: "Tx: Threads…" lists the project's T3 threads in Rex's palette,
+-- grouped as T3's sidebar groups them: threads that need you first, then
+-- threads that are working, then settled ones. Choosing a thread focuses the
+-- tab that shows it, or opens a new tab running Tx on it.
+--
+-- `tx rex install` writes this file and loads it from Rex's init.lua:
+--
+--   dofile("/path/to/plugins/tx/init.lua").setup({ tx = "/path/to/tx" })
+--
+-- A Tx tab tells Rex its thread with an OSC 7577 resume record whose command
+-- holds FX_T3_THREAD=<id>, which is how a thread's tab is found.
+
+local M = {}
+
+local TERMINAL = "com.superlogical.terminal"
+local SHELL = "com.superlogical.terminal.shell"
+
+local DEFAULT_PATH = table.concat({
+  (os.getenv("HOME") or "") .. "/.local/bin",
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+}, ":")
+
+-- In display order. `rex.ui.pick` has no section headers, so rows are sorted
+-- by group and each row names its group.
+M.groups = {
+  { title = "Needs input", icon = "person" },
+  { title = "Working", icon = "clock" },
+  { title = "Settled", icon = "tag" },
+}
+
+local RUNNING = { preparing = true, starting = true, running = true }
+
+local function text(value)
+  return type(value) == "string" and value or ""
+end
+
+-- 1 needs input, 2 working, 3 settled. A run waiting on the person, or a
+-- finished run nobody settled, needs input.
+function M.group_of(thread)
+  if thread.settled == true then return 3 end
+  if RUNNING[text(thread.status)] or thread.blockedOnThreadWait == true then return 2 end
+  return 1
+end
+
+-- Seconds since the epoch for T3's UTC timestamps, such as
+-- 2026-12-07T06:37:56.021Z; nil when it doesn't parse.
+local function utc_seconds(stamp)
+  local y, mo, d, h, mi, s = text(stamp):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+  if y == nil then return nil end
+  local local_time = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = s, isdst = false })
+  local now = os.time()
+  local offset = os.time(os.date("!*t", now)) - now
+  return local_time - offset
+end
+
+local function ago(stamp)
+  local then_s = utc_seconds(stamp)
+  if then_s == nil then return nil end
+  local delta = math.max(0, os.time() - then_s)
+  if delta < 60 then return "just now" end
+  if delta < 3600 then return math.floor(delta / 60) .. "m ago" end
+  if delta < 86400 then return math.floor(delta / 3600) .. "h ago" end
+  return math.floor(delta / 86400) .. "d ago"
+end
+
+-- The picker rows for `threads` (T3's `thread list --json`), subagent
+-- threads left out, grouped, newest first within a group.
+function M.rows(threads)
+  local kept = {}
+  for index, thread in ipairs(threads) do
+    if type(thread) == "table" and text(thread.threadId) ~= "" and text(thread.parentThreadId) == "" then
+      kept[#kept + 1] = { thread = thread, group = M.group_of(thread), order = index }
+    end
+  end
+  -- T3 lists newest first, so the list order breaks ties.
+  table.sort(kept, function(a, b)
+    if a.group ~= b.group then return a.group < b.group end
+    return a.order < b.order
+  end)
+  local rows = {}
+  for _, entry in ipairs(kept) do
+    local thread, group = entry.thread, M.groups[entry.group]
+    local parts = {}
+    if text(thread.model) ~= "" then parts[#parts + 1] = thread.model end
+    local when = ago(thread.updatedAt)
+    if when ~= nil then parts[#parts + 1] = when end
+    local title = text(thread.title)
+    rows[#rows + 1] = {
+      id = thread.threadId,
+      title = title ~= "" and title or "Untitled thread",
+      subtitle = table.concat(parts, " · "),
+      icon = group.icon,
+      detail = group.title,
+    }
+  end
+  return rows
+end
+
+-- Single quotes for a POSIX shell.
+local function quote(value)
+  return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
+end
+
+function M.setup(opts)
+  opts = opts or {}
+  local tx = opts.tx or "tx"
+  local t3 = opts.t3 or "t3"
+  local env = { PATH = opts.path or DEFAULT_PATH }
+
+  -- Where the pane's program works, or else what its shell last reported.
+  local function pane_dir(ctx)
+    if ctx.block_id == nil then return nil end
+    local info = rex.block.call(TERMINAL, "process", { block_id = ctx.block_id })
+    if type(info) == "table" and type(info.foreground) == "table" and text(info.foreground.cwd) ~= "" then
+      return info.foreground.cwd
+    end
+    return nil
+  end
+
+  local function list_threads(dir)
+    local argv = { t3, "thread", "list", "--json" }
+    if dir ~= nil and dir ~= "" then
+      argv[#argv + 1] = "--project"
+      argv[#argv + 1] = dir
+    end
+    local result, err = rex.exec(argv, { env = env, timeout = 15 })
+    if result == nil then
+      error("tx: couldn't run t3 (" .. tostring(err) .. "). Is T3 Code installed and on PATH?", 0)
+    end
+    if not result.ok then
+      local why = text(result.stderr):gsub("^%s+", ""):gsub("%s+$", "")
+      error("tx: t3 couldn't list threads" .. (why ~= "" and (": " .. why) or "."), 0)
+    end
+    local ok, threads = pcall(rex.json.decode, result.stdout or "")
+    if not ok or type(threads) ~= "table" then
+      error("tx: t3 printed something that isn't a thread list.", 0)
+    end
+    return threads
+  end
+
+  -- The block whose Tx reported this thread, or nil.
+  local function thread_block(session_id, thread_id)
+    local listed = rex.session.list_blocks{ session_id = session_id }
+    if type(listed) ~= "table" or type(listed.blocks) ~= "table" then return nil end
+    local needle = "FX_T3_THREAD=" .. thread_id
+    for _, block in ipairs(listed.blocks) do
+      if block.block_id ~= nil then
+        local reply = rex.block.call(TERMINAL, "program_resume_records", { block_id = block.block_id })
+        if type(reply) == "table" and type(reply.records) == "table" then
+          for _, record in ipairs(reply.records) do
+            for _, arg in ipairs(type(record.command) == "table" and record.command or {}) do
+              if arg == needle then return block.block_id end
+            end
+          end
+        end
+      end
+    end
+    return nil
+  end
+
+  local function open_thread(ctx, thread_id, title, dir)
+    local command = "/usr/bin/env FX_T3_THREAD=" .. quote(thread_id)
+    if opts.t3_url ~= nil then command = command .. " FX_T3_URL=" .. quote(opts.t3_url) end
+    command = command .. " " .. quote(tx)
+    local options = { command = command }
+    if dir ~= nil and dir ~= "" then options.cwd = dir end
+    local _, err = rex.session.new_window{
+      session_id = ctx.session_id,
+      window_label = title,
+      layout = { block = { flavor = SHELL, label = title, options = options } },
+    }
+    if err ~= nil then error("tx: couldn't open a tab for the thread: " .. tostring(err), 0) end
+  end
+
+  rex.action{
+    name = "tx_threads",
+    title = "Tx: Threads…",
+    description = "Switch to a T3 thread, grouped by needs input, working, and settled.",
+    keywords = "t3 thread threads switch tab",
+    args = { dir = "string?" },
+    run = function(ctx, args)
+      if ctx.session_id == nil then error("tx: run Threads from a Rex session.", 0) end
+      local dir = (args and text(args.dir) ~= "" and args.dir) or pane_dir(ctx)
+      local rows = M.rows(list_threads(dir))
+      if #rows == 0 then error("tx: this project has no T3 threads yet. Send a prompt in Tx to start one.", 0) end
+      local chosen, reason, detail = rex.ui.pick{
+        title = "Threads",
+        placeholder = "Search threads",
+        items = rows,
+      }
+      if chosen == nil then
+        if reason == "failed" and detail ~= nil then rex.log("warn", "tx: picker failed: " .. tostring(detail)) end
+        return nil
+      end
+      local block_id = thread_block(ctx.session_id, chosen)
+      if block_id ~= nil then
+        rex.session.focus_block{ block_id = block_id }
+        return { focused = block_id }
+      end
+      local title = "Thread"
+      for _, row in ipairs(rows) do
+        if row.id == chosen then title = row.title end
+      end
+      open_thread(ctx, chosen, title, dir)
+      return { opened = chosen }
+    end,
+  }
+end
+
+return M

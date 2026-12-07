@@ -23,5 +23,6 @@ pub const InteractionMode = session.InteractionMode;
 pub const ImageUpload = session.ImageUpload;
 pub const activity = @import("activity.zig");
 pub const requests = @import("requests.zig");
+pub const thread_group = @import("thread_group.zig");
 
 pub const Outgoing = session.Outgoing;
