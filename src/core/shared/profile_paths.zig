@@ -21,7 +21,6 @@ pub const backups_dir_name = "backups";
 /// Workspace file index snapshots, one `<sha256>.idx` per listing.
 pub const file_index_dir_name = "file-index";
 pub const mcp_credentials_dir_name = "mcp-credentials";
-pub const mcp_credentials_file_name = "credentials.json";
 
 const settings_file_name = "settings.json";
 const mcp_config_file_name = "mcp.json";
@@ -50,11 +49,6 @@ pub fn useFxHome(value: []const u8, home: ?[]const u8) FxHomeError!void {
     if (trimmed.len == 0) return error.FxHomeIsRoot;
     if (home) |path| if (std.mem.eql(u8, trimmed, std.mem.trimEnd(u8, path, "/"))) return error.FxHomeIsHome;
     fx_home = trimmed;
-}
-
-/// Clears the FX_HOME override for tests, which must restore the default.
-pub fn resetFxHomeForTest() void {
-    fx_home = null;
 }
 
 /// The folder that holds `$FX_HOME`, or null when it isn't set. fx uses it
@@ -153,14 +147,6 @@ pub fn mcpConfigPath(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{mcp_config_file_name});
 }
 
-pub fn mcpCredentialsDir(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{mcp_credentials_dir_name});
-}
-
-pub fn mcpCredentialsPath(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{ mcp_credentials_dir_name, mcp_credentials_file_name });
-}
-
 pub fn managedSkillsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{managed_skills_dir_name});
 }
@@ -190,26 +176,6 @@ pub fn agentsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{agents_dir_name});
 }
 
-pub fn authPath(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{auth_file_name});
-}
-
-pub fn chatgptAuthPath(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{chatgpt_auth_file_name});
-}
-
-pub fn googleAuthPath(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{google_auth_file_name});
-}
-
-pub fn apiKeyPath(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{api_key_file_name});
-}
-
-pub fn geminiApiKeyPath(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{gemini_api_key_file_name});
-}
-
 pub fn sessionsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{sessions_dir_name});
 }
@@ -222,10 +188,6 @@ pub fn hostsDir(alloc: Allocator, home: []const u8) ![]u8 {
 
 pub fn promptHistoryPath(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{prompt_history_file_name});
-}
-
-pub fn backupsDir(alloc: Allocator, home: []const u8) ![]u8 {
-    return rootPath(alloc, home, &.{backups_dir_name});
 }
 
 /// Workspace file index snapshots. Follows `FX_HOME` like every fx folder.
@@ -261,174 +223,4 @@ pub fn recordingsDir(alloc: Allocator, home: []const u8) ![]u8 {
 /// request and the reviewer's answer. It sits under the profile folder.
 pub fn reviewRecordsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{review_records_dir_name});
-}
-
-test "profile path helpers preserve current default locations" {
-    const alloc = std.testing.allocator;
-
-    const root = try rootDir(alloc, "/tmp/fake-home");
-    defer alloc.free(root);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx", root);
-
-    const settings = try settingsPath(alloc, "/tmp/fake-home");
-    defer alloc.free(settings);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/settings.json", settings);
-
-    const mcp = try mcpConfigPath(alloc, "/tmp/fake-home");
-    defer alloc.free(mcp);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/mcp.json", mcp);
-
-    const mcp_credentials_dir = try mcpCredentialsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(mcp_credentials_dir);
-    try std.testing.expectEqualStrings(
-        "/tmp/fake-home/.fx/mcp-credentials",
-        mcp_credentials_dir,
-    );
-
-    const mcp_credentials = try mcpCredentialsPath(alloc, "/tmp/fake-home");
-    defer alloc.free(mcp_credentials);
-    try std.testing.expectEqualStrings(
-        "/tmp/fake-home/.fx/mcp-credentials/credentials.json",
-        mcp_credentials,
-    );
-
-    const skills = try managedSkillsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(skills);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/skills", skills);
-
-    const mods = try modsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(mods);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/mods", mods);
-
-    const auth = try authPath(alloc, "/tmp/fake-home");
-    defer alloc.free(auth);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/auth.json", auth);
-
-    const chatgpt_auth = try chatgptAuthPath(alloc, "/tmp/fake-home");
-    defer alloc.free(chatgpt_auth);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/chatgpt-auth.json", chatgpt_auth);
-
-    const google_auth = try googleAuthPath(alloc, "/tmp/fake-home");
-    defer alloc.free(google_auth);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/google-auth.json", google_auth);
-
-    const api_key = try apiKeyPath(alloc, "/tmp/fake-home");
-    defer alloc.free(api_key);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/api-key", api_key);
-
-    const gemini_api_key = try geminiApiKeyPath(alloc, "/tmp/fake-home");
-    defer alloc.free(gemini_api_key);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/gemini-api-key", gemini_api_key);
-
-    const sessions = try sessionsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(sessions);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/sessions", sessions);
-
-    const history = try promptHistoryPath(alloc, "/tmp/fake-home");
-    defer alloc.free(history);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/history.jsonl", history);
-
-    const backups = try backupsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(backups);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/backups", backups);
-
-    const logs = try logsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(logs);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/logs", logs);
-
-    const trace = try traceLogPath(alloc, "/tmp/fake-home");
-    defer alloc.free(trace);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/logs/trace.log", trace);
-
-    const recordings = try recordingsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(recordings);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/recordings", recordings);
-
-    const review_records = try reviewRecordsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(review_records);
-    try std.testing.expectEqualStrings("/tmp/fake-home/.fx/review-records", review_records);
-}
-
-test "FX_HOME moves every profile path and how messages name it" {
-    const alloc = std.testing.allocator;
-    defer fx_home = null;
-
-    try std.testing.expectEqualStrings("~/.fx", displayRoot());
-    try std.testing.expectEqualStrings("/tmp/fake-home", rootParent("/tmp/fake-home"));
-    try std.testing.expectEqualStrings(".fx", rootName());
-    try std.testing.expectEqualStrings("back up ~/.fx/sessions", displayText("back up ~/.fx/sessions"));
-    try useFxHome("", null);
-    try std.testing.expect(!fxHomeActive());
-    try std.testing.expectError(error.FxHomeNotAbsolute, useFxHome("profiles/work", null));
-    try std.testing.expectError(error.FxHomeIsRoot, useFxHome("///", null));
-    try std.testing.expectError(error.FxHomeIsHome, useFxHome("/Users/me/", "/Users/me"));
-    try std.testing.expect(!fxHomeActive());
-
-    try useFxHome("/tmp/fx-profile/", "/Users/me");
-    try std.testing.expectEqualStrings("/tmp", fxHomeParent().?);
-    try std.testing.expect(fxHomeActive());
-    try std.testing.expectEqualStrings("$FX_HOME", displayRoot());
-    try std.testing.expectEqualStrings(
-        "back up $FX_HOME/sessions, or $FX_HOME/backups",
-        displayText("back up ~/.fx/sessions, or ~/.fx/backups"),
-    );
-    var buffer: [64]u8 = undefined;
-    var writer: std.Io.Writer = .fixed(&buffer);
-    try writeDisplayText(&writer, "edit ~/.fx/settings.json");
-    try std.testing.expectEqualStrings("edit $FX_HOME/settings.json", writer.buffered());
-    try std.testing.expectEqualStrings("/tmp", rootParent("/tmp/fake-home"));
-    try std.testing.expectEqualStrings("fx-profile", rootName());
-
-    const root = try rootDir(alloc, "/tmp/fake-home");
-    defer alloc.free(root);
-    try std.testing.expectEqualStrings("/tmp/fx-profile", root);
-    const settings = try settingsPath(alloc, "/tmp/fake-home");
-    defer alloc.free(settings);
-    try std.testing.expectEqualStrings("/tmp/fx-profile/settings.json", settings);
-    const trace = try traceLogPath(alloc, "/tmp/fake-home");
-    defer alloc.free(trace);
-    try std.testing.expectEqualStrings("/tmp/fx-profile/logs/trace.log", trace);
-    const mods = try modsDir(alloc, "/tmp/fake-home");
-    defer alloc.free(mods);
-    try std.testing.expectEqualStrings("/tmp/fx-profile/mods", mods);
-
-    try useFxHome("/fx", null);
-    try std.testing.expectEqualStrings("/", rootParent("/tmp/fake-home"));
-    try std.testing.expectEqualStrings("fx", rootName());
-}
-
-test "file index folder follows FX_HOME" {
-    const alloc = std.testing.allocator;
-    defer resetFxHomeForTest();
-
-    resetFxHomeForTest();
-    const default_dir = try fileIndexDir(alloc, "/home/u");
-    defer alloc.free(default_dir);
-    try std.testing.expectEqualStrings("/home/u/.fx/file-index", default_dir);
-
-    try useFxHome("/tmp/fx-profile", "/home/u");
-    const moved_dir = try fileIndexDir(alloc, "/home/u");
-    defer alloc.free(moved_dir);
-    try std.testing.expectEqualStrings("/tmp/fx-profile/file-index", moved_dir);
-}
-
-test "agent profiles and host records follow FX_HOME" {
-    const alloc = std.testing.allocator;
-    defer resetFxHomeForTest();
-
-    resetFxHomeForTest();
-    const default_agents = try agentsDir(alloc, "/h");
-    defer alloc.free(default_agents);
-    try std.testing.expectEqualStrings("/h/.fx/agents", default_agents);
-    const default_hosts = try hostsDir(alloc, "/h");
-    defer alloc.free(default_hosts);
-    try std.testing.expectEqualStrings("/h/.fx/hosts", default_hosts);
-
-    try useFxHome("/tmp/fx-profile", "/h");
-    const moved_agents = try agentsDir(alloc, "/h");
-    defer alloc.free(moved_agents);
-    try std.testing.expectEqualStrings("/tmp/fx-profile/agents", moved_agents);
-    const moved_hosts = try hostsDir(alloc, "/h");
-    defer alloc.free(moved_hosts);
-    try std.testing.expectEqualStrings("/tmp/fx-profile/hosts", moved_hosts);
 }

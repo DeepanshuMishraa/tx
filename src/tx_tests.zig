@@ -1,0 +1,229 @@
+//! Tx's own tests: the T3 client and the Rex workspace. Each test checks a
+//! rule Tx depends on, using only pure code (no network, no Rex, no files).
+const std = @import("std");
+const testing = std.testing;
+const Value = std.json.Value;
+
+const t3 = @import("core/t3/t3.zig");
+const session = @import("core/t3/session.zig");
+const turn = @import("core/t3/turn.zig");
+const activity = @import("core/t3/activity.zig");
+const requests = @import("core/t3/requests.zig");
+const websocket = @import("core/t3/websocket.zig");
+const rex_plan = @import("core/rex_rename/plan.zig");
+const rex_workspace = @import("core/rex_workspace/rex_workspace.zig");
+
+fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
+    return std.json.parseFromSliceLeaky(Value, arena, json, .{});
+}
+
+// --- follow-ups and messages ---
+
+test "a queued follow-up omits the delivery intent so T3 does not steer it" {
+    const p = session.messagePayload("thread", "cmd", "msg", .{ .text = "later", .mode = .queue });
+    try testing.expectEqualStrings("queue_after_active", p.dispatchMode.type);
+    try testing.expectEqual(@as(?[]const u8, null), p.deliveryIntent);
+    try testing.expectEqual(@as(?bool, true), p.explicitQueue);
+}
+
+test "a steered follow-up goes into the active run" {
+    const p = session.messagePayload("thread", "cmd", "msg", .{ .text = "now", .mode = .steer });
+    try testing.expectEqualStrings("start_immediately", p.dispatchMode.type);
+    try testing.expectEqualStrings("steer", p.deliveryIntent orelse return error.MissingIntent);
+    try testing.expectEqual(@as(?bool, null), p.explicitQueue);
+}
+
+test "only the first message seeds the title, from its first line" {
+    const first = session.messagePayload("t", "c", "m", .{ .text = "  fix the build\nmore detail", .mode = .start, .first_message = true });
+    try testing.expectEqualStrings("fix the build", first.titleSeed orelse return error.MissingSeed);
+
+    const blank = session.messagePayload("t", "c", "m", .{ .text = " \n ", .mode = .start, .first_message = true });
+    try testing.expectEqualStrings("New thread", blank.titleSeed orelse return error.MissingSeed);
+
+    const later = session.messagePayload("t", "c", "m", .{ .text = "fix the build", .mode = .start });
+    try testing.expectEqual(@as(?[]const u8, null), later.titleSeed);
+}
+
+test "a long title seed is cut at a character boundary" {
+    const text = @as([79]u8, @splat('a')) ++ "é tail";
+    const p = session.messagePayload("t", "c", "m", .{ .text = text, .mode = .start, .first_message = true });
+    const seed = p.titleSeed orelse return error.MissingSeed;
+    try testing.expect(seed.len <= 80);
+    try testing.expect(std.unicode.utf8ValidateSlice(seed));
+}
+
+test "/mode and /plan names parse to T3's runtime and interaction modes" {
+    try testing.expectEqual(t3.RuntimeMode.@"full-access", t3.RuntimeMode.parse("full-access").?);
+    try testing.expectEqual(t3.RuntimeMode.@"approval-required", t3.RuntimeMode.parse("approval-required").?);
+    try testing.expectEqual(@as(?t3.RuntimeMode, null), t3.RuntimeMode.parse("yolo"));
+    try testing.expectEqual(t3.InteractionMode.plan, t3.InteractionMode.parse("plan").?);
+}
+
+// --- runs and transcript order ---
+
+test "the active run is the first one still working" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const projection = try parse(arena.allocator(),
+        \\{"runs":[{"id":"r1","status":"completed"},{"id":"r2","status":"waiting"},{"id":"r3","status":"running"}]}
+    );
+    try testing.expectEqualStrings("r2", turn.activeRun(projection).object.get("id").?.string);
+
+    const idle = try parse(arena.allocator(), "{\"runs\":[{\"id\":\"r1\",\"status\":\"completed\"}]}");
+    try testing.expect(turn.activeRun(idle) == .null);
+}
+
+test "queued, steering and rolled-back prompts get their own visibility" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const projection = try parse(arena.allocator(),
+        \\{"runs":[
+        \\  {"id":"r1","status":"running"},
+        \\  {"id":"r2","status":"queued"},
+        \\  {"id":"r3","status":"rolled_back"}
+        \\],"messages":[
+        \\  {"id":"m3","role":"user","runId":"r3"},
+        \\  {"id":"m2","role":"user","runId":"r2"},
+        \\  {"id":"m1","role":"user","runId":"r1","inputIntent":"steer"}
+        \\]}
+    );
+    const messages = try turn.orderedMessages(arena.allocator(), projection);
+    try testing.expectEqual(@as(usize, 3), messages.len);
+    // Sorted by run, not by the order T3 listed them.
+    try testing.expectEqualStrings("m1", messages[0].value.object.get("id").?.string);
+    try testing.expectEqual(turn.Visibility.steering, messages[0].visibility);
+    try testing.expectEqual(turn.Visibility.queued, messages[1].visibility);
+    try testing.expectEqual(turn.Visibility.hidden, messages[2].visibility);
+}
+
+test "a completed run is not done while its reply still streams" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const run = try parse(arena.allocator(), "{\"id\":\"r1\",\"status\":\"completed\"}");
+    const streaming = try parse(arena.allocator(), "{\"messages\":[{\"runId\":\"r1\",\"streaming\":true}]}");
+    const settled = try parse(arena.allocator(), "{\"messages\":[{\"runId\":\"r1\",\"streaming\":false}]}");
+    try testing.expectEqual(@as(@TypeOf(turn.outcome(streaming, run)), null), turn.outcome(streaming, run));
+    try testing.expectEqual(.completed, turn.outcome(settled, run).?);
+
+    const cancelled = try parse(arena.allocator(), "{\"id\":\"r1\",\"status\":\"cancelled\"}");
+    try testing.expectEqual(.interrupted, turn.outcome(settled, cancelled).?);
+}
+
+// --- tool rows ---
+
+test "provider tools map onto FX tool rows" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const read = (try activity.tool(a, try parse(a,
+        \\{"type":"dynamic_tool","toolName":"Read","status":"completed","input":{"file_path":"/repo/src/main.zig"}}
+    ))) orelse return error.NotATool;
+    try testing.expectEqualStrings("read_file", read.name);
+    try testing.expectEqualStrings("Read src/main.zig", try read.phrase(a, "/repo"));
+
+    const agent = (try activity.tool(a, try parse(a,
+        \\{"type":"dynamic_tool","toolName":"Task","status":"inProgress","input":{"description":"audit auth"}}
+    ))) orelse return error.NotATool;
+    try testing.expectEqualStrings("subagent", agent.name);
+    try testing.expectEqualStrings("Subagent running: audit auth", try agent.phrase(a, "/repo"));
+
+    const unknown = (try activity.tool(a, try parse(a,
+        \\{"type":"mcp_tool_call","toolName":"linear_search","status":"completed","input":{"q":"bug"}}
+    ))) orelse return error.NotATool;
+    try testing.expectEqualStrings("linear_search", unknown.name);
+    try testing.expectEqualStrings("Called linear_search", try unknown.phrase(a, "/repo"));
+
+    try testing.expectEqual(@as(?activity.Tool, null), try activity.tool(a, try parse(a, "{\"type\":\"assistant_message\"}")));
+}
+
+test "a command that exits non-zero shows as failed" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const row = (try activity.tool(a, try parse(a,
+        \\{"type":"command_execution","status":"completed","input":"zig build","exitCode":1}
+    ))) orelse return error.NotATool;
+    try testing.expectEqual(activity.State.failed, row.state);
+    try testing.expectEqualStrings("Ran zig build", try row.phrase(a, "/repo"));
+}
+
+test "T3 run IDs end in the turn ordinal" {
+    try testing.expectEqual(@as(u64, 7), activity.turnId("thread-abc:run:7"));
+    try testing.expect(activity.turnId("no-ordinal") == activity.turnId("no-ordinal"));
+}
+
+// --- approvals and questions ---
+
+test "the oldest pending request is the one the composer answers" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const projection = try parse(arena.allocator(),
+        \\{"runtimeRequests":[
+        \\  {"id":"q0","status":"resolved"},
+        \\  {"id":"q1","status":"pending"},
+        \\  {"id":"q2","status":"pending"}
+        \\],"turnItems":[
+        \\  {"type":"approval_request","requestId":"q0","prompt":"old"},
+        \\  {"type":"user_input_request","requestId":"q2","questions":[{"id":"x"}]},
+        \\  {"type":"approval_request","requestId":"q1","title":"Run rm -rf build?"}
+        \\]}
+    );
+    const request = requests.pending(projection) orelse return error.NoRequest;
+    try testing.expectEqualStrings("q1", request.id);
+    try testing.expectEqual(requests.Kind.approval, request.kind);
+    try testing.expectEqualStrings("Run rm -rf build?", request.prompt());
+
+    const none = try parse(arena.allocator(), "{\"runtimeRequests\":[]}");
+    try testing.expect(requests.pending(none) == null);
+}
+
+test "approval choices follow T3's options, or fall back to the defaults" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var buf: [8]requests.Choice = undefined;
+
+    const offered: requests.Pending = .{ .id = "q", .kind = .approval, .item = try parse(arena.allocator(),
+        \\{"options":[{"decision":"accept","label":"Yes"},{"decision":"bogus"},{"decision":"cancel"}]}
+    ) };
+    const picked = requests.choices(offered, &buf);
+    try testing.expectEqual(@as(usize, 2), picked.len);
+    try testing.expectEqualStrings("Yes", picked[0].label);
+    try testing.expectEqual(t3.ApprovalDecision.cancel, picked[1].decision);
+    try testing.expectEqualStrings("cancel", picked[1].label);
+
+    const bare: requests.Pending = .{ .id = "q", .kind = .approval, .item = .null };
+    const defaults = requests.choices(bare, &buf);
+    try testing.expectEqual(@as(usize, 3), defaults.len);
+    try testing.expectEqual(t3.ApprovalDecision.decline, defaults[2].decision);
+}
+
+// --- transport ---
+
+test "websocket accept key matches RFC 6455's example" {
+    var out: [28]u8 = undefined;
+    try testing.expectEqualStrings("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", websocket.acceptKey("dGhlIHNhbXBsZSBub25jZQ==", &out));
+}
+
+// --- Rex ---
+
+test "the Rex session takes the project folder's name" {
+    try testing.expectEqualStrings("tx", rex_workspace.sessionLabel("/Users/me/code/tx"));
+    try testing.expectEqualStrings("tx", rex_workspace.sessionLabel("/Users/me/code/tx/"));
+}
+
+test "thread titles become clean Rex labels" {
+    var out: [rex_plan.max_label_bytes]u8 = undefined;
+    try testing.expectEqualStrings("fix the build", rex_plan.labelFromTitle("  fix\tthe\x07 build\n", &out).?);
+    try testing.expectEqual(@as(?[]const u8, null), rex_plan.labelFromTitle(" \x01 ", &out));
+    const accents: [200][2]u8 = @splat("é".*);
+    const long = rex_plan.labelFromTitle(std.mem.sliceAsBytes(&accents), &out).?;
+    try testing.expectEqual(rex_plan.max_label_chars, std.unicode.utf8CountCodepoints(long) catch unreachable);
+}
+
+test "Tx renames only sessions Rex or Tx named" {
+    try testing.expectEqual(rex_plan.Decision.rename, rex_plan.decide("morning-atoll", "tx", null));
+    try testing.expectEqual(rex_plan.Decision.already_named, rex_plan.decide("tx", "tx", null));
+    try testing.expectEqual(rex_plan.Decision.rename, rex_plan.decide("old title", "new title", "old title"));
+    try testing.expectEqual(rex_plan.Decision.named_by_someone_else, rex_plan.decide("My Work", "tx", "old title"));
+}

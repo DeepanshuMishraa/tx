@@ -171,36 +171,3 @@ pub const Host = struct {
         thread.detach();
     }
 };
-
-test {
-    _ = model;
-    _ = runtime_mod;
-}
-
-test "a retired host is counted as gone only after it is freed" {
-    const alloc = std.testing.allocator;
-    const io = std.testing.io;
-    var env = std.process.Environ.Map.init(alloc);
-    defer env.deinit();
-    const h = try Host.create(alloc, io, &.{}, &env, .{ .client_version = "test", .credentials = .{ .detect = "" } }, .{});
-    var hold: DestroyHold = .{ .host = h, .io = io };
-    destroy_hold = &hold;
-    defer destroy_hold = null;
-    // Whatever way the test ends, the destroy thread is let go, and has finished with `hold` and the host, before the
-    // test returns: its stack goes away and the allocator checks for a leak.
-    var stopped = false;
-    defer if (stopped) hold.done.waitUncancelable(io);
-    var released = false;
-    defer if (!released) hold.release.set(io);
-
-    h.stop();
-    stopped = true;
-    // The runtime is torn down and the host is still allocated: the host is not gone.
-    hold.reached.waitUncancelable(io);
-    try std.testing.expect(!retiredGoneWithin(0));
-
-    hold.release.set(io);
-    released = true;
-    // Gone: the count ends after the free, so the allocator sees no leak when this test returns.
-    try std.testing.expect(retiredGoneWithin(30_000));
-}

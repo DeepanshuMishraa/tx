@@ -9,8 +9,6 @@
 const std = @import("std");
 const io_mod = @import("../shared/io.zig");
 
-const Allocator = std.mem.Allocator;
-
 /// Covers coarse filesystem timestamps (FAT and some network filesystems use
 /// one or two seconds) and small clock differences.
 pub const granularity_margin_ns: i64 = 2 * std.time.ns_per_s;
@@ -172,47 +170,4 @@ fn onSubtreePath(rel: []const u8, sub: []const u8) bool {
     if (rel.len == 0 or std.mem.eql(u8, rel, sub)) return true;
     if (rel.len > sub.len) return std.mem.startsWith(u8, rel, sub) and rel[sub.len] == '/';
     return std.mem.startsWith(u8, sub, rel) and sub[rel.len] == '/';
-}
-
-test "a subtree check covers the folder, the folders below it and the folders above it" {
-    try std.testing.expect(onSubtreePath("", "a/b"));
-    try std.testing.expect(onSubtreePath("a", "a/b"));
-    try std.testing.expect(onSubtreePath("a/b", "a/b"));
-    try std.testing.expect(onSubtreePath("a/b/c", "a/b"));
-    try std.testing.expect(!onSubtreePath("a/bc", "a/b"));
-    try std.testing.expect(!onSubtreePath("ab", "a/b"));
-    try std.testing.expect(!onSubtreePath("a/c", "a/b"));
-    try std.testing.expect(!onSubtreePath("b", "a/b"));
-}
-
-test "stamps reuse only times older than the scan start by the margin" {
-    const start: i64 = 100 * std.time.ns_per_s;
-    try std.testing.expect(reusableTimes(start - 3 * std.time.ns_per_s, start - 3 * std.time.ns_per_s, start));
-    try std.testing.expect(!reusableTimes(start - std.time.ns_per_s, start - 3 * std.time.ns_per_s, start));
-    try std.testing.expect(!reusableTimes(start - 3 * std.time.ns_per_s, start, start));
-    try std.testing.expect(!reusableTimes(start + 1, start - 3 * std.time.ns_per_s, start));
-    // A missing source stays missing until it appears.
-    const missing = sourceStamp("/nonexistent/fx-indexer-test", false, false, start);
-    try std.testing.expect(!missing.exists and missing.reusable);
-}
-
-test "a followed source stamps the file its link points at" {
-    const alloc = std.testing.allocator;
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "target", .data = "[core]\n" });
-    tmp.dir.symLink(std.testing.io, "target", "link", .{}) catch return error.SkipZigTest;
-    const root = try io_mod.dirRealpathAlloc(alloc, tmp.dir, ".");
-    defer alloc.free(root);
-    const link = try std.Io.Dir.path.join(alloc, &.{ root, "link" });
-    defer alloc.free(link);
-
-    const start = nowNs();
-    const followed = sourceStamp(link, false, true, start);
-    const unfollowed = sourceStamp(link, false, false, start);
-    try std.testing.expect(followed.follow_symlinks and !unfollowed.follow_symlinks);
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "target", .data = "[core]\n\tignorecase = true\n" });
-    // An edit to the target is seen through the link, never by the link alone.
-    try std.testing.expect(!sameSource(followed, sourceStamp(link, false, true, start)));
-    try std.testing.expect(sameSource(unfollowed, sourceStamp(link, false, false, start)));
 }

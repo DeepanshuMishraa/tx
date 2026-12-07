@@ -48,19 +48,6 @@ pub const FakeAwakeClock = struct {
         return @divTrunc(awake_ns.load(.seq_cst), std.time.ns_per_ms);
     }
 
-    /// Sets `release` when the clock reaches `at_ms`, for work that sets
-    /// `done` once it ends.
-    pub fn deliverAt(at_ms: i64, release: *std.atomic.Value(bool), done: *std.Io.Event) void {
-        delivery = .{ .at_ms = at_ms, .release = release, .done = done };
-    }
-
-    /// Sets `release` when the clock reaches `at_ms`, for a test thread that
-    /// then acts, such as one that cancels. A timed wait the time falls in
-    /// ends then only if the code wakes it.
-    pub fn releaseAt(at_ms: i64, release: *std.atomic.Value(bool)) void {
-        delivery = .{ .at_ms = at_ms, .release = release, .done = null };
-    }
-
     /// The delivery due by `end_ns`, taken but not released yet, or null.
     fn takeDue(end_ns: i64) ?Delivery {
         const due = delivery orelse return null;

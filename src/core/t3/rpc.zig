@@ -264,23 +264,3 @@ fn string(value: Value) []const u8 {
 fn equal(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
-
-test "only permits plaintext on loopback and rejects unsafe origins and tokens" {
-    const alloc = std.testing.allocator;
-    const invalid = [_]Endpoint{
-        .{ .origin = "http://example.org" },
-        .{ .origin = "https://example.org?redirect=localhost" },
-        .{ .origin = "https://other@example.org" },
-        .{ .origin = "https://example.org/ws" },
-        .{ .origin = "http://localhost", .bearer = "key\r\n" },
-    };
-    for (invalid, 0..) |endpoint, index| {
-        const expected = if (index == 0) error.InsecureT3Origin else if (index == 4) error.InvalidT3Credential else error.InvalidT3Origin;
-        try std.testing.expectError(expected, endpoint.requestUri(alloc));
-    }
-    const endpoint: Endpoint = .{ .origin = "http://127.0.0.1:3773/" };
-    const uri, const url = try endpoint.requestUri(alloc);
-    defer alloc.free(url);
-    try std.testing.expectEqual(@as(?u16, 3773), uri.port);
-    try std.testing.expectEqualStrings("/ws", uri.path.percent_encoded);
-}

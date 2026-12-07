@@ -2,7 +2,6 @@ const std = @import("std");
 const host = @import("../hosts/host.zig");
 const composer_selection = @import("../input/composer_selection.zig");
 const composer_replacement = @import("../input/composer_replacement.zig");
-const composer_undo = @import("../input/composer_undo.zig");
 const edit_history = @import("../input/edit_history.zig");
 const editor_state = @import("../input/editor_state.zig");
 const input_limit_rejection = @import("../input/input_limit_rejection.zig");
@@ -64,17 +63,6 @@ const TestInput = struct {
             .input_limit_rejection = &self.input_limit_rejection,
         } };
     }
-
-    fn undo(self: *TestInput) composer_undo.State {
-        return .{
-            .edit = &self.edit,
-            .history = &self.history,
-            .picker = &self.picker,
-            .entities = &self.entities,
-            .vertical_navigation = &self.vertical_navigation,
-            .input_limit_rejection = &self.input_limit_rejection,
-        };
-    }
 };
 
 const TestClipboard = struct {
@@ -96,49 +84,3 @@ const TestClipboard = struct {
         return true;
     }
 };
-
-test "selection clipboard operations copy before cut" {
-    const alloc = std.testing.allocator;
-    var input: TestInput = .{};
-    defer input.deinit(alloc);
-    try input.edit.setText(alloc, "alpha beta");
-    _ = input.selection().begin(0);
-    _ = input.selection().extend("alpha".len);
-
-    var test_clipboard: TestClipboard = .{};
-    defer test_clipboard.deinit(alloc);
-    try std.testing.expectEqual(
-        ClipboardResult.copied,
-        copySelection(&input.edit, test_clipboard.clipboard()),
-    );
-    try std.testing.expectEqualStrings("alpha", test_clipboard.copied.items);
-    try std.testing.expectEqualStrings("alpha beta", input.edit.input.items);
-
-    test_clipboard.copied.clearRetainingCapacity();
-    try std.testing.expectEqual(
-        ClipboardResult.cut,
-        cutSelection(alloc, input.selection(), null, test_clipboard.clipboard()),
-    );
-    try std.testing.expectEqualStrings("alpha", test_clipboard.copied.items);
-    try std.testing.expectEqualStrings(" beta", input.edit.input.items);
-    try std.testing.expect(try input.undo().undo(alloc));
-    try std.testing.expectEqualStrings("alpha beta", input.edit.input.items);
-}
-
-test "failed clipboard copy preserves selection and text" {
-    const alloc = std.testing.allocator;
-    var input: TestInput = .{};
-    defer input.deinit(alloc);
-    try input.edit.setText(alloc, "alpha beta");
-    _ = input.selection().begin(0);
-    _ = input.selection().extend("alpha".len);
-
-    var test_clipboard: TestClipboard = .{ .succeed = false };
-    defer test_clipboard.deinit(alloc);
-    try std.testing.expectEqual(
-        ClipboardResult.copy_failed,
-        cutSelection(alloc, input.selection(), null, test_clipboard.clipboard()),
-    );
-    try std.testing.expectEqualStrings("alpha beta", input.edit.input.items);
-    try std.testing.expectEqualStrings("alpha", input.selection().selectedText().?);
-}

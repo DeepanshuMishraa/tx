@@ -74,32 +74,3 @@ pub fn saveFollowUp(alloc: Allocator, origin: []const u8, mode: FollowUp) !void 
     try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
     try io_mod.writeFileAtomic(alloc, file, @tagName(mode));
 }
-
-test "T3 saved model preferences accept settings that can be dispatched" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    const selected = try parse(alloc, "{\"instanceId\":\"codex\",\"model\":\"test\",\"options\":[{\"id\":\"reasoningEffort\",\"value\":\"high\"}]}");
-    try std.testing.expectEqualStrings("high", selected.options[0].value.string);
-    try std.testing.expectError(error.InvalidT3ModelPreference, parse(alloc, "{\"instanceId\":\"codex\",\"model\":\"test\",\"options\":[{\"id\":\"reasoningEffort\",\"value\":42}]}"));
-}
-
-fn fuzzPreference(_: void, smith: *std.testing.Smith) !void {
-    var buffer: [512]u8 = undefined;
-    const bytes = buffer[0..@intCast(smith.slice(&buffer))];
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    const parsed = parse(alloc, bytes) catch return;
-    const encoded = try std.json.Stringify.valueAlloc(alloc, parsed, .{});
-    const decoded = try parse(alloc, encoded);
-    try std.testing.expectEqualStrings(encoded, try std.json.Stringify.valueAlloc(alloc, decoded, .{}));
-}
-
-test "T3 model preferences round-trip on fuzzed bytes" {
-    try std.testing.fuzz({}, fuzzPreference, .{ .corpus = &(@import("fuzz_seed").slices(.{
-        "{\"instanceId\":\"codex\",\"model\":\"test\",\"options\":[{\"id\":\"reasoningEffort\",\"value\":\"high\"}]}",
-        "{\"instanceId\":\"codex\",\"model\":\"test\"}",
-        "null",
-    }) ++ @import("fuzz_corpus").t3_model_preference.*) });
-}

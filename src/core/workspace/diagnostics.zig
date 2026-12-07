@@ -49,12 +49,10 @@ pub const AutoReviewOutcome = auto_review_metrics.Outcome;
 pub const AutoReviewRisk = auto_review_metrics.Risk;
 pub const AutoReviewOrigin = auto_review_metrics.Origin;
 pub const AutoReviewAttempt = auto_review_metrics.Attempt;
-pub const AutoReviewAttemptResult = auto_review_metrics.AttemptResult;
 pub const auto_review_recent_capacity = auto_review_metrics.recent_capacity;
 pub const auto_review_held_capacity = auto_review_metrics.held_capacity;
 pub const OutputLimitStop = output_limit_metrics.Stop;
 pub const OutputLimitRecord = output_limit_metrics.Record;
-pub const OutputLimitAction = output_limit_metrics.Action;
 pub const output_limit_stop_capacity = output_limit_metrics.ring_capacity;
 
 /// Records a reply cut off at its output limit, and what fx did next, so
@@ -152,10 +150,6 @@ pub fn snapshotHeldAutoReviews(out: []AutoReview) usize {
 
 pub fn autoReviewCounts() AutoReviewCounts {
     return auto_review_metrics.totals();
-}
-
-pub fn recordToolCall(call: ToolCallMetric) void {
-    tool_call_metrics.record(call);
 }
 
 /// Records a model-catalog load, capability lookup, or image gate outcome so

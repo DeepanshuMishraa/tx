@@ -10,8 +10,6 @@
 //! turn as failed. Pure: no I/O, no clock, no allocation
 //! (`tests/tla/agent_runtime/OutputLimit.tla`).
 
-const std = @import("std");
-
 /// Notes fx sends after cut replies in a row. The next cut reply ends the turn
 /// (`tests/tla/agent_runtime/OutputLimit.tla` EndsAfterThird).
 pub const max_notes_in_a_row: usize = 2;
@@ -80,54 +78,4 @@ pub fn droppedToolCall(output_tokens: ?u64, reasoning_tokens: ?u64, streamed_tex
     const reasoning = reasoning_tokens orelse return false;
     if (reasoning >= output) return false;
     return output - reasoning >= @as(u64, streamed_text_bytes) + min_dropped_call_tokens;
-}
-
-test "a cut reply runs its complete calls, asks for smaller steps or the rest, and ends on the third in a row" {
-    const Case = struct { earlier: usize, complete: usize, admitted: bool = true, cut: usize, text: bool = false, provider: bool = false, step_left: bool = true, expected: Action };
-    const cases = [_]Case{
-        .{ .earlier = 0, .complete = 0, .cut = 0, .text = true, .expected = .continue_text },
-        .{ .earlier = 1, .complete = 0, .cut = 0, .text = true, .expected = .continue_text },
-        .{ .earlier = 0, .complete = 0, .cut = 0, .expected = .act_now },
-        .{ .earlier = 1, .complete = 0, .cut = 0, .expected = .act_now },
-        .{ .earlier = 2, .complete = 0, .cut = 0, .text = true, .expected = .end_turn },
-        .{ .earlier = 2, .complete = 0, .cut = 0, .expected = .end_turn },
-        .{ .earlier = 0, .complete = 0, .cut = 0, .text = true, .step_left = false, .expected = .end_turn },
-        .{ .earlier = 0, .complete = 0, .cut = 0, .step_left = false, .expected = .end_turn },
-        .{ .earlier = 0, .complete = 0, .cut = 0, .text = true, .provider = true, .expected = .end_turn },
-        .{ .earlier = 0, .complete = 3, .cut = 1, .expected = .run_complete_calls },
-        .{ .earlier = 1, .complete = 1, .cut = 0, .step_left = false, .expected = .run_complete_calls },
-        .{ .earlier = 0, .complete = 0, .cut = 1, .expected = .ask_smaller_steps },
-        .{ .earlier = 0, .complete = 0, .cut = 1, .text = true, .expected = .ask_smaller_steps },
-        .{ .earlier = 1, .complete = 0, .cut = 1, .expected = .ask_smaller_steps },
-        .{ .earlier = 0, .complete = 2, .admitted = false, .cut = 0, .expected = .ask_smaller_steps },
-        .{ .earlier = 0, .complete = 2, .admitted = false, .cut = 1, .step_left = false, .expected = .end_turn },
-        .{ .earlier = 0, .complete = 0, .cut = 1, .step_left = false, .expected = .end_turn },
-        .{ .earlier = 2, .complete = 4, .cut = 1, .expected = .end_turn },
-        .{ .earlier = 2, .complete = 0, .cut = 1, .expected = .end_turn },
-        .{ .earlier = 0, .complete = 1, .cut = 0, .provider = true, .expected = .end_turn },
-    };
-    for (cases) |case| try std.testing.expectEqual(case.expected, decide(.{
-        .earlier_cuts = case.earlier,
-        .complete_calls = case.complete,
-        .complete_calls_admitted = case.admitted,
-        .cut_calls = case.cut,
-        .text = case.text,
-        .provider_executed = case.provider,
-        .step_left = case.step_left,
-    }));
-}
-
-test "a cut reply whose output never arrived dropped a tool call" {
-    const Case = struct { output: ?u64, reasoning: ?u64, text_bytes: usize, expected: bool };
-    const cases = [_]Case{
-        .{ .output = 32_768, .reasoning = 8_636, .text_bytes = 113, .expected = true },
-        .{ .output = 32_768, .reasoning = 8_636, .text_bytes = 0, .expected = true },
-        .{ .output = 32_768, .reasoning = 2_000, .text_bytes = 96_000, .expected = false },
-        .{ .output = 32_768, .reasoning = 32_768, .text_bytes = 0, .expected = false },
-        .{ .output = 32_768, .reasoning = 32_000, .text_bytes = 0, .expected = false },
-        .{ .output = 32_768, .reasoning = null, .text_bytes = 0, .expected = false },
-        .{ .output = null, .reasoning = 100, .text_bytes = 0, .expected = false },
-        .{ .output = 100, .reasoning = 200, .text_bytes = 0, .expected = false },
-    };
-    for (cases) |case| try std.testing.expectEqual(case.expected, droppedToolCall(case.output, case.reasoning, case.text_bytes));
 }

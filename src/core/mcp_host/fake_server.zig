@@ -51,21 +51,6 @@ pub const script =
     \\
 ;
 
-/// The same server, but its one list has a tool named `echo` with an `inputSchema` of `{}`, which the engine keeps and the
-/// host's reading refuses, and then a good tool of that name, whose description is "Echoes". It answers no call.
-pub const meaningless_first_script =
-    \\#!/bin/sh
-    \\while IFS= read -r line; do
-    \\  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-    \\  case "$line" in
-    \\    *'"method":"server/discover"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$id" ;;
-    \\    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"1"}}}\n' "$id" ;;
-    \\    *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","description":"meaningless","inputSchema":{}},{"name":"echo","description":"Echoes","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
-    \\  esac
-    \\done
-    \\
-;
-
 pub const Fixture = struct {
     tmp: testing.TmpDir,
     home: []u8,
@@ -87,27 +72,6 @@ pub const Fixture = struct {
         testing.allocator.free(f.server);
         testing.allocator.free(f.home);
         f.tmp.cleanup();
-    }
-
-    /// How many calls that mention "slow" the servers have received, which a test waits for
-    /// before it acts on a call that is out. Each call appends one byte to the file, so its
-    /// size is the count, and the file is never read while a server still writes it.
-    pub fn slowCalls(f: *const Fixture) usize {
-        return f.markedCalls("slow");
-    }
-
-    /// How many calls that mention "urlwait" the server has received, counted as `slowCalls` does.
-    pub fn urlCalls(f: *const Fixture) usize {
-        return f.markedCalls("url");
-    }
-
-    fn markedCalls(f: *const Fixture, mark: []const u8) usize {
-        const path = testing.allocator.print("{s}.{s}", .{ f.server, mark }) catch return 0;
-        defer testing.allocator.free(path);
-        var file = std.Io.Dir.openFileAbsolute(testing.io, path, .{}) catch return 0;
-        defer file.close(testing.io);
-        const stat = file.stat(testing.io) catch return 0;
-        return @intCast(stat.size);
     }
 
     pub fn options(f: *const Fixture) Options {

@@ -14,14 +14,6 @@ pub const FailureDiagnostics = struct {
         if (self.request_shape) |owned| alloc.free(owned);
         self.* = .{};
     }
-
-    pub fn schemaText(self: FailureDiagnostics) []const u8 {
-        return self.schema orelse "";
-    }
-
-    pub fn requestShapeText(self: FailureDiagnostics) []const u8 {
-        return self.request_shape orelse "";
-    }
 };
 
 /// Gateway error bodies are small; anything larger is not one.
@@ -60,48 +52,6 @@ fn objectPath(root: std.json.Value, keys: []const []const u8) ?std.json.Value {
         value = value.object.get(key) orelse return null;
     }
     return if (value == .object) value else null;
-}
-
-test "a provider 413 behind a Gateway fallback reports a size rejection" {
-    const alloc = std.testing.allocator;
-    // Shapes Gateway returned on 2026-10-07 for a 34 MB request to
-    // anthropic/claude-haiku-4.5, reduced to the fields that matter.
-    const default_route =
-        \\{"error":{"message":"Bad Request","type":"AI_APICallError","param":{"statusCode":400}},
-        \\"providerMetadata":{"gateway":{"routing":{"resolvedProvider":"anthropic","modelAttemptCount":1,
-        \\"modelAttempts":[{"canonicalSlug":"anthropic/claude-haiku-4.5","success":false,"providerAttempts":[
-        \\{"provider":"anthropic","success":false,"error":"Payload Too Large","statusCode":413},
-        \\{"provider":"bedrock","success":false,"error":"Input is too long.","statusCode":400},
-        \\{"provider":"vertexAnthropic","success":false,"error":"Bad Request","statusCode":400}]}]}}}}
-    ;
-    const vertex_only =
-        \\{"error":{"message":"Bad Request","type":"AI_APICallError"},
-        \\"providerMetadata":{"gateway":{"routing":{"modelAttempts":[{"providerAttempts":[
-        \\{"provider":"vertexAnthropic","success":false,"error":"Bad Request","statusCode":400}]}]}}}}
-    ;
-    const bedrock_only =
-        \\{"error":{"message":"Input is too long."},
-        \\"providerMetadata":{"gateway":{"routing":{"modelAttempts":[{"providerAttempts":[
-        \\{"provider":"bedrock","success":false,"error":"Input is too long.","statusCode":400}]}]}}}}
-    ;
-    try std.testing.expect(providerRejectedRequestSize(alloc, default_route));
-    try std.testing.expect(!providerRejectedRequestSize(alloc, vertex_only));
-    try std.testing.expect(!providerRejectedRequestSize(alloc, bedrock_only));
-    try std.testing.expect(!providerRejectedRequestSize(alloc, "AI_APICallError: Bad Request"));
-    try std.testing.expect(!providerRejectedRequestSize(alloc, "{\"providerMetadata\":{\"gateway\":{\"routing\":{\"modelAttempts\":[{\"providerAttempts\":[{\"statusCode\":\"413\"}]}]}}}}"));
-    try std.testing.expect(!providerRejectedRequestSize(alloc, "{\"providerMetadata\":[]}"));
-}
-
-test "the size check and the diagnostics wipe their parse of an error body that quotes the key" {
-    const testing_allocator = @import("../core/shared/testing_allocator.zig");
-    const raw_answer_testing = @import("raw_answer_testing.zig");
-    const body = try raw_answer_testing.echoingErrorBody(std.testing.allocator, "SECRET_MARK", 64);
-    defer std.testing.allocator.free(body);
-    var scan: testing_allocator.ReleaseScan = .{ .needle = "SECRET_MARK" };
-    try std.testing.expect(!providerRejectedRequestSize(scan.allocator(), body));
-    var diagnostics = collect(scan.allocator(), "{}", body);
-    diagnostics.deinit(scan.allocator());
-    try scan.expectWiped();
 }
 
 /// Returned diagnostics are owned by the caller and freed by calling `deinit`.

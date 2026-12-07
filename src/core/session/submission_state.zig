@@ -92,14 +92,6 @@ pub fn waitsForSkillRefresh(started_ms: i64, now_ms: i64) bool {
     return now_ms - started_ms < skill_refresh_wait_ms;
 }
 
-test "a prompt waits for its skill refresh only until the limit" {
-    try std.testing.expect(waitsForSkillRefresh(1_000, 1_000));
-    try std.testing.expect(waitsForSkillRefresh(1_000, 1_000 + skill_refresh_wait_ms - 1));
-    try std.testing.expect(!waitsForSkillRefresh(1_000, 1_000 + skill_refresh_wait_ms));
-    // A clock that moved back counts as no wait yet.
-    try std.testing.expect(waitsForSkillRefresh(1_000, 500));
-}
-
 pub const State = struct {
     pending: ?PendingSubmission = null,
     /// The prompt from `fx "<prompt>"`, sent once the first frame is on

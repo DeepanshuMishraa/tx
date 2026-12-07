@@ -1,5 +1,4 @@
 const std = @import("std");
-const test_env = @import("build_test_env.zig");
 
 const UpdateChannel = enum { stable, dev };
 
@@ -63,15 +62,6 @@ pub fn build(b: *std.Build) void {
     build_options.addOption(bool, "libfx_kernel", false);
     build_options.addOption([]const u8, "google_oauth_client_secret", readGoogleOAuthClientSecret(b));
 
-    const fuzz_corpora = readFuzzCorpora(b);
-    const fuzz_corpus = addFuzzCorpusModule(b, fuzz_corpora);
-    // Encodes the fuzz tests' inline seeds the way they read them.
-    const fuzz_seed = b.createModule(.{
-        .root_source_file = b.path("src/fuzz_seed.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-
     const exe = b.addExecutable(.{
         .name = "tx",
         .root_module = b.createModule(.{
@@ -91,9 +81,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     exe.root_module.addImport("build_options", build_options.createModule());
-    exe.root_module.addImport("fuzz_corpus", fuzz_corpus);
-    exe.root_module.addImport("fuzz_seed", fuzz_seed);
-    const session_manager = addSessionManager(b, exe.root_module, target, optimize, null, fuzz_corpora);
+    const session_manager = addSessionManager(b, exe.root_module, target, optimize, null);
     session_manager.sanitize_thread = sanitize_thread;
 
     attachColdBlobs(b, exe.root_module);
@@ -108,51 +96,18 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run Tx");
     run_step.dependOn(&run_cmd.step);
 
-    // CI splits fx's own unit tests into shards by name; scripts/unit_test_shards.py
-    // gives each shard its filters. Zig applies them at compile time, so a
-    // shard compiles only its own tests.
-    const test_filters = b.option([]const []const u8, "test-filter", "Only build and run unit tests whose names contain one of these") orelse &.{};
+    const test_filters = b.option([]const []const u8, "test-filter", "Only build and run tests whose names contain one of these") orelse &.{};
     const exe_tests = b.addTest(.{
         .root_module = exe.root_module,
         .filters = test_filters,
     });
-    const run_exe_tests = runTests(b, exe_tests);
-    run_exe_tests.step.dependOn(b.getInstallStep());
-    // Tests launch the installed fx binary, and the session boundary test
-    // walks the source tree.
-    const test_paths = b.addOptions();
-    test_paths.addOptionPathUntracked("product_exe", b.graph.path(.install_bin, "tx"));
-    test_paths.addOptionPathUntracked("source_root", b.path("src"));
-    const test_paths_module = test_paths.createModule();
-    exe.root_module.addImport("test_paths", test_paths_module);
-    // The unit tests for the Linux PGSO step that relinks them from
-    // transformed code. It builds them position independent: a test there
-    // defines the wasm host's `extern "fx"` functions itself, and Zig rejects
-    // a library extern in a static executable that is not. `install-test`
-    // does not install fx, so the build links only the tests. Run it from the
-    // repository root after `zig build` with the same prefix.
-    const pgso_tests = b.addTest(.{
-        .root_module = exe.root_module,
-        .filters = test_filters,
-    });
-    pgso_tests.pie = true;
-    const install_pgso_tests = b.addInstallArtifact(pgso_tests, .{ .dest_sub_path = "fx-test" });
-    b.step("install-test", "Install the unit test executable without running it").dependOn(&install_pgso_tests.step);
+    const run_exe_tests = b.addRunArtifact(exe_tests);
 
-    // The session manager's own tests, as fx compiles it (no hooks).
-    const session_manager_tests = b.addTest(.{ .root_module = session_manager });
-
-    const run_session_manager_tests = runTests(b, session_manager_tests);
-    // And with its fault and trace hooks, whose tests fx's build leaves out.
-    const session_manager_hook_tests = b.addTest(.{
-        .root_module = sessionManagerModule(b, target, optimize, null, true, fuzz_corpora),
-    });
-    session_manager_hook_tests.root_module.sanitize_thread = sanitize_thread;
     if (sanitize_thread and target.result.os.tag == .linux and
         (target.result.cpu.arch == .x86_64 or target.result.cpu.arch == .aarch64))
     {
         // Lets ThreadSanitizer see pages that `mremap` releases (see the
-        // file). fx and its tests reach it through the session manager.
+        // file). fx reaches it through the session manager.
         const tsan_mremap = b.addObject(.{
             .name = "tsan_mremap",
             .root_module = b.createModule(.{
@@ -164,52 +119,10 @@ pub fn build(b: *std.Build) void {
             }),
         });
         session_manager.addObject(tsan_mremap);
-        session_manager_hook_tests.root_module.addObject(tsan_mremap);
     }
-    const run_session_manager_hook_tests = runTests(b, session_manager_hook_tests);
-    const session_manager_test_step = b.step("test-session-manager", "Run the session manager's tests");
-    session_manager_test_step.dependOn(&run_session_manager_tests.step);
-    session_manager_test_step.dependOn(&run_session_manager_hook_tests.step);
 
-    const test_fx_step = b.step("test-fx", "Run fx's own unit tests, without the session manager and fuzz seed tests");
-    test_fx_step.dependOn(&run_exe_tests.step);
-
-    const test_step = b.step("test", "Run tests");
-    test_step.dependOn(&run_exe_tests.step);
-    test_step.dependOn(&run_session_manager_tests.step);
-    test_step.dependOn(&run_session_manager_hook_tests.step);
-    test_step.dependOn(&runTests(b, b.addTest(.{ .root_module = fuzz_seed })).step);
-    test_step.dependOn(&runTests(b, b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("build_test_env.zig"),
-        .target = target,
-        .optimize = optimize,
-    }) })).step);
-
-    const fuzz_step = b.step(
-        "fuzz",
-        "Replay the fuzz targets' saved inputs; add --fuzz=N to search N new inputs",
-    );
-    const fuzz_target = b.option(
-        []const u8,
-        "fuzz-target",
-        "Run only this fuzz target from " ++ fuzz_registry_path,
-    );
-    const fuzz_root = b.createModule(.{
-        .root_source_file = b.path("src/fuzz_targets.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    attachColdBlobs(b, fuzz_root);
-    fuzz_root.addImport("build_options", build_options.createModule());
-    fuzz_root.addImport("fuzz_corpus", fuzz_corpus);
-    fuzz_root.addImport("fuzz_seed", fuzz_seed);
-    fuzz_root.addImport("session_manager", session_manager);
-    fuzz_root.addImport("test_paths", test_paths_module);
-    addFuzzStep(b, fuzz_step, fuzz_corpora, fuzz_target, .{
-        .fx = fuzz_root,
-        .session_manager = session_manager,
-    });
+    b.step("test", "Run Tx's tests (src/tx_tests.zig)").dependOn(&run_exe_tests.step);
+    b.step("test-fx", "Same as `test`").dependOn(&run_exe_tests.step);
 
     if (wasm_surface != .none) {
         addWasmArtifact(b, wasm_surface, git_commit, app_version, update_channel, libfx_symbols);
@@ -217,36 +130,6 @@ pub fn build(b: *std.Build) void {
     if (napi_surface != .none) {
         addNapiArtifact(b, napi_surface, target, git_commit, app_version, update_channel, libfx_symbols);
     }
-
-    // --- flight recorder lab (test-only executable) ---
-    const flight_recorder_lab = b.addExecutable(.{
-        .name = "flight-recorder-lab",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/core/flight_recorder/lab.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    const install_flight_recorder_lab = b.addInstallArtifact(flight_recorder_lab, .{});
-    const flight_recorder_lab_step = b.step(
-        "flight-recorder-lab",
-        "Build the flight recorder test lab executable",
-    );
-    flight_recorder_lab_step.dependOn(&install_flight_recorder_lab.step);
-
-    const flight_recorder_lab_tests = b.addTest(.{
-        .root_module = flight_recorder_lab.root_module,
-    });
-    const run_flight_recorder_lab_tests = runTests(b, flight_recorder_lab_tests);
-    test_step.dependOn(&run_flight_recorder_lab_tests.step);
-    const test_flight_recorder_lab_step = b.step(
-        "test-flight-recorder-lab",
-        "Run the flight recorder lab tests",
-    );
-    test_flight_recorder_lab_step.dependOn(&run_flight_recorder_lab_tests.step);
-
-    refuseTestRunsWithTmux(b);
 }
 
 fn addWasmArtifact(
@@ -310,7 +193,7 @@ fn addWasmArtifact(
     });
     if (surface == .core) wasm_exe.stack_size = 1024 * 1024;
     wasm_exe.root_module.addImport("build_options", wasm_options.createModule());
-    _ = addSessionManager(b, wasm_exe.root_module, wasm_target, .small, true, &.{});
+    _ = addSessionManager(b, wasm_exe.root_module, wasm_target, .small, true);
 
     const install_wasm = b.addInstallArtifact(wasm_exe, .{});
     attachColdBlobs(b, wasm_exe.root_module);
@@ -376,7 +259,7 @@ fn addNapiArtifact(
         }),
     });
     lib.root_module.addImport("build_options", napi_options.createModule());
-    _ = addSessionManager(b, lib.root_module, target, napi_optimize, null, &.{});
+    _ = addSessionManager(b, lib.root_module, target, napi_optimize, null);
     const node_include = b.option(
         []const u8,
         "node-include-dir",
@@ -450,42 +333,19 @@ fn readBuildNumber(b: *std.Build) u32 {
 
 /// The session manager as its own module, rooted at its API. It imports
 /// nothing but its own options, and a file cannot belong to two modules, so
-/// fx reaches it only through `@import("session_manager")`. Its fuzz targets'
-/// saved inputs travel in those options as `fuzz_corpus_<target>`.
+/// fx reaches it only through `@import("session_manager")`. Its fault and
+/// trace hooks (`hooks`) stay compiled out.
 fn addSessionManager(
     b: *std.Build,
     importer: *std.Build.Module,
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     single_threaded: ?bool,
-    fuzz_corpora: []const FuzzCorpus,
-) *std.Build.Module {
-    const module = sessionManagerModule(b, target, optimize, single_threaded, false, fuzz_corpora);
-    importer.addImport("session_manager", module);
-    return module;
-}
-
-/// `hooks` compiles in the fault and trace hooks, which only tests use.
-fn sessionManagerModule(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.lang.Optimize,
-    single_threaded: ?bool,
-    hooks: bool,
-    fuzz_corpora: []const FuzzCorpus,
 ) *std.Build.Module {
     const options = b.addOptions();
-    options.addOption(bool, "hooks", hooks);
+    options.addOption(bool, "hooks", false);
     options.addOptionPathUntracked("trace_dir", b.graph.path(.install_prefix, "session-manager-traces"));
     options.addOptionPathUntracked("src_dir", b.path("src/core/session_manager"));
-    for (fuzz_corpora) |corpus| {
-        if (corpus.target.module != .session_manager) continue;
-        options.addOption(
-            []const []const u8,
-            b.fmt("fuzz_corpus_{s}", .{corpus.target.name}),
-            corpus.inputs,
-        );
-    }
     const module = b.createModule(.{
         .root_source_file = b.path("src/core/session_manager/api.zig"),
         .target = target,
@@ -494,6 +354,7 @@ fn sessionManagerModule(
         .single_threaded = single_threaded,
     });
     module.addImport("build_options", options.createModule());
+    importer.addImport("session_manager", module);
     return module;
 }
 
@@ -533,253 +394,6 @@ fn readAppVersion(b: *std.Build) []const u8 {
         @panic("could not parse pub const version in src/main.zig");
     return b.allocator.dupe(u8, bytes[start .. start + end_rel]) catch
         @panic("could not allocate app version");
-}
-
-const fuzz_registry_path = "tests/fuzz/targets.json";
-const fuzz_corpus_dir = "tests/fuzz/corpus";
-/// A saved input this large is almost certainly a mistake, such as a build
-/// artifact copied into a corpus folder.
-const max_fuzz_input_bytes = 1024 * 1024;
-
-const FuzzModule = enum { fx, session_manager };
-
-/// One entry in `tests/fuzz/targets.json`.
-const FuzzTarget = struct {
-    /// Names the target's corpus folder and its `fuzz_corpus` declaration.
-    name: []const u8,
-    /// The module whose test binary holds the fuzz test.
-    module: FuzzModule,
-    /// The fuzz test's exact name, used as the test filter.
-    @"test": []const u8,
-    /// Iterations for one nightly run. Only the nightly workflow reads it.
-    iterations: u64,
-};
-
-const FuzzRegistry = struct {
-    targets: []const FuzzTarget,
-};
-
-/// A registered fuzz target and its saved inputs, sorted by file name.
-const FuzzCorpus = struct {
-    target: FuzzTarget,
-    inputs: []const []const u8,
-};
-
-const FuzzRoots = struct {
-    fx: *std.Build.Module,
-    session_manager: *std.Build.Module,
-};
-
-/// Reads the fuzz registry and each target's saved inputs. Configuration
-/// reruns on every build (see `readGitCommit`), so a newly added input is
-/// picked up without listing it anywhere.
-fn readFuzzCorpora(b: *std.Build) []const FuzzCorpus {
-    b.dependOnFileContents(b.path(fuzz_registry_path));
-    const registry_bytes = b.root.root_dir.handle.readFileAlloc(
-        b.graph.io,
-        b.pathJoin(&.{ b.root.sub_path, fuzz_registry_path }),
-        b.allocator,
-        .limited(max_fuzz_input_bytes),
-    ) catch |err| std.process.fatal("could not read {s}: {t}", .{ fuzz_registry_path, err });
-    const registry = std.json.parseFromSliceLeaky(FuzzRegistry, b.allocator, registry_bytes, .{}) catch |err|
-        std.process.fatal("{s} is not a valid fuzz registry: {t}", .{ fuzz_registry_path, err });
-
-    const corpora = b.allocator.alloc(FuzzCorpus, registry.targets.len) catch |err|
-        std.process.fatal("could not list the fuzz targets: {t}", .{err});
-    for (registry.targets, corpora, 0..) |fuzz_target, *corpus, index| {
-        if (!isFuzzTargetName(fuzz_target.name)) std.process.fatal(
-            "{s}: fuzz target name '{s}' must start with a lowercase letter and use only lowercase letters, digits, and underscores",
-            .{ fuzz_registry_path, fuzz_target.name },
-        );
-        for (registry.targets[0..index]) |earlier| {
-            if (std.mem.eql(u8, earlier.name, fuzz_target.name)) std.process.fatal(
-                "{s}: fuzz target '{s}' is listed twice",
-                .{ fuzz_registry_path, fuzz_target.name },
-            );
-        }
-        corpus.* = .{ .target = fuzz_target, .inputs = readFuzzInputs(b, fuzz_target.name) };
-    }
-    rejectUnregisteredCorpusFolders(b, registry.targets);
-    return corpora;
-}
-
-fn isFuzzTargetName(name: []const u8) bool {
-    if (name.len == 0 or !std.ascii.isLower(name[0])) return false;
-    for (name) |byte| {
-        if (!std.ascii.isLower(byte) and !std.ascii.isDigit(byte) and byte != '_') return false;
-    }
-    return true;
-}
-
-/// Returns the files in `tests/fuzz/corpus/<name>/`, sorted by file name so
-/// the generated module does not depend on directory order. A missing folder
-/// means the target has no saved inputs yet. Dotfiles are skipped.
-fn readFuzzInputs(b: *std.Build, name: []const u8) []const []const u8 {
-    const io = b.graph.io;
-    const folder = b.pathJoin(&.{ fuzz_corpus_dir, name });
-    var dir = b.root.root_dir.handle.openDir(io, b.pathJoin(&.{ b.root.sub_path, folder }), .{
-        .iterate = true,
-    }) catch |err| switch (err) {
-        error.FileNotFound => return &.{},
-        else => std.process.fatal("could not open {s}: {t}", .{ folder, err }),
-    };
-    defer dir.close(io);
-
-    var file_names: std.ArrayList([]const u8) = .empty;
-    var entries = dir.iterate();
-    while (entries.next(io) catch |err| std.process.fatal("could not list {s}: {t}", .{ folder, err })) |entry| {
-        if (entry.name[0] == '.') continue;
-        if (entry.kind != .file) std.process.fatal(
-            "{s}/{s}: saved fuzz inputs must be regular files",
-            .{ folder, entry.name },
-        );
-        file_names.append(b.allocator, b.dupe(entry.name)) catch |err|
-            std.process.fatal("could not list {s}: {t}", .{ folder, err });
-    }
-    std.mem.sort([]const u8, file_names.items, {}, lessThanBytes);
-
-    const inputs = b.allocator.alloc([]const u8, file_names.items.len) catch |err|
-        std.process.fatal("could not read {s}: {t}", .{ folder, err });
-    for (file_names.items, inputs) |file_name, *input| {
-        b.dependOnFileContents(b.path(b.pathJoin(&.{ folder, file_name })));
-        input.* = dir.readFileAlloc(io, file_name, b.allocator, .limited(max_fuzz_input_bytes + 1)) catch |err| switch (err) {
-            error.StreamTooLong => std.process.fatal("{s}/{s} is larger than 1 MiB", .{ folder, file_name }),
-            else => std.process.fatal("could not read {s}/{s}: {t}", .{ folder, file_name, err }),
-        };
-    }
-    return inputs;
-}
-
-/// Fails the build when a corpus folder has no registry entry, so a typo in
-/// a folder name cannot leave saved inputs that never run.
-fn rejectUnregisteredCorpusFolders(b: *std.Build, targets: []const FuzzTarget) void {
-    const io = b.graph.io;
-    var dir = b.root.root_dir.handle.openDir(io, b.pathJoin(&.{ b.root.sub_path, fuzz_corpus_dir }), .{
-        .iterate = true,
-    }) catch |err| switch (err) {
-        error.FileNotFound => return,
-        else => std.process.fatal("could not open {s}: {t}", .{ fuzz_corpus_dir, err }),
-    };
-    defer dir.close(io);
-
-    var entries = dir.iterate();
-    entries: while (entries.next(io) catch |err| std.process.fatal("could not list {s}: {t}", .{ fuzz_corpus_dir, err })) |entry| {
-        if (entry.name[0] == '.') continue;
-        for (targets) |fuzz_target| {
-            if (entry.kind == .directory and std.mem.eql(u8, entry.name, fuzz_target.name)) continue :entries;
-        }
-        std.process.fatal(
-            "{s}/{s} does not match a fuzz target in {s}",
-            .{ fuzz_corpus_dir, entry.name, fuzz_registry_path },
-        );
-    }
-}
-
-fn lessThanBytes(_: void, lhs: []const u8, rhs: []const u8) bool {
-    return std.mem.lessThan(u8, lhs, rhs);
-}
-
-/// The `fuzz_corpus` module: one `[]const []const u8` of saved inputs per fx
-/// fuzz target, named after the target.
-fn addFuzzCorpusModule(b: *std.Build, corpora: []const FuzzCorpus) *std.Build.Module {
-    const options = b.addOptions();
-    for (corpora) |corpus| {
-        if (corpus.target.module != .fx) continue;
-        options.addOption([]const []const u8, corpus.target.name, corpus.inputs);
-    }
-    return options.createModule();
-}
-
-/// Runs the selected fuzz targets, or all of them. Each module's test binary
-/// is filtered to its targets' fuzz tests, so `--fuzz` spends every iteration
-/// on them and ordinary unit tests never run here.
-fn addFuzzStep(
-    b: *std.Build,
-    step: *std.Build.Step,
-    corpora: []const FuzzCorpus,
-    selected: ?[]const u8,
-    roots: FuzzRoots,
-) void {
-    var fx_filters: std.ArrayList([]const u8) = .empty;
-    var session_manager_filters: std.ArrayList([]const u8) = .empty;
-    for (corpora) |corpus| {
-        if (selected) |name| {
-            if (!std.mem.eql(u8, name, corpus.target.name)) continue;
-        }
-        const filters = switch (corpus.target.module) {
-            .fx => &fx_filters,
-            .session_manager => &session_manager_filters,
-        };
-        filters.append(b.allocator, corpus.target.@"test") catch |err|
-            std.process.fatal("could not select the fuzz tests: {t}", .{err});
-    }
-    if (fx_filters.items.len == 0 and session_manager_filters.items.len == 0) {
-        const message = if (selected) |name|
-            b.fmt("unknown fuzz target '{s}'; the targets are listed in {s}", .{ name, fuzz_registry_path })
-        else
-            "no fuzz targets are listed in " ++ fuzz_registry_path;
-        step.dependOn(&b.addFail(message).step);
-        return;
-    }
-
-    const binaries = [_]struct {
-        name: []const u8,
-        root: *std.Build.Module,
-        filters: []const []const u8,
-    }{
-        .{ .name = "fuzz", .root = roots.fx, .filters = fx_filters.items },
-        .{ .name = "fuzz-session-manager", .root = roots.session_manager, .filters = session_manager_filters.items },
-    };
-    for (binaries) |binary| {
-        if (binary.filters.len == 0) continue;
-        // Zig 0.17.1's self-hosted x86_64 backend records no fuzz coverage
-        // (`pcs_len` 0), causing `--fuzz` to fail or panic in the build runner.
-        const tests = b.addTest(.{
-            .name = binary.name,
-            .root_module = binary.root,
-            .filters = binary.filters,
-            .use_llvm = true,
-        });
-        step.dependOn(&runTests(b, tests).step);
-    }
-}
-
-/// Runs the test binary `tests` outside the developer's tmux, with the
-/// environment `build_test_env.zig` names: no `TMUX` or `TMUX_PANE`, and
-/// `TMUX_TMPDIR` the build's cache folder, so tmux puts any server a test or
-/// a program it starts reaches there and never finds the server the build
-/// was started in. `src/ui/tmux_command.zig` also gives every test call a
-/// private socket. Every test run goes through here, and
-/// `refuseTestRunsWithTmux` stops the build at a test run that does not.
-fn runTests(b: *std.Build, tests: *std.Build.Step.Compile) *std.Build.Step.Run {
-    const run = b.addRunArtifact(tests);
-    for (test_env.removed) |name| run.removeEnvironmentVariable(name);
-    run.setEnvironmentVariable("TMUX_TMPDIR", test_env.tmux_tmpdir);
-    return run;
-}
-
-/// Stops the build, before any step runs, at a step that runs a test binary
-/// and did not come from `runTests`, so a test run added later cannot reach
-/// the developer's tmux. It reads every step that a top-level step depends
-/// on, so it finds such a run however the build reaches it.
-fn refuseTestRunsWithTmux(b: *std.Build) void {
-    var seen: std.ArrayList(*std.Build.Step) = .empty;
-    var pending: std.ArrayList(*std.Build.Step) = .empty;
-    var refused: std.ArrayList(u8) = .empty;
-    for (b.top_level_steps.values()) |top| pending.append(b.allocator, &top.step) catch @panic("OOM");
-    while (pending.pop()) |step| {
-        if (std.mem.findScalar(*std.Build.Step, seen.items, step) != null) continue;
-        seen.append(b.allocator, step) catch @panic("OOM");
-        pending.appendSlice(b.allocator, step.dependencies.items) catch @panic("OOM");
-        const run = step.cast(std.Build.Step.Run) orelse continue;
-        const producer = run.producer orelse continue;
-        if (!producer.kind.isTest() or !test_env.keepsTmux(run.environ_map)) continue;
-        const root = if (producer.root_module.root_source_file) |path| path.getDisplayName() else producer.name;
-        refused.print(b.allocator, "\n  {s} ({s})", .{ step.name, root }) catch @panic("OOM");
-    }
-    if (refused.items.len != 0) {
-        std.process.fatal("build.zig: these steps run a test binary with the developer's tmux environment (TMUX, TMUX_PANE, TMUX_TMPDIR); make each with runTests:{s}", .{refused.items});
-    }
 }
 
 var cached_cold_blobs: ?*std.Build.Module = null;

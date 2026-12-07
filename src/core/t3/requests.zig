@@ -80,32 +80,3 @@ fn array(value: Value) []const Value {
 fn string(value: Value) []const u8 {
     return if (value == .string) value.string else "";
 }
-
-test "the pending request joins its turn item and offers T3's decisions" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const projection = try std.json.parseFromSliceLeaky(Value, arena.allocator(),
-        \\{"runtimeRequests":[{"id":"old","status":"resolved"},{"id":"r1","status":"pending","kind":"approval"}],
-        \\ "turnItems":[{"type":"approval_request","requestId":"old"},
-        \\  {"type":"approval_request","requestId":"r1","prompt":"Run rm -rf build?",
-        \\   "options":[{"decision":"accept","label":"Run it"},{"decision":"decline","label":"No"},{"decision":"bogus","label":"x"}]}]}
-    , .{});
-    const request = pending(projection).?;
-    try std.testing.expectEqualStrings("r1", request.id);
-    try std.testing.expectEqual(Kind.approval, request.kind);
-    try std.testing.expectEqualStrings("Run rm -rf build?", request.prompt());
-    var buffer: [8]Choice = undefined;
-    const offered = choices(request, &buffer);
-    try std.testing.expectEqual(@as(usize, 2), offered.len);
-    try std.testing.expectEqualStrings("Run it", offered[0].label);
-    try std.testing.expectEqual(session.ApprovalDecision.decline, offered[1].decision);
-}
-
-test "no pending request when every request is resolved" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const projection = try std.json.parseFromSliceLeaky(Value, arena.allocator(),
-        \\{"runtimeRequests":[{"id":"r","status":"resolved"}],"turnItems":[]}
-    , .{});
-    try std.testing.expect(pending(projection) == null);
-}

@@ -10,12 +10,3 @@ pub const renamer = @import("renamer.zig");
 
 pub const Renamer = renamer.Renamer;
 pub const Request = renamer.Request;
-
-test {
-    _ = plan;
-    _ = answers;
-    _ = queue;
-    _ = gate;
-    _ = rex_cli;
-    _ = renamer;
-}

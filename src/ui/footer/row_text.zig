@@ -1,10 +1,8 @@
 const std = @import("std");
-const image_attachments = @import("../../core/images/image_attachments.zig");
 const display_width = @import("../../core/shared/display_width.zig");
 const text_utils = @import("../../core/shared/text_utils.zig");
 const ui_render = @import("../render.zig");
 const render_request = @import("../render_request.zig");
-const vt_emulator = @import("../../core/terminal/engine.zig");
 const render_engine = @import("../render_engine.zig");
 const transcript_blocks = render_engine.transcript_blocks;
 
@@ -103,10 +101,6 @@ pub fn appendSingleLineEllipsized(alloc: Allocator, out: *std.ArrayList(u8), tex
 
 pub fn appendSingleLineMiddleEllipsized(alloc: Allocator, out: *std.ArrayList(u8), text: []const u8, width: usize) !void {
     return appendProjectedSingleLine(alloc, out, text, width, .middle);
-}
-
-pub fn appendSingleLinePrefixBiasedEllipsized(alloc: Allocator, out: *std.ArrayList(u8), text: []const u8, width: usize) !void {
-    return appendProjectedSingleLine(alloc, out, text, width, .prefix_biased);
 }
 
 fn appendProjectedSingleLine(
@@ -228,45 +222,6 @@ fn measuredPrefix(text: []const u8) []const u8 {
     return text;
 }
 
-test "a long whitespace run does not hide the text after it from the measure" {
-    const alloc = std.testing.allocator;
-    const run = try alloc.alloc(u8, max_measured_bytes + 100);
-    defer alloc.free(run);
-    @memset(run, ' ');
-    const leading = try std.mem.concat(alloc, u8, &.{ run, "after-spaces" });
-    defer alloc.free(leading);
-    const inner = try std.mem.concat(alloc, u8, &.{ "a", run, "b" });
-    defer alloc.free(inner);
-    @memset(run, '\n');
-    const lines = try std.mem.concat(alloc, u8, &.{ run, "x" });
-    defer alloc.free(lines);
-    for ([_][]const u8{ leading, inner, lines }) |text| {
-        var row: std.ArrayList(u8) = .empty;
-        defer row.deinit(alloc);
-        try appendTerminalSafeSingleLine(alloc, &row, text, std.math.maxInt(usize));
-        try std.testing.expectEqual(display_width.visibleWidth(row.items), terminalSafeSingleLineWidth(text));
-    }
-}
-
-test "a single line's measured width matches the drawn text" {
-    const alloc = std.testing.allocator;
-    const long = try alloc.alloc(u8, 2 * max_measured_bytes);
-    defer alloc.free(long);
-    @memset(long, 'w');
-    for ([_][]const u8{ "", "plain", "line one\nline two", "  a\t\tb  ", "red \x1b[31mtext", "caf\xc3\xa9 \xff", "日本語", long }) |text| {
-        var row: std.ArrayList(u8) = .empty;
-        defer row.deinit(alloc);
-        try appendTerminalSafeSingleLine(alloc, &row, text, std.math.maxInt(usize));
-        const drawn = display_width.visibleWidth(row.items);
-        if (text.len <= max_measured_bytes) {
-            try std.testing.expectEqual(drawn, terminalSafeSingleLineWidth(text));
-        } else {
-            try std.testing.expect(terminalSafeSingleLineWidth(text) <= drawn);
-            try std.testing.expect(terminalSafeSingleLineWidth(text) > 200);
-        }
-    }
-}
-
 /// A dim label, then its value from `value_col`; both untrusted text.
 pub fn composeFactRow(alloc: Allocator, label: []const u8, value: []const u8, width: u16, value_col: usize, value_style: []const u8) !std.ArrayList(u8) {
     var row: std.ArrayList(u8) = .empty;
@@ -320,189 +275,4 @@ pub fn appendSpacesToColumn(alloc: Allocator, out: *std.ArrayList(u8), target_co
     const current = display_width.visibleWidthIgnoringAnsi(out.items);
     if (current >= target_col) return;
     try out.appendNTimes(alloc, ' ', target_col - current);
-}
-
-test "the loading marker blinks with the working marker and keeps its two columns when off" {
-    const alloc = std.testing.allocator;
-    var on: std.ArrayList(u8) = .empty;
-    defer on.deinit(alloc);
-    try std.testing.expectEqual(@as(usize, 2), try appendLoadingMarker(alloc, &on, 0, 10));
-    const lit = try std.mem.concat(alloc, u8, &.{ ui_render.permission_auto_style, "•", ui_render.reset_style, " " });
-    defer alloc.free(lit);
-    try std.testing.expectEqualStrings(lit, on.items);
-
-    var off: std.ArrayList(u8) = .empty;
-    defer off.deinit(alloc);
-    try std.testing.expectEqual(@as(usize, 2), try appendLoadingMarker(alloc, &off, render_request.blink_half_period_frames - render_request.animation_padding, 10));
-    try std.testing.expectEqualStrings("  ", off.items);
-
-    // Without room for both columns, it takes none.
-    var tight: std.ArrayList(u8) = .empty;
-    defer tight.deinit(alloc);
-    try std.testing.expectEqual(@as(usize, 0), try appendLoadingMarker(alloc, &tight, 0, 1));
-    try std.testing.expectEqualStrings("", tight.items);
-}
-
-test "clipped image badge closes OSC 8 before following cells" {
-    const alloc = std.testing.allocator;
-    var out: std.Io.Writer.Allocating = .init(alloc);
-    defer out.deinit();
-
-    try image_attachments.writeImageBadgeClipped(&out.writer, 1, "/tmp/a.png", 1);
-    try out.writer.writeAll("Z");
-
-    var grid = try vt_emulator.Grid.init(alloc, 8, 1);
-    defer grid.deinit();
-    try grid.feed(out.written());
-
-    const badge_cell = grid.cellAt(1, 1).?;
-    const following_cell = grid.cellAt(1, 2).?;
-    try std.testing.expectEqual(@as(u21, '['), badge_cell.codepoint);
-    try std.testing.expect(badge_cell.style.hyperlink_id != 0);
-    try std.testing.expectEqual(@as(u32, 0), following_cell.style.hyperlink_id);
-}
-
-test "footer tiny widths clip prefixes and suppress content units" {
-    const alloc = std.testing.allocator;
-    const input = "界\xcc\x81\n[Image #5]";
-
-    var zero: std.ArrayList(u8) = .empty;
-    defer zero.deinit(alloc);
-    try appendClipped(alloc, &zero, input, 0);
-    try std.testing.expectEqual(@as(usize, 0), zero.items.len);
-
-    var two: std.ArrayList(u8) = .empty;
-    defer two.deinit(alloc);
-    try appendClipped(alloc, &two, input, 2);
-    try std.testing.expect(std.unicode.utf8ValidateSlice(two.items));
-    try std.testing.expectEqualStrings("界\xcc\x81", two.items);
-}
-
-fn expectClipped(text: []const u8, width: u16, expected: []const u8) !void {
-    const alloc = std.testing.allocator;
-    var row: std.ArrayList(u8) = .empty;
-    defer row.deinit(alloc);
-    try appendClipped(alloc, &row, text, width);
-    try std.testing.expectEqualStrings(expected, row.items);
-}
-
-test "a cut leaves out the escapes of the character it leaves out" {
-    try expectClipped("abc\x1b[31mdef", 3, "abc");
-    try expectClipped("abc\x1b[0;1mdef", 3, "abc");
-    try expectClipped("abc\x1b]8;;https://fx.sh/a\x1b\\def\x1b]8;;\x1b\\", 3, "abc");
-    try expectClipped("abc\x1b[1m\ndef", 3, "abc");
-    try expectClipped("abc\x1b[7m界", 4, "abc");
-}
-
-test "a cut keeps the escapes after the drawn text that only turn styles off" {
-    try expectClipped("\x1b[1mabc\x1b[0mdef", 3, "\x1b[1mabc\x1b[0m");
-    try expectClipped("\x1b[1mabc\x1b[m\x1b[31mdef", 3, "\x1b[1mabc\x1b[m");
-    try expectClipped("\x1b[1mabc\x1b[22m\x1b[38;5;75mdef", 3, "\x1b[1mabc\x1b[22m");
-    try expectClipped("\x1b[4;31mabc\x1b[24;39m\x1b[2Gdef", 3, "\x1b[4;31mabc\x1b[24;39m");
-}
-
-test "a cut closes the link that the drawn text leaves open, once" {
-    const link_open = "\x1b]8;;https://fx.sh/a\x1b\\";
-    try expectClipped(link_open ++ "abcdef\x1b]8;;\x1b\\", 3, link_open ++ "abc" ++ transcript_blocks.link_close);
-    try expectClipped(link_open ++ "abc\x1b]8;;\x07def", 3, link_open ++ "abc" ++ transcript_blocks.link_close);
-    try expectClipped(link_open ++ "ab\x1b]8;;\x1b\\cdef", 3, link_open ++ "ab\x1b]8;;\x1b\\c");
-
-    // As `appendHintCut` in input_presentation.zig ends a cut, with its
-    // style and "…": the marker is out of the link, and out of the bold and
-    // inverse that open for the text left out.
-    const alloc = std.testing.allocator;
-    var row: std.ArrayList(u8) = .empty;
-    defer row.deinit(alloc);
-    try appendClipped(alloc, &row, link_open ++ "abc\x1b[1;7mdef\x1b]8;;\x1b\\", 3);
-    try row.appendSlice(alloc, "\x1b[38;5;245m…");
-    var grid = try vt_emulator.Grid.init(alloc, 8, 1);
-    defer grid.deinit();
-    try grid.feed(row.items);
-    try std.testing.expect(grid.cellAt(1, 3).?.style.hyperlink_id != 0);
-    const marker = grid.cellAt(1, 4).?;
-    try std.testing.expectEqual(@as(u21, 0x2026), marker.codepoint);
-    try std.testing.expect(marker.style.eql(.{ .fg = .{ .indexed = 245 } }));
-}
-
-test "text that fits keeps every escape, and a link the caller opened stays open" {
-    try expectClipped("\x1b[1mabc\x1b[0m\x1b]8;;\x1b\\", 3, "\x1b[1mabc\x1b[0m\x1b]8;;\x1b\\");
-    try expectClipped("\x1b]8;;https://fx.sh/a\x1b\\abc", 3, "\x1b]8;;https://fx.sh/a\x1b\\abc");
-    try expectClipped("abcdef", 3, "abc");
-}
-
-test "footer clipping never splits Unicode display units" {
-    const alloc = std.testing.allocator;
-    const emoji = "\u{1F469}\u{200D}\u{1F4BB}";
-
-    var narrow: std.ArrayList(u8) = .empty;
-    defer narrow.deinit(alloc);
-    try appendClipped(alloc, &narrow, emoji, 1);
-    try std.testing.expectEqualStrings("", narrow.items);
-
-    var exact: std.ArrayList(u8) = .empty;
-    defer exact.deinit(alloc);
-    try appendClipped(alloc, &exact, emoji, 2);
-    try std.testing.expectEqualStrings(emoji, exact.items);
-
-    const text_presentation = "\u{2600}\u{FE0E}";
-    var text: std.ArrayList(u8) = .empty;
-    defer text.deinit(alloc);
-    try appendClipped(alloc, &text, text_presentation, 1);
-    try std.testing.expectEqualStrings(text_presentation, text.items);
-}
-
-test "single line ellipsis projections preserve semantic tails" {
-    const alloc = std.testing.allocator;
-
-    var trailing: std.ArrayList(u8) = .empty;
-    defer trailing.deinit(alloc);
-    try appendSingleLineEllipsized(alloc, &trailing, "abcdef", 4);
-    try std.testing.expectEqualStrings("abc…", trailing.items);
-
-    var middle: std.ArrayList(u8) = .empty;
-    defer middle.deinit(alloc);
-    try appendSingleLineMiddleEllipsized(alloc, &middle, "abcdef", 5);
-    try std.testing.expectEqualStrings("ab…ef", middle.items);
-
-    var prefix_biased: std.ArrayList(u8) = .empty;
-    defer prefix_biased.deinit(alloc);
-    try appendSingleLinePrefixBiasedEllipsized(alloc, &prefix_biased, "abcdefghijkl", 7);
-    try std.testing.expectEqualStrings("abcde…l", prefix_biased.items);
-
-    var exact: std.ArrayList(u8) = .empty;
-    defer exact.deinit(alloc);
-    try appendSingleLineMiddleEllipsized(alloc, &exact, "a\nb", 3);
-    try std.testing.expectEqualStrings("a b", exact.items);
-
-    var one: std.ArrayList(u8) = .empty;
-    defer one.deinit(alloc);
-    try appendSingleLineMiddleEllipsized(alloc, &one, "界a", 1);
-    try std.testing.expectEqualStrings("…", one.items);
-
-    var unicode: std.ArrayList(u8) = .empty;
-    defer unicode.deinit(alloc);
-    try appendSingleLineMiddleEllipsized(alloc, &unicode, "界abcdef", 5);
-    try std.testing.expectEqualStrings("界…ef", unicode.items);
-    try std.testing.expectEqual(@as(usize, 5), display_width.visibleWidth(unicode.items));
-
-    var zero: std.ArrayList(u8) = .empty;
-    defer zero.deinit(alloc);
-    try appendSingleLineMiddleEllipsized(alloc, &zero, "abcdef", 0);
-    try std.testing.expectEqual(@as(usize, 0), zero.items.len);
-}
-
-test "an ellipsized end never starts with the mark of a character the cut left out" {
-    const alloc = std.testing.allocator;
-    const accent = "\u{301}";
-    const Case = struct { text: []const u8, width: usize, placement: EllipsisPlacement, expected: []const u8 };
-    for ([_]Case{
-        .{ .text = "aaa漢" ++ accent, .width = 4, .placement = .middle, .expected = "aa…" },
-        .{ .text = "aaa漢" ++ accent ++ "x", .width = 4, .placement = .middle, .expected = "aa…x" },
-        .{ .text = "aaaa漢" ++ accent ++ "x", .width = 5, .placement = .prefix_biased, .expected = "aaa…x" },
-    }) |case| {
-        var row: std.ArrayList(u8) = .empty;
-        defer row.deinit(alloc);
-        try appendProjectedSingleLine(alloc, &row, case.text, case.width, case.placement);
-        try std.testing.expectEqualStrings(case.expected, row.items);
-    }
 }

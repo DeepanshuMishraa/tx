@@ -6,7 +6,6 @@
 const std = @import("std");
 const testing_listener = @import("../../shared/testing_listener.zig");
 const io_mod = @import("../../shared/io.zig");
-const cond_wait = @import("../../shared/cond_wait.zig");
 
 pub const max_recorded: usize = 8;
 pub const max_head: usize = 2048;
@@ -119,34 +118,6 @@ pub const Server = struct {
     pub fn line(self: *const Server, index: usize) []const u8 {
         const whole = self.head(index);
         return whole[0..(std.mem.find(u8, whole, "\r\n") orelse whole.len)];
-    }
-
-    /// Waits until `count` requests are counted. Each count wakes the waiter. When they are not
-    /// all counted within `served_wait_seconds` of the call, the wait fails, so a broken run fails
-    /// its test instead of hanging it (R2.3).
-    pub fn waitServed(self: *Server, count: usize) !void {
-        const zio = self.io();
-        self.served_lock.lockUncancelable(zio);
-        defer self.served_lock.unlock(zio);
-        const Served = struct {
-            server: *const Server,
-            count: usize,
-            pub fn done(ready: @This()) bool {
-                return ready.server.served >= ready.count;
-            }
-        };
-        const limit: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(served_wait_seconds), .clock = .awake } };
-        const served = cond_wait.waitUntil(zio, &self.served_changed, &self.served_lock, limit, Served{ .server = self, .count = count }) catch false;
-        if (!served) return error.ServerDidNotAnswer;
-    }
-
-    /// The requests counted so far. The serve thread writes the count under `served_lock`, so a test
-    /// on another thread reads it through this accessor, not the field.
-    pub fn servedCount(self: *Server) usize {
-        const zio = self.io();
-        self.served_lock.lockUncancelable(zio);
-        defer self.served_lock.unlock(zio);
-        return self.served;
     }
 
     fn countServed(self: *Server) void {
@@ -328,7 +299,6 @@ fn sendReply(zio: std.Io, stream: std.Io.net.Stream, status: []const u8, body: [
 }
 
 const chunked_piece_bytes: usize = 300;
-const served_wait_seconds: i64 = 10;
 
 fn sendChunked(zio: std.Io, stream: std.Io.net.Stream, status: []const u8, body: []const u8) void {
     defer stream.close(zio);

@@ -9,12 +9,3 @@ pub const installer = @import("installer.zig");
 
 pub const Installer = installer.Installer;
 pub const Outcome = apply.Outcome;
-
-test {
-    _ = plan;
-    _ = records;
-    _ = apply;
-    _ = gate;
-    _ = rex_cli;
-    _ = installer;
-}

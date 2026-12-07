@@ -266,7 +266,8 @@ fn titleSeed(text: []const u8) ?[]const u8 {
     return if (seed.len == 0) null else seed;
 }
 
-fn messagePayload(thread_id: []const u8, command_id: []const u8, message_id: []const u8, message: Outgoing) MessagePayload {
+/// Public for `src/tx_tests.zig`, which checks the queue and steer wire rules.
+pub fn messagePayload(thread_id: []const u8, command_id: []const u8, message_id: []const u8, message: Outgoing) MessagePayload {
     return .{
         .commandId = command_id,
         .threadId = thread_id,
@@ -280,7 +281,7 @@ fn messagePayload(thread_id: []const u8, command_id: []const u8, message_id: []c
     };
 }
 
-const MessagePayload = struct {
+pub const MessagePayload = struct {
     type: []const u8 = "message.dispatch",
     commandId: []const u8,
     createdBy: []const u8 = "user",
@@ -294,35 +295,6 @@ const MessagePayload = struct {
     deliveryIntent: ?[]const u8,
     explicitQueue: ?bool,
 };
-
-test "a queued follow-up omits the delivery intent so T3 cannot steer it" {
-    const alloc = std.testing.allocator;
-    const options: std.json.Stringify.Options = .{ .emit_null_optional_fields = false };
-    const queued = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", .{ .text = "next", .mode = .queue }), options);
-    defer alloc.free(queued);
-    try std.testing.expect(std.mem.indexOf(u8, queued, "deliveryIntent") == null);
-    try std.testing.expect(std.mem.indexOf(u8, queued, "\"explicitQueue\":true") != null);
-    try std.testing.expect(std.mem.indexOf(u8, queued, "\"queue_after_active\"") != null);
-
-    const steered = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", .{ .text = "now", .mode = .steer }), options);
-    defer alloc.free(steered);
-    try std.testing.expect(std.mem.indexOf(u8, steered, "\"deliveryIntent\":\"steer\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, steered, "explicitQueue") == null);
-    try std.testing.expect(std.mem.indexOf(u8, steered, "titleSeed") == null);
-}
-
-test "a thread's first message seeds its title from the first line" {
-    const alloc = std.testing.allocator;
-    const first = try std.json.Stringify.valueAlloc(alloc, messagePayload("t", "c", "m", .{
-        .text = "  Fix the login redirect\nand add a test",
-        .mode = .start,
-        .first_message = true,
-    }), .{ .emit_null_optional_fields = false });
-    defer alloc.free(first);
-    try std.testing.expect(std.mem.indexOf(u8, first, "\"titleSeed\":\"Fix the login redirect\"") != null);
-    try std.testing.expectEqualStrings("é", titleSeed("é").?);
-    try std.testing.expect(titleSeed(" \n") == null);
-}
 
 pub fn call(
     client: *std.http.Client,

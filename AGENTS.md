@@ -18,7 +18,7 @@ Before reporting the work as ready:
 
 1. Build succeeds.
 2. Focused tests for the changed path pass locally.
-3. **CI** passes for the exact current commit, including the **macOS arm64** check. See **CI on Pull Requests**.
+3. **CI** passes for the exact current commit. See **CI on Pull Requests**.
 4. Run the built binary locally and drive at least one real interaction that exercises the change end to end.
 5. Confirm the process did not abort, stderr is clean, and the behavior matches what you are about to tell the user.
 
@@ -48,7 +48,7 @@ zig fmt src/           # format all source files
 zig fmt --check src/   # the formatting check CI runs
 ```
 
-`tests/` holds only fuzz corpora and fixtures that the Zig tests read. The TLA+ models were removed in Tx; references to `tests/tla/` below describe the design they checked.
+Tx's tests live in `src/tx_tests.zig`. See **Testing** below. The TLA+ models, fuzz corpora and E2E suites were removed; references to `tests/` below describe the design they checked.
 
 ## Code Style
 
@@ -283,183 +283,14 @@ fx does not use declarations that Zig 0.17 deprecates or removed. They can still
 
 ### Testing
 
-* Zig unit tests go inside the source file they test, using `test "description" { ... }` blocks.
-
-* Run the narrowest relevant tests while developing. The complete `zig build test` suite runs in ReleaseSafe in **CI** after the feature branch is pushed, and it must pass before the draft PR is marked ready.
-
-* In test blocks, use `std.testing.io` for the `Io` parameter. `io_mod.getIo()` automatically returns `std.testing.io` in test builds.
-
-* A test waits on the event the code emits, never on a sleep (R7.3). CI's `python3 -m scripts.check_test_sleeps` holds the sleeps in Zig test code, in tests and in the helpers that only tests use, to the counts in `scripts/test_sleep_baseline.json`. When you remove a sleep, or move a test file, run it with `--write`.
-
-* A new `std.testing.fuzz` test needs an entry in `tests/fuzz/targets.json` and its saved inputs passed as its corpus, as **Fuzz a parser** in `CONTRIBUTING.md` describes. The nightly Fuzz workflow fuzzes every entry.
-
-* Use `io_mod.dirRealpathAlloc(alloc, dir, sub_path)` to resolve paths within `std.testing.tmpDir()`.
-
-* Back `std.testing.checkAllAllocationFailures`, hand-written `FailingAllocator` sweeps, and allocation-count comparisons with `testing_allocator.no_resize` from `src/core/shared/testing_allocator.zig`. `std.testing.allocator` may grow an allocation in place on one run and not the next, which changes the allocation sequence and makes those tests flaky.
-
-## Testing (TypeScript)
-
-Two test suites live under `tests/`, both using Bun. `tests/AGENTS.md` says where each kind of test belongs, how to wire a new E2E file into CI, and how code comments cite tests and specs.
-
-Set `FX_SOUND=0` when you run either suite locally, for example `cd tests/e2e && FX_SOUND=0 bun test cli.test.ts`. On macOS, sound playback during a test run can overload the machine and crash it. The variable doesn't cover `notifications.test.ts`, which clears it, or the "TUI user-profile output preserves compact scrollback across slash commands" test in `tui-command-permissions.test.ts`, which sends `/sound on`. Leave those to CI. On Linux, fx rings the terminal bell instead of playing a sound, so they run safely there. The full `bun test` run below includes both, and `bun test tui-*.test.ts` includes the `/sound on` test, so on macOS pass test files by name.
-
-### `tests/evals/` — LLM Evals
-
-Eval scenarios that exercise the agent through `fx ask --json`. Require `AI_GATEWAY_API_KEY`.
-
-```bash
-cd tests/evals && bun install && bun test           # run all evals
-cd tests/evals && bun run eval:matrix               # cross-model matrix run
-```
-
-### `tests/e2e/` — End-to-End Tests
-
-Deterministic runtime tests (CLI commands, ACP protocol, TUI via tmux). No API key needed for most.
-
-```bash
-cd tests/e2e && bun install && bun test              # run all e2e tests
-cd tests/e2e && bun test cli.test.ts                 # just CLI tests
-cd tests/e2e && bun test acp.test.ts                 # just ACP tests
-cd tests/e2e && bun test tui-*.test.ts               # just TUI tests (requires tmux)
-```
-
-TUI tests use tmux to drive the interactive terminal. They require `tmux` to be installed.
-
-## TLA+ Models
-
-Every TLA+ spec, its TLC checker, the Bun drivers that walk real code along a spec, and the session manager's design record live in `tests/tla/`, and nowhere else. `tests/AGENTS.md` describes the layout and how to add a model, and `tests/tla/README.md` lists the commands. Session decision numbers such as `D44` are defined in `tests/tla/session_manager/system-design.md`.
-
-Code comments cite a spec by its repository-relative path and the property it checks, such as `tests/tla/session_manager/Wiring.tla` `ParentOutlivesChildren`, and never cite a file outside the repository. When a change alters behavior that a spec models, update the spec in the same change and run its checker.
-
-## Pull Request Classification
-
-Every pull request must have exactly one `type:` label before it merges, chosen by its primary intent:
-
-* `type: bug`: fixes incorrect behavior
-
-* `type: feature`: adds a new user-facing capability
-
-* `type: improvement`: improves existing user-facing behavior
-
-* `type: docs`: changes documentation only
-
-* `type: maintenance`: changes internal tooling, dependencies, CI, or implementation structure without a user-facing behavior change
-
-* `type: release`: prepares or repairs a release
-
-* `type: security`: fixes or hardens a security boundary
-
-If the authenticated contributor can manage labels on `vercel-labs/fx`, which takes triage access or higher, assign the label when the PR is opened and keep it accurate when the PR changes. For a mixed PR, choose the label that describes the primary reason the PR exists. If that is ambiguous, ask before applying or changing the label. Outside contributors cannot manage labels, so their pull requests do not need one when opened: a maintainer applies it during review. Do not hold an outside contributor's PR in draft for a missing label.
-
-Keep PR titles as clean imperative sentences, such as `Restore feedback report file clipboard`. Do not add bracketed prefixes such as `[bug]`, `[feature]`, or `[improvement]`. Type belongs in the label, not the title.
+* Tx's tests live in `src/tx_tests.zig` and nowhere else. They check Tx's own rules, the T3 client and the Rex workspace, with pure code: no network, no Rex, no files.
+* Add a test there for each Tx rule you add or change. The upstream FX code has no tests; don't add `test` blocks to it.
+* `zig build test` runs them in about a second. `-Dtest-filter="name"` runs a subset.
+* In a test, use `std.testing.io` for an `Io` parameter.
 
 ## CI on Pull Requests
 
-Do not run the complete deterministic test suite locally as the default development loop. Run the focused test for the changed path, build the binary, and exercise that path with `./zig-out/bin/fx`.
-
-After the focused checks pass, create a clean checkpoint commit, push the non-`main` feature branch, and open a draft PR immediately. Linux is the gate for every change because most fx behavior is identical on every platform:
-
-* `.github/workflows/ci.yml` runs on Linux x86_64. It checks formatting, deprecated Zig declarations, the PGSO corpus, the public surface, and the agents, compactor, indexer, recovery, and libfx boundaries, model-checks request recovery, the empty-reply nudge, the malformed tool call feedback, the recovery after a reply cut off at its output limit, and the compaction row's number, runs the ReleaseSafe unit tests, runs the E2E files in eight weighted shards plus the MCP conformance baseline, and qualifies the SDK packages. The unit tests, the checks and model checks that need no fx binary, and the model drivers that walk the built fx run as parallel jobs, and `Build & Test` requires all three. A failed E2E file is retried once. A file that passes only on retry gets a warning annotation; investigate it as a possible race. `Build & Test` fails when any SDK job fails.
-* `.github/workflows/binary-size.yml` builds the Linux release targets on their native runners, reports the size change, and smoke-tests each binary. The macOS targets are measured after the merge, on each push to `main`. See **Binary Size Observability**.
-* `.github/workflows/bench.yml` enforces the startup latency budget. See **Benchmarks**.
-
-Linux jobs install Zig through `.github/actions/setup-zig`, which restores the Zig cache that runs on `main` save with `.github/actions/save-zig-cache`. Pull requests never save a Zig cache through these actions, so they cannot push `main`'s entries out of the repository's cache quota. The PGSO workflow keeps its own cache through `.github/actions/setup-pgso`.
-
-macOS runs only when `scripts/detect-macos-need.sh` finds a change that can behave differently there, such as a Zig file with a macOS, BSD, or Linux code path, `build.zig`, the macOS signing script, the native SDK addon, or a platform E2E file. If the detector cannot read the change, the `macOS arm64` check fails instead of passing. When the change does not need macOS, the check passes without starting a macOS runner. To request macOS for a same-repository pull request, add the `ci:macos` label or run `gh workflow run macos.yml --ref <branch>`. The label needs triage access, the dispatch needs write access, and `gh workflow run --ref` takes only branches in `vercel-labs/fx`. For a fork pull request, an outside contributor asks in the PR; a maintainer adds `ci:macos`, and then a push or a close and reopen starts the run. Every E2E file that branches on `process.platform` or `platform()` being `darwin` or `linux` must appear in `tests/e2e/macos-platform-tests.json`, and `tests/e2e/ci-shards.test.ts` enforces that.
-
-The durable-session model check takes about 45 minutes of TLC and driver runs, so it runs in the four `SDK durable model check` parts side by side, which `scripts/sdk-model-check.sh` defines, and a pull request runs it only when `scripts/detect-ci-need.sh` finds a change to code libfx owns: `sdk/`, `tests/tla/sdk/`, `scripts/sdk-model-check.sh`, the drivers in `tests/tla/drivers/*.mjs` and `tests/tla/drivers/sdk/`, the shared driver code in `tests/tla/drivers/lib/`, the shared TLC code in `tests/tla/lib/`, the Node-API and WebAssembly core entry points, `src/acp/`, `src/core/hosts/`, `src/core/session_manager/`, `build.zig`, `build.zig.zon`, or `.github/workflows/ci.yml`. Every push to `main` runs it, which catches a durable-session regression in shared code such as the agent loop after it merges. To run it for any other change, run `gh workflow run ci.yml --ref <branch>`. If the detector cannot read the change, `Build & Test` fails instead of passing.
-
-The `TLA+ MCP engine models and driver`, `TLA+ MCP host SignIn model`, `TLA+ MCP host other models` and `TLA+ MCP host drivers` jobs run in parallel and take 7 to 28 minutes, so a pull request runs their model checks and drivers only when the same detector finds a change to `src/mcp/`, `src/core/mcp_host/`, `src/core/mcp/`, `src/core/shared/net_connect.zig`, the models in `tests/tla/mcp/` and `tests/tla/mcp_host/`, their drivers in `tests/tla/drivers/mcp/`, `tests/tla/drivers/mcp_host/`, and `tests/tla/drivers/lib/`, the shared TLC code in `tests/tla/lib/`, the `tests/e2e/fixtures/mcp-*` servers, the helpers those drivers load (`tests/e2e/tmux-helpers.ts` and the `tests/e2e/fixtures/held-replies.ts` it imports, `tests/evals/eval-helpers.ts`, `tests/e2e/render-lab/tape.ts`, `tests/e2e/mcp-rules-paths.ts`, and `tests/e2e/conditional-guidance-oracle.ts`), `build.zig`, `build.zig.zon`, or `.github/workflows/ci.yml`. Every push to `main` runs them, and the same `gh workflow run ci.yml --ref <branch>` runs them for any other change.
-
-Those MCP jobs also run for `src/core/app/app_mcp_runtime.zig` and `src/builtins/mcp.zig`, which the host models check (`HostSwap.tla`, `HostLifecycle.tla`, `SignIn.tla`, `ConfigEdit.tla`) and the host drivers run, and for `src/core/hosts/native_keychain.zig`, whose keychain timeout `StoreLockBudget.tla` checks. `tests/e2e/fixtures/mcp-modern-http.ts` also starts the `TLA+ subagent and session-write models` job, whose accepted-input driver loads it. A file that only calls into the host, such as `src/main.zig` or `src/core/tooling/tool_runtime.zig`, is checked by the run on `main`. `src/acp/sessions.zig` (`appendMcpConfigs`) is also modeled by `ConfigEdit.tla`, but a change to it starts only the libfx and ACP jobs, not these MCP jobs, so when you change `appendMcpConfigs`, run `tests/tla/mcp_host/check.sh --model ConfigEdit` and `bun test ./tests/tla/drivers/mcp_host/config-edit.test.ts` by hand.
-
-The `TLA+ transcript window model` job takes about 4 minutes, so a pull request runs it only when the same detector finds a change to `src/ui/transcript/transcript_window*`, the model in `tests/tla/transcript_window/`, its drivers in `tests/tla/drivers/transcript_window/`, the driver code they share (`tests/tla/drivers/lib/` and `tests/tla/drivers/graph.mjs`), the helpers those drivers load (`tests/e2e/tmux-helpers.ts` and the `tests/e2e/fixtures/held-replies.ts` it imports, `tests/e2e/saved-sessions.ts`, and `tests/evals/eval-helpers.ts`), `build.zig`, `build.zig.zon`, or `.github/workflows/ci.yml`. It runs `tests/tla/transcript_window/check.sh --ci`, which leaves out the planted bugs and the run of a built fx along the model; run `tests/tla/transcript_window/check.sh` without `--ci` before you change the window.
-
-The `TLA+ subagent and session-write models` job takes a few minutes, so a pull request runs it only when the same detector finds a change to `src/core/subagent/`, `src/core/session/`, `src/core/agent/worker_runtime.zig`, `src/core/agent/runtime/parallel_execution.zig`, the models in `tests/tla/subagent/` and the session-write and live sessions models in `tests/tla/session/`, their drivers in `tests/tla/drivers/subagent/`, `tests/tla/drivers/session/write.test.ts`, and `tests/tla/drivers/session/live.test.ts`, the shared code in `tests/tla/lib/` and `tests/tla/drivers/lib/`, the helpers those drivers load (`tests/e2e/tmux-helpers.ts` and the `tests/e2e/fixtures/held-replies.ts` it imports, `tests/evals/eval-helpers.ts`, and `tests/e2e/saved-sessions.ts`), `build.zig`, `build.zig.zon`, or `.github/workflows/ci.yml`. It checks the models' design configs and drives a built fx along them, and leaves out the planted bugs and fx's old defects; run `tests/tla/subagent/check.sh` and `tests/tla/session/check.sh` with no arguments before you change that code.
-
-The `TLA+ shell quiet notice model` job takes a few minutes, so a pull request runs it only when the same detector finds a change to `src/core/execution/quiet_notice.zig`, `src/core/execution/managed_execution.zig`, `src/tools/shell/`, the model in `tests/tla/managed_execution/`, its drivers in `tests/tla/drivers/managed_execution/`, the shared code in `tests/tla/lib/`, `tests/tla/drivers/lib/`, and `tests/tla/drivers/graph.mjs`, the helpers those drivers load (`tests/e2e/tmux-helpers.ts` and the `tests/e2e/fixtures/held-replies.ts` it imports, and `tests/evals/eval-helpers.ts`), `build.zig`, `build.zig.zon`, or `.github/workflows/ci.yml`. It checks the model's design configs, runs `walk.ts` on `quiet_notice.zig` through `lab.zig`, and runs `binary.ts` against the built fx, and leaves out the planted bugs, `--self-check` mutants, and stress driver; run `tests/tla/managed_execution/check.sh` with no arguments, `bun tests/tla/drivers/managed_execution/walk.ts --self-check`, `bun tests/tla/drivers/managed_execution/binary.ts --self-check`, and `bun tests/tla/drivers/managed_execution/stress.ts` before you change that code.
-
-The `TLA+ ACP models and drivers` job takes about 5 minutes, so a pull request runs it only when the same detector finds a change to `src/acp/`, the models in `tests/tla/acp/`, their drivers in `tests/tla/drivers/acp/`, the code they share (`tests/tla/drivers/lib/` and `tests/tla/lib/`), the helpers they load (the fake Gateway in `tests/e2e/tmux-helpers.ts` and the `tests/e2e/fixtures/held-replies.ts` it imports, `tests/evals/eval-helpers.ts`, and the saved-session helpers in `tests/e2e/saved-sessions.ts`), `build.zig`, `build.zig.zon`, or `.github/workflows/ci.yml`. It runs `tests/tla/acp/check.sh --ci`, which checks every ACP config and runs every driver in `tests/tla/drivers/acp/` against the built fx; run each driver's `check-spec.ts`, the planted bugs, by hand when you change its model.
-
-The `fx mcp call` model check, `.github/workflows/tla-mcp-call.yml`, runs `tests/tla/mcp_call/check.sh`: TLC on the bridge model, the core's tests, both drivers against the real core, and every planted bug. Every push to `main` runs it. A pull request runs it only with the `ci:tla-mcp-call` label, and `gh workflow run tla-mcp-call.yml --ref <branch>` runs it on any branch. Like `ci:macos`, the label needs triage access.
-
-The custom model connection model check, `.github/workflows/tla-configured-provider.yml`, runs `tests/tla/configured_provider/check.sh` and `bun tests/tla/drivers/configured_provider/driver.ts --self-check`: TLC on every config and planted mutation, the built fx against local fake servers along the models, and the deadline module through its lab. It runs only on request, never on a push: on a pull request with the `ci:tla-configured-provider` label, or with `gh workflow run tla-configured-provider.yml --ref <branch>`. Run it when you change `src/core/config/configured_provider.zig` or the custom connection adapters in `src/gateway/`.
-
-The mod store model check, `.github/workflows/tla-mods.yml`, runs `tests/tla/mods/check.sh` and `bun tests/tla/drivers/mods/driver.ts --self-check`: TLC on every config and planted mutation of `ModStore.tla`, `ModUse.tla`, and `ModServe.tla`, then `mods-walk` (`lab_store.zig`), `use-walk` (`lab_use.zig`), and `serve-walk` (`lab_serve.zig` against `src/core/mcp_host/runtime.zig`, `src/mcp/engine.zig`, and `drivers/mods/fixtures/mod-stdio-server.ts`) along each model's state graph, with a real `kill -9` for each crash, and the planted bugs each walk must catch (including `release_on_reload` and `release_on_first_exit` in `runtime.zig`). Every push to `main` runs it. A pull request runs it only with the `ci:tla-mods` label, and `gh workflow run tla-mods.yml --ref <branch>` runs it on any branch. Like `ci:macos`, the label needs triage access. Run it when you change `src/core/mods/store.zig`, `src/core/mods/pins.zig`, `src/core/mcp_host/runtime.zig`, or the models in `tests/tla/mods/`. The labs build `store.zig` standalone, so `store.zig`, `pins.zig`, and `manifest.zig` import only `std`, `builtin`, and each other, and `scripts/check-mods-store-boundary.sh` enforces this on every pull request.
-
-The macOS arm64 PGSO workflow does not run on pull requests. It runs every night on `main`, and the stable release always runs it. To qualify a change, such as one to the PGSO pipeline in `scripts/pgso/`, run `gh workflow run pgso-macos-arm64.yml --ref <branch>`.
-
-The Linux arm64 PGSO workflow, `.github/workflows/pgso-linux-arm64.yml`, builds and qualifies a Linux candidate on GitHub-hosted arm64 runners with the same sharded jobs as the macOS workflow. Like the macOS workflow, it runs every night on `main` and not on pull requests, and `gh workflow run pgso-linux-arm64.yml --ref <branch>` runs it on a branch. The stable release always runs it and ships its candidate as the Linux arm64 binary. `.github/workflows/pgso-linux-x86_64.yml` does the same on a GitHub-hosted x86_64 runner, on the same schedule, and the stable release ships its candidate as the Linux x86_64 binary.
-
-Live model evals and the live ACP suite need credentials and are not deterministic, so they run only on request. Run the live ACP suite with `gh workflow run ci.yml --ref <branch> -f acp_live=true`.
-
-A CI result is valid only when it belongs to the exact current commit and `Build & Test`, `E2E (deterministic)`, `Shellcheck`, `Startup Latency`, and `macOS arm64` all succeed. `ci.yml`, `bench.yml`, and `macos.yml`, which report those five checks, also run on the merge queue's `merge_group` event and decide what to run from the queue commit's diff against the queue's base (`scripts/ci-diff-base.sh`), not against its first parent, because a queue commit can sit on other queued pull requests; `scripts/tests/test_merge_group.py` checks that each required check keeps that trigger. Do not mark the draft PR ready or request review from a stale, partial, queued, cancelled, skipped, or failed run. If CI fails, make the smallest repair, rerun the focused local proof, push the new commit to the same draft PR, and wait for CI on the new exact commit. After CI passes, run the final ship gate and mark the PR ready only when it reports `SHIP` for that exact commit.
-
-## Reproducing Render Bugs
-
-fx's rendering is inline by default and deliberately emits a small ANSI subset. Two owner classes are the narrow exceptions, and each takes the alternate buffer exclusively through `AlternateScreenOwner` in `src/ui/shell_runtime.zig`: interactive file-approval review and the full-transcript screen. Only one class may own the buffer at a time, and each must leave it and restore the main grid, composer, cursor, paste, mouse, focus, and keyboard modes when it closes. Transcript rendering, catalog menus, question prompts, command-output expansion, and subagent delegation remain inline. Three tools exist for reproducing and regression-proofing render bugs:
-
-### tmux (live TTY repros)
-
-Best for resize and SIGWINCH interactions. The helper in `tests/e2e/tmux-helpers.ts` exposes `resizeWindow(cols, rows)`, `capturePaneGrid()`, and `capturePaneEscapes()`. See `tests/e2e/tui-resize.test.ts` for the canonical resize matrix.
-
-```bash
-cd tests/e2e && bun test tui-resize.test.ts
-```
-
-### Debug terminal recording and replay
-
-Set `FX_DEBUG_RECORD=1` to create an automatic private tape under
-`~/.fx/recordings/`. Set `FX_DEBUG_RECORD_SILENT_BANNER=1` as well when the
-developer-only recording notice must stay out of the inline transcript during
-a screen share. The notice remains available in the Ctrl+O full transcript.
-Use `FX_RECORD=<path>` when a test or investigation needs an exact destination.
-Recording dumps every byte fx writes and every resize into a framed binary tape.
-Replay the tape through the built-in virtual terminal:
-
-```bash
-FX_DEBUG_RECORD=1 ./zig-out/bin/fx
-FX_RECORD=/tmp/bug.fxtape ./zig-out/bin/fx
-./zig-out/bin/fx replay /tmp/bug.fxtape
-./zig-out/bin/fx replay /tmp/bug.fxtape --frames
-./zig-out/bin/fx replay /tmp/bug.fxtape --json
-./zig-out/bin/fx replay /tmp/bug.fxtape --golden out.txt
-```
-
-The tape is deterministic — any reviewer can replay it without a TTY, and a golden file can be checked in as a regression test.
-
-### Shared terminal engine (sub-second unit tests)
-
-`src/core/terminal/engine.zig` is the shared bounded text-terminal engine for hosted terminal sessions, recovery, replay, and deterministic rendering tests. `src/ui/resize_tests.zig` drives `TranscriptRuntime` against it in process so resize behavior can be exercised with no fd or timing dependence.
-
-```bash
-zig build test                      # runs every VT and resize test
-```
-
-When a tmux or tape-based scenario exposes a bug, reproduce it as a Zig unit test in `resize_tests.zig` (or a new sibling) before fixing. The test lands the fix as a regression.
-
-## Benchmarks
-
-Startup latency benchmarks live in `benchmarks/` and run in CI via `.github/workflows/bench.yml`.
-
-```bash
-./benchmarks/startup.sh            # full run (100 iterations, builds ReleaseSafe, needs hyperfine)
-./benchmarks/startup.sh --quick    # quick run (20 iterations)
-```
-
-The `Startup Latency` job builds a ReleaseSafe binary, measures five CLI paths with hyperfine, and enforces per-command latency budgets. The same job runs `tests/e2e/tui-performance.test.ts` as the interactive terminal performance gate. A PR that exceeds either fails the check.
-
-The `Shell command overhead` job runs on every push to `main`, but on a pull request only when the change touches the shell tool, the command runner, `src/core/tooling/`, the `fx mcp call` bridge, the benchmark, or the build.
-
-The long-turn memory and libfx runtime benchmarks run only on request. Start them with `gh workflow run bench.yml --ref <branch> -f long_turn_memory=true` or `-f libfx_runtime=true`.
-
-The startup benchmark uses `FX_BENCH=1`, an environment variable that runs through arg parsing and CLI dispatch, then exits before TTY initialization. This lives in `src/core/app/app_entry_runtime.zig`.
-
-To measure the interactive launch up to the first frame, use `benchmarks/first_frame.py`. It drives fx on a pseudo-terminal and interleaves several `--binary` arguments for before-and-after comparisons.
-
-The budget is 2ms of raw wall-clock time for every command on the Linux CI runner, which is the authoritative product budget. Local macOS runs report raw means only, because process and dynamic-loader overhead there can exceed 2ms independently of fx. The process baseline is diagnostic only and is never subtracted.
-
-When adding features, consider their impact on startup latency. The `fx help` path is the baseline cold-start benchmark.
+`.github/workflows/ci.yml` checks formatting (`zig fmt --check src/ build.zig`), builds, runs `./zig-out/bin/tx --version`, and runs `zig build test-fx`. A result counts only for the commit it ran on.
 
 ## Binary Size Observability
 

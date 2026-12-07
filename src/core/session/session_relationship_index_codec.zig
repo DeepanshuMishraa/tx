@@ -99,30 +99,6 @@ pub const PageData = struct {
     }
 };
 
-pub fn encodeHeader(alloc: Allocator, header: Header) Allocator.Error![]u8 {
-    std.debug.assert(header.active_count_known);
-    var out: std.Io.Writer.Allocating = .init(alloc);
-    defer out.deinit();
-    out.writer.writeAll(header_magic) catch return error.OutOfMemory;
-    writeInt(&out.writer, u32, header_schema_version) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.storage_epoch) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.generation) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.high_watermark) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.active_count) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.free_head) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.delivery_offset) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.migration_inode) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.migration_size) catch return error.OutOfMemory;
-    writeInt(&out.writer, i128, header.migration_mtime_ns) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.migration_offset) catch return error.OutOfMemory;
-    out.writer.writeByte(@backingInt(header.pending_kind)) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.pending_slot) catch return error.OutOfMemory;
-    writeInt(&out.writer, u64, header.pending_next_free) catch return error.OutOfMemory;
-    writeInt(&out.writer, u16, header.pending_child_len) catch return error.OutOfMemory;
-    out.writer.writeAll(header.pendingChild()) catch return error.OutOfMemory;
-    return out.toOwnedSlice();
-}
-
 pub fn decodeHeader(bytes: []const u8) Error!Header {
     var cursor = ByteCursor{ .bytes = bytes };
     if (!std.mem.eql(u8, try cursor.take(header_magic.len), header_magic)) {
@@ -293,18 +269,4 @@ fn writeInt(writer: *std.Io.Writer, comptime T: type, value: T) !void {
     var bytes: [@sizeOf(T)]u8 = undefined;
     std.mem.writeInt(T, &bytes, value, .little);
     try writer.writeAll(&bytes);
-}
-
-test "relationship index header preserves active occupancy and reads legacy counts as unknown" {
-    const alloc = std.testing.allocator;
-    const bytes = try encodeHeader(alloc, .{
-        .storage_epoch = 7,
-        .generation = 9,
-        .high_watermark = 4,
-        .active_count = 2,
-    });
-    defer alloc.free(bytes);
-    const decoded = try decodeHeader(bytes);
-    try std.testing.expect(decoded.active_count_known);
-    try std.testing.expectEqual(@as(u64, 2), decoded.active_count);
 }

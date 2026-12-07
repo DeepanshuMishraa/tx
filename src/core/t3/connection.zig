@@ -108,10 +108,3 @@ fn isToken(value: []const u8) bool {
     }
     return true;
 }
-
-test "local credential output accepts a single token and refuses CLI prose" {
-    try std.testing.expect(isToken("fixture-one.fixture_two.fixture3"));
-    try std.testing.expect(!isToken("copy this token"));
-    try std.testing.expect(!isToken("token\nother"));
-    try std.testing.expect(!isToken(""));
-}

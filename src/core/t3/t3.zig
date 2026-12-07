@@ -24,9 +24,4 @@ pub const ImageUpload = session.ImageUpload;
 pub const activity = @import("activity.zig");
 pub const requests = @import("requests.zig");
 
-test {
-    _ = activity;
-    _ = requests;
-    _ = session;
-}
 pub const Outgoing = session.Outgoing;

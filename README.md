@@ -117,7 +117,7 @@ zig build
 
 Test your changes with the freshly built `./zig-out/bin/tx`, because a bare `tx` may be an older copy on your `PATH`.
 
-`zig build test-fx` runs the unit tests, which sit next to the code they cover. Pass `-Dtest-filter="..."` to run a subset.
+`zig build test-fx` runs Tx's tests in [`src/tx_tests.zig`](src/tx_tests.zig). They cover the T3 client and the Rex workspace with pure code. Pass `-Dtest-filter="..."` to run a subset.
 
 The source is laid out like this:
 
@@ -132,8 +132,7 @@ fx/
 │   ├── gateway/     model provider transport
 │   ├── mcp/         MCP engine
 │   └── acp/         Agent Client Protocol server
-├── sdk/             libfx, the JavaScript library
-└── tests/           fuzz corpora and test fixtures
+└── sdk/             libfx, the JavaScript library
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. It covers verification, CI, and PR labels. If a coding agent is helping you, point it at [For coding agents](#for-coding-agents).

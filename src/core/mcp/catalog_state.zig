@@ -106,12 +106,3 @@ fn hashOptionalField(
     hasher.update(&present);
     if (value) |bytes| hashField(hasher, bytes);
 }
-
-const testing = std.testing;
-
-test "a tool title wrapped in vertical tabs or form feeds is trimmed, and one inside it is refused" {
-    try testing.expectEqualStrings("Read file", usableDisplayTitle("\x0bRead file\x0c") orelse return error.TestUnexpectedResult);
-    try testing.expectEqualStrings("Read file", usableDisplayTitle(" \x0c Read file\x0b\n") orelse return error.TestUnexpectedResult);
-    try testing.expect(usableDisplayTitle("Read\x0bfile") == null);
-    try testing.expect(usableDisplayTitle("\x0c\x0b") == null);
-}

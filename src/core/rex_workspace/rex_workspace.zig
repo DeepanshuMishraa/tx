@@ -295,26 +295,3 @@ pub fn sessionLabel(workspace_root: []const u8) []const u8 {
     const trimmed = std.mem.trimEnd(u8, workspace_root, "/");
     return std.fs.path.basename(trimmed);
 }
-
-test "the session takes the project folder's name" {
-    try std.testing.expectEqualStrings("tx", sessionLabel("/Users/me/Code/tx"));
-    try std.testing.expectEqualStrings("tx", sessionLabel("/Users/me/Code/tx/"));
-    try std.testing.expectEqualStrings("", sessionLabel("/"));
-}
-
-test "a split reply names the block it created" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const json =
-        \\{"anchor_id":"block:a","block_ids":["block:new"],"split_ids":["split:s"],"revision":3}
-    ;
-    try std.testing.expectEqualStrings("block:new", try createdBlock(arena.allocator(), json));
-    try std.testing.expectError(error.RexSplitReturnedNoBlock, createdBlock(arena.allocator(), "{\"block_ids\":[]}"));
-}
-
-test "a workspace outside Rex drops commands" {
-    var workspace: Workspace = .{};
-    workspace.init(std.testing.allocator, .{ .rex = .{ .rex_bin_dir = null, .rex_block = null, .rex_server = null }, .t3_url = null }, "/repo");
-    try std.testing.expect(!workspace.send(.{ .name_tab = "x" }));
-    workspace.deinit();
-}
