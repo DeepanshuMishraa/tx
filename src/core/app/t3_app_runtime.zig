@@ -11,6 +11,7 @@ const list_window = @import("../shared/list_window.zig");
 const rex_workspace = @import("../rex_workspace/rex_workspace.zig");
 const connection = @import("../t3/t3.zig").connection;
 const shell_runtime = @import("../../ui/shell_runtime.zig");
+const image_preview = @import("../../ui/image_preview/image_preview.zig");
 
 pub fn enabled(override: ?[]const u8) bool {
     return if (override) |value| !equal(value, "off") else true;
@@ -114,7 +115,7 @@ const OutgoingFollowUp = struct {
 const default_runtime_mode: t3.RuntimeMode = .@"full-access";
 
 /// An image the composer holds, read from disk when the send runs.
-const ImageRef = struct { path: []const u8, media_type: []const u8 };
+const ImageRef = struct { id: usize = 0, path: []const u8, media_type: []const u8 };
 
 /// Picker ids for a question's options; ids must be short ASCII tokens.
 const option_ids = [_][]const u8{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" };
@@ -1323,8 +1324,26 @@ pub const State = struct {
         var shown: std.Io.Writer.Allocating = .init(app.alloc);
         defer shown.deinit();
         try shown.writer.writeAll(text);
-        for (images) |image| try shown.writer.print("\n[Image: {s}]", .{std.fs.path.basename(image.path)});
-        try self.writeMessage(app, &id, "user", shown.written());
+        // An image the terminal can show draws as a thumbnail; any other
+        // is named under the text.
+        var previews: std.ArrayList(types.ImageAttachment) = .empty;
+        defer {
+            for (previews.items) |image| types.freeImageAttachment(app.alloc, image);
+            previews.deinit(app.alloc);
+        }
+        for (images) |image| {
+            const attachment = try ownedImageAttachment(app.alloc, image);
+            if (!image_preview.shows(attachment)) {
+                types.freeImageAttachment(app.alloc, attachment);
+                try shown.writer.print("\n[Image: {s}]", .{std.fs.path.basename(image.path)});
+                continue;
+            }
+            previews.append(app.alloc, attachment) catch |err| {
+                types.freeImageAttachment(app.alloc, attachment);
+                return err;
+            };
+        }
+        try self.writeMessage(app, &id, "user", shown.written(), previews.items);
         clearComposer(app);
         app.clearT3ComposerAttachments();
         app.playInteractionSound();
@@ -1655,7 +1674,7 @@ pub const State = struct {
                 }
                 const text = try userText(app.alloc, item, visibility == .steered);
                 defer app.alloc.free(text);
-                try self.writeMessage(app, message_id, "user", text);
+                try self.writeMessage(app, message_id, "user", text, &.{});
             } else if (equal(kind, "assistant_message")) {
                 const text = string(field(item, "text"));
                 if (t3.turn.isStreaming(item)) {
@@ -1664,7 +1683,7 @@ pub const State = struct {
                 }
                 // A new reply replaces the live tail before it lands in history.
                 if (partial.len != 0) partial = "";
-                try self.writeMessage(app, string(field(item, "messageId")), "assistant", text);
+                try self.writeMessage(app, string(field(item, "messageId")), "assistant", text, &.{});
             } else if (try t3.activity.tool(app.alloc, item)) |row| {
                 defer app.alloc.free(row.arguments_json);
                 try self.applyTool(app, id, run_id, row);
@@ -1686,7 +1705,7 @@ pub const State = struct {
                 if (plan.len != 0) {
                     const body = try app.alloc.print("**Proposed plan**\n\n{s}", .{plan});
                     defer app.alloc.free(body);
-                    try self.writeMessage(app, id, "assistant", body);
+                    try self.writeMessage(app, id, "assistant", body, &.{});
                 }
             }
         }
@@ -1711,7 +1730,8 @@ pub const State = struct {
         }
     }
 
-    fn writeMessage(self: *State, app: anytype, id: []const u8, role: []const u8, text: []const u8) !void {
+    /// `images` are a user message's thumbnails; the card keeps its own copy.
+    fn writeMessage(self: *State, app: anytype, id: []const u8, role: []const u8, text: []const u8, images: []types.ImageAttachment) !void {
         if (id.len == 0 or text.len == 0 or self.displayed.contains(id) or self.displayed.count() == max_displayed_messages) return;
         try self.displayed.ensureUnusedCapacity(app.alloc, 1);
         const owned = try app.alloc.dupe(u8, id);
@@ -1719,7 +1739,7 @@ pub const State = struct {
         const safe = try text_utils.dupeTerminalSafeText(app.alloc, text);
         defer app.alloc.free(safe);
         if (equal(role, "user")) {
-            try app.writeUserPromptCardWithSpacing(.{ .text = safe }, self.displayed.count() != 0);
+            try app.writeUserPromptCardWithSpacing(.{ .text = safe, .images = images }, self.displayed.count() != 0);
         } else {
             try app.writeT3AssistantText(safe);
         }
@@ -2205,13 +2225,21 @@ fn uploadImages(alloc: Allocator, session: t3.Session, message_id: []const u8, i
 /// Borrows the composer's pending images; the slice is valid until they are cleared.
 fn composerImages(alloc: Allocator, pending: anytype) ![]const ImageRef {
     const refs = try alloc.alloc(ImageRef, pending.len);
-    for (pending, refs) |image, *ref| ref.* = .{ .path = image.path, .media_type = image.media_type };
+    for (pending, refs) |image, *ref| ref.* = .{ .id = image.id, .path = image.path, .media_type = image.media_type };
     return refs;
+}
+
+/// The transcript's own copy of `image`, owned by the caller.
+fn ownedImageAttachment(alloc: Allocator, image: ImageRef) !types.ImageAttachment {
+    const path = try alloc.dupe(u8, image.path);
+    errdefer alloc.free(path);
+    return .{ .id = image.id, .path = path, .media_type = try alloc.dupe(u8, image.media_type) };
 }
 
 fn copyImages(alloc: Allocator, images: []const ImageRef) ![]const ImageRef {
     const copies = try alloc.alloc(ImageRef, images.len);
     for (images, copies) |image, *copy| copy.* = .{
+        .id = image.id,
         .path = try alloc.dupe(u8, image.path),
         .media_type = try alloc.dupe(u8, image.media_type),
     };
