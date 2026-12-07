@@ -22,10 +22,10 @@ pub const Row = struct {
 };
 
 /// The rows for a T3 shell snapshot: available top-level threads, ordered by
-/// group (`thread_group.order`), newest first within a group. Strings borrow
+/// group (`thread_group.order`); pins in T3's order, others newest first. Strings borrow
 /// from `snapshot`; the slice belongs to `alloc`.
 pub fn rows(alloc: Allocator, snapshot: Value) ![]Row {
-    const Entry = struct { group: thread_group.Group, when: []const u8, row: Row };
+    const Entry = struct { group: thread_group.Group, when: []const u8, pin_key: []const u8, row: Row };
     var entries: std.ArrayList(Entry) = .empty;
     defer entries.deinit(alloc);
     for (array(field(snapshot, "threads"))) |thread| {
@@ -38,6 +38,7 @@ pub fn rows(alloc: Allocator, snapshot: Value) ![]Row {
         try entries.append(alloc, .{
             .group = group,
             .when = activityTime(thread),
+            .pin_key = string(field(thread, "pinOrderKey")),
             .row = .{
                 .threadId = string(field(thread, "id")),
                 .title = if (title.len != 0) title else "Untitled thread",
@@ -51,6 +52,8 @@ pub fn rows(alloc: Allocator, snapshot: Value) ![]Row {
     std.mem.sort(Entry, entries.items, {}, struct {
         fn before(_: void, a: Entry, b: Entry) bool {
             if (a.group != b.group) return @backingInt(a.group) < @backingInt(b.group);
+            // Pins keep T3's order, by its fractional `pinOrderKey`.
+            if (a.group == .pinned and !std.mem.eql(u8, a.pin_key, b.pin_key)) return std.mem.order(u8, a.pin_key, b.pin_key) == .lt;
             // T3's fixed-width UTC timestamps sort chronologically as strings.
             return std.mem.order(u8, a.when, b.when) == .gt;
         }

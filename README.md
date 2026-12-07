@@ -55,7 +55,7 @@ The first message gives T3 a title seed, so T3 names the thread as T3 Code does.
 | `/archive` | Archive this thread. |
 | `/agents` | List this thread's subagents and their status. |
 
-`/threads` lists the threads of the project you started Tx in, grouped as needs input (waiting on an approval or a question), working, done (finished, not settled), then settled.
+`/threads` lists the threads of the project you started Tx in, grouped as pinned, needs input (waiting on an approval or a question), working, done (finished, not settled), then settled. A pinned thread that needs input shows under needs input.
 
 `/errors off` hides the errors and warnings T3 reports, such as an MCP server that failed to start; `/errors on` shows them again. Tx remembers the choice. Tx's own connection errors always show and say what to do, for example when the T3 server isn't running.
 

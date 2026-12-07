@@ -291,6 +291,28 @@ test "tx threads lists every project's threads by group, newest first, without s
     try testing.expectEqualStrings("old", rows[2].threadId);
 }
 
+test "pinned threads come first in T3's pin order, unless they need input" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const snapshot = try parse(a,
+        \\{"projects":[],"threads":[
+        \\  {"id":"later","title":"Later","status":"completed","settledAt":"2026-01-01T00:00:00.000Z","pinnedAt":"2026-01-03T00:00:00.000Z","pinOrderKey":"b","updatedAt":"2026-03-01T00:00:00.000Z","archivedAt":null,"deletedAt":null},
+        \\  {"id":"first","title":"First","status":"completed","pinnedAt":"2026-01-02T00:00:00.000Z","pinOrderKey":"a","updatedAt":"2026-01-01T00:00:00.000Z","archivedAt":null,"deletedAt":null},
+        \\  {"id":"asks","title":"Asks","status":"running","pinnedAt":"2026-01-02T00:00:00.000Z","pinOrderKey":"c","pendingRuntimeRequest":{"kind":"user_input"},"archivedAt":null,"deletedAt":null},
+        \\  {"id":"plain","title":"Plain","status":"completed","archivedAt":null,"deletedAt":null}
+        \\]}
+    );
+    const rows = try threads_command.rows(a, snapshot);
+    try testing.expectEqual(@as(usize, 4), rows.len);
+    try testing.expectEqualStrings("first", rows[0].threadId);
+    try testing.expectEqualStrings("pinned", rows[0].group);
+    try testing.expectEqualStrings("later", rows[1].threadId);
+    try testing.expectEqualStrings("asks", rows[2].threadId);
+    try testing.expectEqualStrings("needs_input", rows[2].group);
+    try testing.expectEqualStrings("plain", rows[3].threadId);
+}
+
 test "settledOverride wins over the settled fields" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

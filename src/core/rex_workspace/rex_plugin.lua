@@ -1,5 +1,5 @@
 -- Tx for Rex: "Tx: Threads…" lists every T3 thread in Rex's palette, grouped:
--- threads waiting on an approval or an answer first, then working ones, then
+-- pinned threads first, then threads waiting on an approval or an answer, then working ones, then
 -- finished ones nobody settled, then settled ones. Choosing a thread focuses
 -- the tab that shows it, or opens a new tab running Tx on it.
 --
@@ -21,9 +21,10 @@ local SHELL = "com.superlogical.terminal.shell"
 -- followed by its threads, indented. Icons must be among the names Rex's
 -- custom UI docs list.
 M.groups = {
+  { key = "pinned", title = "Pinned", icon = "star" },
   { key = "needs_input", title = "Needs input", icon = "person" },
   { key = "working", title = "Working", icon = "clock" },
-  { key = "done", title = "Done", icon = "star" },
+  { key = "done", title = "Done", icon = "document" },
   { key = "settled", title = "Settled", icon = "tag" },
 }
 
