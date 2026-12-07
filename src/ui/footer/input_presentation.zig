@@ -225,34 +225,37 @@ pub fn cappedInputRows(total_rows: usize, content_bottom: u16, input_visible: bo
 /// The columns before the composer's thumbnails, under its text.
 const composer_preview_indent: u16 = 2;
 /// A screen with fewer transcript rows keeps them for the transcript.
-const min_content_rows_for_previews: u16 = image_preview.tile_rows * 3;
+const min_content_rows_for_previews: u16 = image_preview.composer_box.rows * 3;
+/// The most pending images drawn above the composer.
+const max_composer_previews = 16;
 
-/// The rows the pending images' thumbnails take above the composer's text:
-/// one tile high when an image has one and the screen has room, else none.
-fn composerPreviewRows(images: []const types.ImageAttachment, terminal_cols: u16, content_bottom: u16, input_visible: bool) u16 {
-    if (!input_visible or content_bottom < min_content_rows_for_previews) return 0;
-    if (image_preview.tilesPerRow(terminal_cols -| composer_preview_indent) == 0) return 0;
-    for (images) |image| {
-        if (image_preview.shows(image)) return image_preview.tile_rows;
-    }
-    return 0;
+/// The pending images' previews that fit one row of the screen; the rest
+/// keep only their badges in the text.
+fn composerPreviews(images: []const types.ImageAttachment, terminal_cols: u16, out: *[max_composer_previews]image_preview.Preview) []const image_preview.Preview {
+    return image_preview.previewsInRow(images, image_preview.composer_box, terminal_cols -| composer_preview_indent, out);
 }
 
-/// Row `tile_row` of the pending images' thumbnails: as many tiles as one
-/// row of the screen holds; the rest keep their badges in the text.
+/// The rows the pending images' thumbnails take above the composer's text:
+/// the tallest one's, when the screen has room, else none.
+fn composerPreviewRows(images: []const types.ImageAttachment, terminal_cols: u16, content_bottom: u16, input_visible: bool) u16 {
+    if (images.len == 0 or !input_visible or content_bottom < min_content_rows_for_previews) return 0;
+    var buf: [max_composer_previews]image_preview.Preview = undefined;
+    return image_preview.rowsOf(composerPreviews(images, terminal_cols, &buf));
+}
+
+/// Row `row` of the pending images' thumbnails, side by side.
 pub fn composeComposerPreviewRow(
     alloc: Allocator,
     images: []const types.ImageAttachment,
     terminal_cols: u16,
-    tile_row: u16,
+    row: u16,
 ) !std.ArrayList(u8) {
-    var id_buf: [16]u32 = undefined;
-    const ids = image_preview.collectIds(images, &id_buf);
-    const fit = @min(ids.len, image_preview.tilesPerRow(terminal_cols -| composer_preview_indent));
+    var buf: [max_composer_previews]image_preview.Preview = undefined;
+    const previews = composerPreviews(images, terminal_cols, &buf);
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
     try out.writer.splatByteAll(' ', composer_preview_indent);
-    try image_preview.writeTilesRow(&out.writer, ids[0..fit], tile_row);
+    try image_preview.writeRowOfImages(&out.writer, previews, row);
     return out.toArrayList();
 }
 

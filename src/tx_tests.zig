@@ -504,10 +504,20 @@ test {
     _ = image_preview;
 }
 
-test "a sent message draws a PNG as a thumbnail tile under its text, and only where the terminal can" {
-    var png_path = "/tmp/shot.png".*;
+/// A PNG's signature and IHDR chunk for a 1600x900 image: all a preview
+/// reads of the file.
+const png_1600x900_header = "\x89PNG\r\n\x1a\n" ++ "\x00\x00\x00\x0dIHDR" ++ "\x00\x00\x06\x40" ++ "\x00\x00\x03\x84" ++ "\x08\x06\x00\x00\x00" ++ "\x00\x00\x00\x00";
+
+test "a sent message draws a PNG large under its text, and only where the terminal can" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.png", .data = png_1600x900_header });
+    const relative = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/shot.png", .{tmp.sub_path});
+    defer testing.allocator.free(relative);
+    const png_path = try @import("core/shared/io.zig").realpathAlloc(testing.allocator, relative);
+    defer testing.allocator.free(png_path);
     var png_type = "image/png".*;
-    var images = [_]@import("core/shared/types.zig").ImageAttachment{.{ .id = 1, .path = &png_path, .media_type = &png_type }};
+    var images = [_]@import("core/shared/types.zig").ImageAttachment{.{ .id = 1, .path = png_path, .media_type = &png_type }};
     const placeholder = "\u{10EEEE}";
 
     const plain = try user_message_card.buildUserPromptCardWithSkillTokensForTerminalPresentation(testing.allocator, "look", &images, 80, &.{});
@@ -518,8 +528,9 @@ test "a sent message draws a PNG as a thumbnail tile under its text, and only wh
     defer image_preview.enabled = false;
     const card = try user_message_card.buildUserPromptCardWithSkillTokensForTerminalPresentation(testing.allocator, "look", &images, 80, &.{});
     defer testing.allocator.free(card);
-    try testing.expectEqual(@as(usize, 1 + image_preview.tile_rows), std.mem.count(u8, card, "\n"));
-    try testing.expectEqual(@as(usize, image_preview.tile_rows * image_preview.tile_cols), std.mem.count(u8, card, placeholder));
+    // The text row, a blank row, then 17 rows of 60 cells: 16:9 at full width.
+    try testing.expectEqual(@as(usize, 1 + 1 + 17), std.mem.count(u8, card, "\n"));
+    try testing.expectEqual(@as(usize, 17 * 60), std.mem.count(u8, card, placeholder));
 
     // The terminal gets the image once, by path.
     var buf: [image_preview.max_transmit_bytes]u8 = undefined;

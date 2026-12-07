@@ -2056,7 +2056,7 @@ fn runBoundedChild(argv: []const []const u8, budget: CaptureBudget) !bool {
     }
 }
 
-fn readImageHeaderBytes(path: []const u8, out: []u8) ![]const u8 {
+pub fn readImageHeaderBytes(path: []const u8, out: []u8) ![]const u8 {
     const zio = io_mod.getIo();
     // A FIFO, or a link to one, is refused before it opens, so loading an
     // image path cannot wait for a writer.

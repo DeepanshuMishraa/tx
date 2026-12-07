@@ -1,48 +1,65 @@
-//! Inline image thumbnails through the kitty graphics protocol's Unicode
-//! placeholders. A thumbnail is a tile of ordinary text cells: each cell is
+//! Inline images through the kitty graphics protocol's Unicode placeholders.
+//! An image on screen is a block of ordinary text cells: each cell is
 //! U+10EEEE with two diacritics naming its row and column, and its
 //! foreground color names the image. The terminal draws the image over
-//! those cells, so a tile scrolls, wraps into scrollback, and diffs like any
+//! those cells, so it scrolls, wraps into scrollback, and diffs like any
 //! other text, and the frame renderer needs no graphics of its own.
 //!
-//! The image itself reaches the terminal once, between frames, as a path the
-//! terminal reads (`t=f`), so no image bytes pass through fx's output queue.
-//! kitty and Ghostty read PNG only, so other formats keep their text badge.
+//! The image itself reaches the terminal once per size, between frames, as
+//! a path the terminal reads (`t=f`), so no image bytes pass through fx's
+//! output queue. kitty and Ghostty read PNG only, so other formats keep
+//! their text badge.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const io_mod = @import("../../core/shared/io.zig");
 const types = @import("../../core/shared/types.zig");
 const image_attachments = @import("../../core/images/image_attachments.zig");
+const image_data = @import("../../core/images/image_data.zig");
 
-/// A tile's size in cells. Cells are about twice as tall as wide, so the
-/// tile is near square; the terminal fits the image inside it and keeps its
-/// aspect ratio.
-pub const tile_rows: u16 = 4;
-pub const tile_cols: u16 = 8;
-/// The columns between two tiles on a row.
-pub const tile_gap: u16 = 1;
+/// The box a sent message's image fits in, in cells.
+pub const chat_box: Box = .{ .cols = 60, .rows = 24 };
+/// The box each pending image fits in above the composer.
+pub const composer_box: Box = .{ .cols = 16, .rows = 4 };
+/// The columns between two images on a row.
+pub const gap: u16 = 1;
 
-/// The most images one process registers. Later images keep their badge.
-const max_images = 64;
+/// The most image sizes one process registers. Later images keep their badge.
+const max_entries = 64;
 const max_path_bytes = std.Io.Dir.max_path_bytes;
+/// Bytes enough for any PNG's width and height (its IHDR chunk).
+const header_bytes = 64;
 
 const placeholder = "\u{10EEEE}";
 
-/// The first row and column diacritics of the kitty protocol, in order.
-/// All of them are zero-width combining marks to fx's width tables (U+0300
-/// to U+036F), so a placeholder cell measures one column everywhere.
+/// The first 30 row and column diacritics of the kitty protocol
+/// (gen/rowcolumn-diacritics.txt), in order: the ones inside U+0300 to
+/// U+036F, which fx's width tables count as zero-width marks (a test pins
+/// it), so a placeholder cell measures one column everywhere. The next one,
+/// U+0483, measures a column to fx.
 const diacritics = [_]u21{
     0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F,
     0x0346, 0x034A, 0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357,
+    0x035B, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
+    0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F,
 };
 
 comptime {
-    std.debug.assert(tile_rows <= diacritics.len and tile_cols <= diacritics.len);
+    // Every row has its diacritic; a column past the table has none, and the
+    // terminal takes it as one past the cell to its left (`writeRow`).
+    std.debug.assert(chat_box.rows <= diacritics.len);
+    std.debug.assert(composer_box.cols <= chat_box.cols and composer_box.rows <= chat_box.rows);
 }
 
-/// Whether thumbnails are drawn. Set once at startup, before any other
-/// thread runs, like `vt_emulator.colors_enabled`.
+/// A size in cells.
+pub const Box = struct { cols: u16, rows: u16 };
+
+/// One image as the terminal shows it: its terminal ID and the cells it
+/// covers.
+pub const Preview = struct { id: u32, size: Box };
+
+/// Whether images are drawn. Set once at startup, before any other thread
+/// runs, like `vt_emulator.colors_enabled`.
 pub var enabled: bool = false;
 
 pub const Environment = struct {
@@ -55,7 +72,7 @@ pub const Environment = struct {
     zellij: ?[]const u8 = null,
 };
 
-/// Turns thumbnails on when the terminal draws kitty Unicode placeholders.
+/// Turns images on when the terminal draws kitty Unicode placeholders.
 /// `colors` is false under NO_COLOR, where cells carry no color and so
 /// could not name their image.
 pub fn enableForTerminal(colors: bool) void {
@@ -94,9 +111,27 @@ fn eql(value: ?[]const u8, expected: []const u8) bool {
     return if (value) |v| std.ascii.eqlIgnoreCase(v, expected) else false;
 }
 
+/// The cells an image of `dims` pixels takes inside `box`, keeping its
+/// aspect ratio. A cell is about twice as tall as it is wide.
+pub fn fit(dims: image_data.Dimensions, box: Box) Box {
+    if (dims.width == 0 or dims.height == 0) return box;
+    const w: u64 = dims.width;
+    const h: u64 = dims.height;
+    // Full width first: rows = cols * h / (2 * w), rounded up.
+    const rows_at_full_width = (@as(u64, box.cols) * h + 2 * w - 1) / (2 * w);
+    if (rows_at_full_width <= box.rows) {
+        return .{ .cols = box.cols, .rows = @intCast(@max(1, rows_at_full_width)) };
+    }
+    // Too tall: full height, cols = rows * 2 * w / h, rounded up.
+    const cols = (@as(u64, box.rows) * 2 * w + h - 1) / h;
+    return .{ .cols = @intCast(std.math.clamp(cols, 1, box.cols)), .rows = box.rows };
+}
+
 const Entry = struct {
     path: [max_path_bytes]u8,
     path_len: usize,
+    box: Box,
+    size: Box,
     sent: bool,
 
     fn pathSlice(self: *const Entry) []const u8 {
@@ -107,7 +142,7 @@ const Entry = struct {
 /// Card builds run on the main thread and on the Ctrl+O worker, and frames
 /// drain the registry on the main thread, so every access holds `mutex`.
 var mutex: std.Io.Mutex = .init;
-var entries: [max_images]Entry = undefined;
+var entries: [max_entries]Entry = undefined;
 var entry_count: usize = 0;
 /// Image IDs are global to the terminal window, so each process starts at
 /// its own base: an earlier fx in the same window keeps its images.
@@ -118,42 +153,53 @@ fn idBase() u32 {
     var hash = std.hash.Wyhash.init(seed);
     hash.update(std.mem.asBytes(&seed));
     // The color holds 24 bits of the ID; leave room for every entry.
-    const span: u64 = (1 << 24) - max_images - 1;
+    const span: u64 = (1 << 24) - max_entries - 1;
     return @intCast(hash.final() % span + 1);
 }
 
-/// The file whose thumbnail `image` shows, or null when it has none: only a
-/// PNG with an absolute path on disk, since the terminal reads the file
-/// itself and decodes PNG only.
+/// The file whose image `image` shows, or null when it has none: only a PNG
+/// with an absolute path on disk, since the terminal reads the file itself
+/// and decodes PNG only. The session's own copy comes first: a pasted
+/// image's source may be a temporary file that goes away.
 pub fn previewPath(image: types.ImageAttachment) ?[]const u8 {
     if (!std.ascii.eqlIgnoreCase(image.media_type, "image/png")) return null;
-    const path = image_attachments.savedImagePath(image) orelse
-        (if (image.inline_data == null) image.path else return null);
+    const path = image.blob_path orelse image.snapshot_path orelse image.path;
     if (path.len == 0 or path.len > max_path_bytes or !std.Io.Dir.path.isAbsolute(path)) return null;
     return path;
 }
 
-/// Whether `image` draws as a thumbnail in this terminal.
+/// Whether `image` draws as an image in this terminal.
 pub fn shows(image: types.ImageAttachment) bool {
     return enabled and previewPath(image) != null;
 }
 
-/// The terminal image ID for `path`, registering it on first use. Null when
-/// thumbnails are off or the registry is full.
-pub fn imageId(path: []const u8) ?u32 {
+/// How `image` shows inside `box`, registering it on first use. Null when
+/// images are off, the image has no preview, its size cannot be read, or
+/// the registry is full. The first use of each path and box reads the
+/// file's header once.
+pub fn preview(image: types.ImageAttachment, box: Box) ?Preview {
     if (!enabled) return null;
+    const path = previewPath(image) orelse return null;
+    if (box.cols == 0 or box.rows == 0) return null;
     mutex.lockUncancelable(io_mod.getIo());
     defer mutex.unlock(io_mod.getIo());
     for (entries[0..entry_count], 0..) |*entry, index| {
-        if (std.mem.eql(u8, entry.pathSlice(), path)) return id_base + @as(u32, @intCast(index));
+        if (std.meta.eql(entry.box, box) and std.mem.eql(u8, entry.pathSlice(), path)) {
+            return .{ .id = id_base + @as(u32, @intCast(index)), .size = entry.size };
+        }
     }
-    if (entry_count == max_images or path.len > max_path_bytes) return null;
+    if (entry_count == max_entries) return null;
+    var header: [header_bytes]u8 = undefined;
+    const bytes = image_attachments.readImageHeaderBytes(path, &header) catch return null;
+    const dims = image_data.imageDimensions(bytes) orelse return null;
     const entry = &entries[entry_count];
     @memcpy(entry.path[0..path.len], path);
     entry.path_len = path.len;
+    entry.box = box;
+    entry.size = fit(dims, box);
     entry.sent = false;
     entry_count += 1;
-    return id_base + @as(u32, @intCast(entry_count - 1));
+    return .{ .id = id_base + @as(u32, @intCast(entry_count - 1)), .size = entry.size };
 }
 
 /// The longest transmit sequence: the control data and a base64 path.
@@ -168,7 +214,7 @@ pub fn nextTransmit(buf: *[max_transmit_bytes]u8) ?[]const u8 {
     for (entries[0..entry_count], 0..) |*entry, index| {
         if (entry.sent) continue;
         entry.sent = true;
-        return transmitSequence(buf, id_base + @as(u32, @intCast(index)), entry.pathSlice());
+        return transmitSequence(buf, id_base + @as(u32, @intCast(index)), entry.size, entry.pathSlice());
     }
     return null;
 }
@@ -184,62 +230,72 @@ pub fn forgetSent() void {
 /// `a=T` stores the image and makes its virtual placement for Unicode
 /// placeholders (`U=1`) in one step; `q=2` keeps the terminal from replying,
 /// since fx does not read graphics replies.
-fn transmitSequence(buf: *[max_transmit_bytes]u8, id: u32, path: []const u8) []const u8 {
+fn transmitSequence(buf: *[max_transmit_bytes]u8, id: u32, size: Box, path: []const u8) []const u8 {
     var writer: std.Io.Writer = .fixed(buf);
-    writer.print("\x1b_Ga=T,U=1,q=2,f=100,t=f,i={d},c={d},r={d};", .{ id, tile_cols, tile_rows }) catch unreachable;
-    const encoded_len = std.base64.standard.Encoder.calcSize(path.len);
-    const dest = writer.writableSlice(encoded_len) catch unreachable;
+    // `buf` holds the longest control data and path, which `preview` caps.
+    writer.print("\x1b_Ga=T,U=1,q=2,f=100,t=f,i={d},c={d},r={d};", .{ id, size.cols, size.rows }) catch unreachable;
+    const dest = writer.writableSlice(std.base64.standard.Encoder.calcSize(path.len)) catch unreachable;
     _ = std.base64.standard.Encoder.encode(dest, path);
     writer.writeAll("\x1b\\") catch unreachable;
     return writer.buffered();
 }
 
-/// Writes row `row` of the tile for image `id`: `tile_cols` placeholder
-/// cells in the image's color, then the terminal's text color again.
-pub fn writeTileRow(writer: *std.Io.Writer, id: u32, row: u16) std.Io.Writer.Error!void {
+/// Writes row `row` of `image`: its placeholder cells in its color, then
+/// the terminal's text color again. A row past the image's last one is
+/// spaces, so images of different heights side by side keep their columns.
+pub fn writeRow(writer: *std.Io.Writer, image: Preview, row: u16) std.Io.Writer.Error!void {
+    if (row >= image.size.rows) return writer.splatByteAll(' ', image.size.cols);
+    const id = image.id;
     try writer.print("\x1b[38;2;{d};{d};{d}m", .{ (id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff });
     var col: u16 = 0;
-    while (col < tile_cols) : (col += 1) {
+    while (col < image.size.cols) : (col += 1) {
         try writer.writeAll(placeholder);
         try writeDiacritic(writer, row);
-        try writeDiacritic(writer, col);
+        // kitty's protocol gives a cell with no column diacritic the column
+        // after its left neighbor's.
+        if (col < diacritics.len) try writeDiacritic(writer, col);
     }
     try writer.writeAll("\x1b[39m");
 }
 
 fn writeDiacritic(writer: *std.Io.Writer, index: u16) std.Io.Writer.Error!void {
     var bytes: [4]u8 = undefined;
+    // Every diacritic is a valid scalar value. A row index stays inside the
+    // table (the comptime check on the boxes) and `writeRow` checks a column.
     const len = std.unicode.utf8Encode(diacritics[index], &bytes) catch unreachable;
     try writer.writeAll(bytes[0..len]);
 }
 
-/// How many tiles fit on one row of `width` columns.
-pub fn tilesPerRow(width: usize) usize {
-    if (width < tile_cols) return 0;
-    return (width + tile_gap) / (tile_cols + tile_gap);
+/// Writes row `row` of each image in `images`, `gap` spaces apart.
+pub fn writeRowOfImages(writer: *std.Io.Writer, images: []const Preview, row: u16) std.Io.Writer.Error!void {
+    for (images, 0..) |image, index| {
+        if (index > 0) try writer.splatByteAll(' ', gap);
+        try writeRow(writer, image, row);
+    }
 }
 
-/// The IDs of the images in `images` that show a thumbnail, at most
-/// `out.len` of them, in order.
-pub fn collectIds(images: []const types.ImageAttachment, out: []u32) []const u32 {
-    if (!enabled) return out[0..0];
+/// The previews of `images` in `box`, at most `out.len` of them and only
+/// as many as fit side by side in `width` columns, in order.
+pub fn previewsInRow(images: []const types.ImageAttachment, box: Box, width: usize, out: []Preview) []const Preview {
     var count: usize = 0;
+    var used: usize = 0;
     for (images) |image| {
         if (count == out.len) break;
-        const path = previewPath(image) orelse continue;
-        out[count] = imageId(path) orelse continue;
+        const shown = preview(image, box) orelse continue;
+        const needed = used + (if (count > 0) gap else 0) + shown.size.cols;
+        if (needed > width) break;
+        out[count] = shown;
+        used = needed;
         count += 1;
     }
     return out[0..count];
 }
 
-/// Writes one row of tiles: row `row` of each image in `ids`, separated by
-/// `tile_gap` spaces.
-pub fn writeTilesRow(writer: *std.Io.Writer, ids: []const u32, row: u16) std.Io.Writer.Error!void {
-    for (ids, 0..) |id, index| {
-        if (index > 0) try writer.splatByteAll(' ', tile_gap);
-        try writeTileRow(writer, id, row);
-    }
+/// The tallest image in `images`, in rows.
+pub fn rowsOf(images: []const Preview) u16 {
+    var rows: u16 = 0;
+    for (images) |image| rows = @max(rows, image.size.rows);
+    return rows;
 }
 
 test "supportedFor names kitty, Ghostty, and libghostty terminals outside multiplexers" {
@@ -252,30 +308,58 @@ test "supportedFor names kitty, Ghostty, and libghostty terminals outside multip
     try std.testing.expect(!supportedFor(.{ .term = "xterm-ghostty", .tmux = "/tmp/tmux-501/default,1,0" }));
 }
 
-test "a tile row is tile_cols one-column placeholder cells in the image color" {
+test "every diacritic is a zero-width mark, so a placeholder cell is one column" {
     const display_width = @import("../../core/shared/display_width.zig");
-    var buf: [1024]u8 = undefined;
+    var buf: [8]u8 = undefined;
+    for (diacritics) |codepoint| {
+        var bytes: [4]u8 = undefined;
+        const len = try std.unicode.utf8Encode(codepoint, &bytes);
+        const cell = try std.fmt.bufPrint(&buf, "{s}{s}", .{ placeholder, bytes[0..len] });
+        try std.testing.expectEqual(@as(usize, 1), display_width.visibleWidthIgnoringAnsi(cell));
+    }
+}
+
+test "fit keeps the aspect ratio inside the box" {
+    // A 16:9 screenshot fills the width: 60 cols, 60 * 9 / 32 rounded up.
+    try std.testing.expectEqual(Box{ .cols = 60, .rows = 17 }, fit(.{ .width = 1600, .height = 900 }, chat_box));
+    // A tall phone shot fills the height instead.
+    try std.testing.expectEqual(Box{ .cols = 23, .rows = 24 }, fit(.{ .width = 1170, .height = 2532 }, chat_box));
+    try std.testing.expectEqual(Box{ .cols = 16, .rows = 4 }, fit(.{ .width = 1000, .height = 500 }, composer_box));
+}
+
+test "a row is one-column placeholder cells in the image color" {
+    const display_width = @import("../../core/shared/display_width.zig");
+    var buf: [2048]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&buf);
-    try writeTileRow(&writer, 0x01_02_03, 2);
+    const image: Preview = .{ .id = 0x01_02_03, .size = .{ .cols = 10, .rows = 3 } };
+    try writeRow(&writer, image, 2);
     const bytes = writer.buffered();
     try std.testing.expect(std.mem.startsWith(u8, bytes, "\x1b[38;2;1;2;3m"));
-    try std.testing.expectEqual(@as(usize, tile_cols), display_width.visibleWidthIgnoringAnsi(bytes));
+    try std.testing.expectEqual(@as(usize, 10), display_width.visibleWidthIgnoringAnsi(bytes));
     // The first cell is row 2 (U+030E), column 0 (U+0305).
     try std.testing.expect(std.mem.startsWith(u8, bytes["\x1b[38;2;1;2;3m".len..], placeholder ++ "\u{030E}\u{0305}"));
+    // A row below the image is blank cells of its width.
+    writer = .fixed(&buf);
+    try writeRow(&writer, image, 3);
+    try std.testing.expectEqualStrings("          ", writer.buffered());
 }
 
-test "the transmit sequence names the file and the tile size" {
+test "the transmit sequence names the file and the image's size" {
     var buf: [max_transmit_bytes]u8 = undefined;
-    const bytes = transmitSequence(&buf, 42, "/tmp/a.png");
-    try std.testing.expectEqualStrings("\x1b_Ga=T,U=1,q=2,f=100,t=f,i=42,c=8,r=4;L3RtcC9hLnBuZw==\x1b\\", bytes);
+    const bytes = transmitSequence(&buf, 42, .{ .cols = 60, .rows = 17 }, "/tmp/a.png");
+    try std.testing.expectEqualStrings("\x1b_Ga=T,U=1,q=2,f=100,t=f,i=42,c=60,r=17;L3RtcC9hLnBuZw==\x1b\\", bytes);
 }
 
-test "previewPath takes absolute PNG files only" {
+test "previewPath takes absolute PNG files, the session's copy first" {
     var png_path = "/tmp/a.png".*;
+    var snapshot = "/tmp/fx-image-snapshots/image-1.bin".*;
     var png_type = "image/png".*;
     var jpeg_type = "image/jpeg".*;
     var relative = "a.png".*;
-    try std.testing.expectEqualStrings("/tmp/a.png", previewPath(.{ .path = &png_path, .media_type = &png_type }).?);
+    var pasted = [_]u8{1};
+    try std.testing.expectEqualStrings("/tmp/a.png", previewPath(.{ .path = &png_path, .media_type = &png_type }) orelse return error.NoPreview);
+    // A pasted image holds its bytes inline and keeps a snapshot on disk.
+    try std.testing.expectEqualStrings(&snapshot, previewPath(.{ .path = &png_path, .media_type = &png_type, .snapshot_path = &snapshot, .inline_data = &pasted }) orelse return error.NoPreview);
     try std.testing.expect(previewPath(.{ .path = &png_path, .media_type = &jpeg_type }) == null);
     try std.testing.expect(previewPath(.{ .path = &relative, .media_type = &png_type }) == null);
 }

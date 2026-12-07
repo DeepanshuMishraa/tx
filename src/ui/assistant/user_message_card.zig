@@ -529,8 +529,8 @@ fn writeRowPrefix(writer: *std.Io.Writer, styles: *const CardStyles) !void {
     try writer.writeAll(prompt_text_style);
 }
 
-/// Draws a thumbnail of each image that has one under the message's text,
-/// as many tiles to a row as `window` holds.
+/// Draws each image that has a preview under the message's text, one under
+/// another, as large as `image_preview.chat_box` and `window` allow.
 fn appendThumbnailRows(
     alloc: std.mem.Allocator,
     rows: *std.ArrayList([]const u8),
@@ -540,25 +540,25 @@ fn appendThumbnailRows(
     styles: *const CardStyles,
     max_rows: ?usize,
 ) !void {
-    var id_buf: [max_card_thumbnails]u32 = undefined;
-    const ids = image_preview.collectIds(images, &id_buf);
-    const per_row = image_preview.tilesPerRow(window);
-    if (ids.len == 0 or per_row == 0) return;
-    var start: usize = 0;
-    while (start < ids.len) : (start += per_row) {
-        const group = ids[start..@min(ids.len, start + per_row)];
-        var tile_row: u16 = 0;
-        while (tile_row < image_preview.tile_rows) : (tile_row += 1) {
+    const box: image_preview.Box = .{
+        .cols = @intCast(@min(window, image_preview.chat_box.cols)),
+        .rows = image_preview.chat_box.rows,
+    };
+    for (images) |image| {
+        const shown = image_preview.preview(image, box) orelse continue;
+        // A blank rail row parts the image from the text or image above it.
+        row_buf.clearRetainingCapacity();
+        try writeRowPrefix(&row_buf.writer, styles);
+        try appendVisibleRow(alloc, rows, row_buf.written(), max_rows);
+        var row: u16 = 0;
+        while (row < shown.size.rows) : (row += 1) {
             row_buf.clearRetainingCapacity();
             try writeRowPrefix(&row_buf.writer, styles);
-            try image_preview.writeTilesRow(&row_buf.writer, group, tile_row);
+            try image_preview.writeRow(&row_buf.writer, shown, row);
             try appendVisibleRow(alloc, rows, row_buf.written(), max_rows);
         }
     }
 }
-
-/// The most thumbnails one message draws; later images keep their badge.
-const max_card_thumbnails = 16;
 
 /// The column where a card row's text starts, after the rail and its space.
 const text_start_column: u16 = 3;
