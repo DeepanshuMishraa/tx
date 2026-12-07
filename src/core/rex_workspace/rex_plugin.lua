@@ -186,6 +186,7 @@ function M.setup(opts)
     local _, err = rex.session.new_window{
       session_id = ctx.session_id,
       window_label = title,
+      focus = true,
       layout = { block = { flavor = SHELL, label = title, options = options } },
     }
     if err ~= nil then error("tx: couldn't open a tab for the thread: " .. tostring(err), 0) end

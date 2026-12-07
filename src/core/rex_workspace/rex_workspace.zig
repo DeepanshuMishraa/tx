@@ -206,7 +206,7 @@ pub const Workspace = struct {
             .name_tab => |label| _ = cli.capture(&.{ "window", "rename", "--", label }, &out) orelse return error.RexWindowRenameFailed,
             .open_tab => |thread_id| {
                 var argv: Argv = .{};
-                argv.add(&.{ "window", "new", "New thread", "-c", self.workspace_root, "--" });
+                argv.add(&.{ "window", "new", "New thread", "--focus", "-c", self.workspace_root, "--" });
                 try self.addTx(arena, &argv, thread_id, false);
                 _ = cli.capture(argv.items(), &out) orelse return error.RexWindowNewFailed;
             },
