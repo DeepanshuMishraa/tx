@@ -387,6 +387,9 @@ pub const State = struct {
             // Once per launch; a watcher pane shares its parent's session.
             const label = rex_workspace.sessionLabel(app.workspace_root);
             if (app.rex_session_rename_enabled and !self.config.?.watch and label.len != 0) _ = self.rex.send(.{ .name_session = label });
+            // For Rex's "Tx: Threads…" when no Tx tab is open. Losing it only
+            // makes the palette fall back to the focused pane's folder.
+            if (!self.config.?.watch) t3.preference.saveLastProject(app.alloc, app.workspace_root) catch {};
         }
         if (self.config.?.thread_id.len == 0 and !self.discovery_started) {
             self.discovery = try io.concurrent(discoverThreads, .{ self, app.alloc, io, self.config.? });

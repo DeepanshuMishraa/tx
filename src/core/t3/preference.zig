@@ -111,3 +111,18 @@ pub fn saveErrorNotices(alloc: Allocator, choice: ErrorNotices) !void {
     try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
     try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
 }
+
+/// The project folder Tx last ran in, which Rex's "Tx: Threads…" lists when
+/// no Tx tab shows which project the person means.
+pub fn lastProjectPath(alloc: Allocator) ![]const u8 {
+    const profile = (try profiles.activeRoot(alloc, io_mod.homeDir())) orelse return error.T3ProfileUnavailable;
+    defer alloc.free(profile);
+    return std.Io.Dir.path.join(alloc, &.{ profile, "t3", "last-project" });
+}
+
+pub fn saveLastProject(alloc: Allocator, dir: []const u8) !void {
+    const file = try lastProjectPath(alloc);
+    defer alloc.free(file);
+    try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
+    try io_mod.writeFileAtomic(alloc, file, dir);
+}

@@ -109,14 +109,50 @@ function M.setup(opts)
   local t3 = opts.t3 or "t3"
   local env = { PATH = opts.path or DEFAULT_PATH }
 
-  -- Where the pane's program works, or else what its shell last reported.
-  local function pane_dir(ctx)
-    if ctx.block_id == nil then return nil end
-    local info = rex.block.call(TERMINAL, "process", { block_id = ctx.block_id })
-    if type(info) == "table" and type(info.foreground) == "table" and text(info.foreground.cwd) ~= "" then
+  -- The folder Tx runs in, from the resume record a Tx pane reports, or nil.
+  local function tx_dir(block_id)
+    local ok, reply = pcall(rex.block.call, TERMINAL, "program_resume_records", { block_id = block_id })
+    if not ok or type(reply) ~= "table" or type(reply.records) ~= "table" then return nil end
+    for _, record in ipairs(reply.records) do
+      if type(record.owner) == "table" and record.owner.name == "tx" and text(record.cwd) ~= "" then return record.cwd end
+    end
+    return nil
+  end
+
+  -- What the pane's program last reported as its folder, or nil.
+  local function pane_dir(block_id)
+    local ok, info = pcall(rex.block.call, TERMINAL, "process", { block_id = block_id })
+    if ok and type(info) == "table" and type(info.foreground) == "table" and text(info.foreground.cwd) ~= "" then
       return info.foreground.cwd
     end
     return nil
+  end
+
+  local function saved_project()
+    if opts.last_project == nil then return nil end
+    local file = io.open(opts.last_project, "r")
+    if file == nil then return nil end
+    local dir = (file:read("*a") or ""):gsub("%s+$", "")
+    file:close()
+    return dir ~= "" and dir or nil
+  end
+
+  -- The project to list: the focused Tx pane's, else another Tx pane's in
+  -- this session, else the project Tx last ran in, else the focused pane's
+  -- folder. A plain shell is often in a folder that isn't the project.
+  local function project_dir(ctx)
+    if ctx.block_id ~= nil then
+      local dir = tx_dir(ctx.block_id)
+      if dir ~= nil then return dir end
+    end
+    local listed = rex.session.list_blocks{ session_id = ctx.session_id }
+    if type(listed) == "table" and type(listed.blocks) == "table" then
+      for _, block in ipairs(listed.blocks) do
+        local dir = block.block_id ~= nil and tx_dir(block.block_id) or nil
+        if dir ~= nil then return dir end
+      end
+    end
+    return saved_project() or (ctx.block_id ~= nil and pane_dir(ctx.block_id) or nil)
   end
 
   -- Runs t3 and decodes its JSON; raises an error that says what went wrong
@@ -209,7 +245,7 @@ function M.setup(opts)
     args = { dir = "string?" },
     run = function(ctx, args)
       if ctx.session_id == nil then error("tx: run Threads from a Rex session.", 0) end
-      local dir = (args and text(args.dir) ~= "" and args.dir) or pane_dir(ctx)
+      local dir = (args and text(args.dir) ~= "" and args.dir) or project_dir(ctx)
       local rows = M.rows(list_threads(dir))
       if #rows == 0 then error("tx: this project has no T3 threads yet. Send a prompt in Tx to start one.", 0) end
       local chosen, reason, detail = rex.ui.pick{

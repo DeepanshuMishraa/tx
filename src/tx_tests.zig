@@ -287,14 +287,14 @@ test "install adds Tx's block once, reinstall replaces it, uninstall removes onl
     defer arena.deinit();
     const a = arena.allocator();
     const user = "rex.bind(\"cmd+b\", \"client.sidebar.toggle\")\n";
-    const block = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/bin/t\"x");
-    try testing.expect(std.mem.indexOf(u8, block, "setup({ tx = \"/bin/t\\\"x\" })") != null);
+    const block = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/bin/t\"x", "/h/.fx/t3/last-project");
+    try testing.expect(std.mem.indexOf(u8, block, "setup({ tx = \"/bin/t\\\"x\", last_project = \"/h/.fx/t3/last-project\" })") != null);
 
     const installed = try rex_plugin.withBlock(a, user, block);
     try testing.expect(std.mem.startsWith(u8, installed, user));
     try testing.expect(std.mem.endsWith(u8, installed, block));
 
-    const newer = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/opt/tx");
+    const newer = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/opt/tx", "/h/.fx/t3/last-project");
     const reinstalled = try rex_plugin.withBlock(a, installed, newer);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, reinstalled, "-- >>> tx >>>"));
     try testing.expect(std.mem.indexOf(u8, reinstalled, "/opt/tx") != null);
