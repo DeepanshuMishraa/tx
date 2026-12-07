@@ -206,9 +206,17 @@ pub const Workspace = struct {
             .name_tab => |label| _ = cli.capture(&.{ "window", "rename", "--", label }, &out) orelse return error.RexWindowRenameFailed,
             .open_tab => |thread_id| {
                 var argv: Argv = .{};
-                argv.add(&.{ "window", "new", "New thread", "--focus", "-c", self.workspace_root, "--" });
+                argv.add(&.{ "window", "new", "New thread", "--focus", "--json", "-c", self.workspace_root, "--" });
                 try self.addTx(arena, &argv, thread_id, false);
-                _ = cli.capture(argv.items(), &out) orelse return error.RexWindowNewFailed;
+                const created = cli.capture(argv.items(), &out) orelse return error.RexWindowNewFailed;
+                const window_id = try jsonString(arena, created, "window_id");
+                // `--focus` moves the server's focus; the app shows the tab
+                // only when asked to select it.
+                const whoami = cli.capture(&.{ "whoami", "--json" }, &out) orelse return error.RexWhoamiFailed;
+                const session_id = try jsonString(arena, whoami, "session_id");
+                const session_arg = try std.fmt.allocPrint(arena, "session_id={s}", .{session_id});
+                const window_arg = try std.fmt.allocPrint(arena, "window_id={s}", .{window_id});
+                _ = cli.capture(&.{ "do", "session.select", session_arg, window_arg }, &out) orelse return error.RexSessionSelectFailed;
             },
             .open_pane => |pane| {
                 if (self.findPane(pane.key) != null) return;
@@ -282,6 +290,15 @@ const Argv = struct {
 };
 
 /// The block a `rex split --json` reply created.
+/// The string `key` at the top of `json`, copied into `arena`.
+fn jsonString(arena: std.mem.Allocator, json: []const u8, key: []const u8) ![]const u8 {
+    // Copied: callers reuse the buffer `json` lives in.
+    const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{ .allocate = .alloc_always });
+    const found = if (value == .object) value.object.get(key) orelse return error.RexReplyMissingField else return error.RexReplyMissingField;
+    if (found != .string or found.string.len == 0) return error.RexReplyMissingField;
+    return found.string;
+}
+
 fn createdBlock(arena: std.mem.Allocator, json: []const u8) ![]const u8 {
     const Reply = struct { block_ids: []const []const u8 };
     const reply = try std.json.parseFromSliceLeaky(Reply, arena, json, .{ .ignore_unknown_fields = true });

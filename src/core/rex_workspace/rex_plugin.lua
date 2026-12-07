@@ -156,7 +156,7 @@ function M.setup(opts)
     return threads
   end
 
-  -- The block whose Tx reported this thread, or nil.
+  -- The block whose Tx reported this thread and its window, or nil.
   local function thread_block(session_id, thread_id)
     local listed = rex.session.list_blocks{ session_id = session_id }
     if type(listed) ~= "table" or type(listed.blocks) ~= "table" then return nil end
@@ -167,13 +167,21 @@ function M.setup(opts)
         if type(reply) == "table" and type(reply.records) == "table" then
           for _, record in ipairs(reply.records) do
             for _, arg in ipairs(type(record.command) == "table" and record.command or {}) do
-              if arg == needle then return block.block_id end
+              if arg == needle then return block.block_id, block.window_id end
             end
           end
         end
       end
     end
     return nil
+  end
+
+  -- Shows `window_id` in the app. Moving the server's focus alone leaves
+  -- the app on the tab it was showing.
+  local function show_window(ctx, window_id)
+    if window_id == nil then return end
+    local ok, err = pcall(rex.client.queue, "session.select", { session_id = ctx.session_id, window_id = window_id })
+    if not ok then rex.log("warn", "tx: couldn't switch to the thread's tab: " .. tostring(err)) end
   end
 
   local function open_thread(ctx, thread_id, title, dir)
@@ -183,13 +191,14 @@ function M.setup(opts)
     command[#command + 1] = tx
     local options = { command = command }
     if dir ~= nil and dir ~= "" then options.cwd = dir end
-    local _, err = rex.session.new_window{
+    local created, err = rex.session.new_window{
       session_id = ctx.session_id,
       window_label = title,
       focus = true,
       layout = { block = { flavor = SHELL, label = title, options = options } },
     }
     if err ~= nil then error("tx: couldn't open a tab for the thread: " .. tostring(err), 0) end
+    show_window(ctx, type(created) == "table" and created.window_id or nil)
   end
 
   rex.action{
@@ -212,9 +221,10 @@ function M.setup(opts)
         if reason == "failed" and detail ~= nil then rex.log("warn", "tx: picker failed: " .. tostring(detail)) end
         return nil
       end
-      local block_id = thread_block(ctx.session_id, chosen)
+      local block_id, window_id = thread_block(ctx.session_id, chosen)
       if block_id ~= nil then
         rex.session.focus_block{ block_id = block_id }
+        show_window(ctx, window_id)
         return { focused = block_id }
       end
       local title = "Thread"
