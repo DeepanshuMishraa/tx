@@ -43,6 +43,10 @@ pub const Tool = struct {
             (if (done) "Searched for" else "Searching for")
         else if (eql(self.name, "subagent"))
             (if (done) "Subagent finished:" else "Subagent running:")
+        else if (eql(self.name, "toolbox") and std.mem.indexOf(u8, self.arguments_json, "\"open\"") != null)
+            (if (done) "Opened skill" else "Opening skill")
+        else if (eql(self.name, "toolbox"))
+            (if (done) "Searched tools for" else "Searching tools for")
         else
             (if (done) "Called" else "Calling");
         if (target.len == 0) return std.fmt.allocPrint(alloc, "{s} {s}", .{ verb, self.name });
@@ -103,6 +107,16 @@ fn providerTool(alloc: std.mem.Allocator, item: Value, state: State) !Tool {
     const name = string(field(item, "toolName"));
     const input = field(item, "input");
     const result = optionalString(field(item, "output"));
+    // A provider's skill and tool-search tools are FX's toolbox: opening a
+    // skill, or searching for tools.
+    if (eql(name, "Skill")) {
+        const skill = firstOf(input, &.{ "skill", "name" });
+        return .{ .name = "toolbox", .kind = .read, .arguments_json = try args(alloc, .{ .open = skill, .kind = "skill" }), .state = state, .result = result, .target = skill };
+    }
+    if (eql(name, "ToolSearch")) {
+        const query = firstOf(input, &.{ "query", "q" });
+        return .{ .name = "toolbox", .kind = .read, .arguments_json = try args(alloc, .{ .query = query }), .state = state, .result = result, .target = query };
+    }
     const Mapping = struct { names: []const []const u8, fx: []const u8, kind: types.ToolActivityKind };
     const mappings = [_]Mapping{
         .{ .names = &.{ "Read", "read", "read_file", "view" }, .fx = "read_file", .kind = .read },

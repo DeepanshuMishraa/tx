@@ -705,6 +705,8 @@ pub const State = struct {
             const project_id = string(field(self.workspaceProject(cwd), "id"));
             for (array(field(threads.value, "threads"))) |thread| {
                 if (!isThreadAvailable(thread)) continue;
+                // Subagent threads show in their parent thread, not here.
+                if (isSubagentThread(thread)) continue;
                 if (project_id.len != 0 and !equal(string(field(thread, "projectId")), project_id)) continue;
                 view.add(string(field(thread, "id")), threadLabel(thread), argument);
             }
@@ -2152,4 +2154,11 @@ fn groupBefore(_: void, left: Value, right: Value) bool {
 fn threadLabel(thread: Value) []const u8 {
     const label = string(field(thread, "txLabel"));
     return if (label.len != 0) label else string(field(thread, "title"));
+}
+
+/// A thread a subagent runs in. T3 keeps the parent in `lineage`; its CLI
+/// lists put `parentThreadId` at the top.
+fn isSubagentThread(thread: Value) bool {
+    return string(field(field(thread, "lineage"), "parentThreadId")).len != 0 or
+        string(field(thread, "parentThreadId")).len != 0;
 }

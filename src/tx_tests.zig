@@ -306,3 +306,20 @@ test "a thread's resume record carries FX_T3_THREAD and changes only with the th
     try testing.expectEqual(@as(?[]const u8, null), reporter.updateArgv(token, process, "t-1", &argv));
     try testing.expect(reporter.updateArgv(token, process, "t-2", &argv) != null);
 }
+
+test "a provider's Skill and ToolSearch calls show as FX toolbox rows" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const skill = (try activity.tool(a, try parse(a,
+        \\{"type":"dynamic_tool","toolName":"Skill","status":"completed","input":{"skill":"research"}}
+    ))) orelse return error.NotATool;
+    try testing.expectEqualStrings("toolbox", skill.name);
+    try testing.expectEqualStrings("Opened skill research", try skill.phrase(a, "/repo"));
+
+    const search = (try activity.tool(a, try parse(a,
+        \\{"type":"dynamic_tool","toolName":"ToolSearch","status":"inProgress","input":{"query":"slack"}}
+    ))) orelse return error.NotATool;
+    try testing.expectEqualStrings("toolbox", search.name);
+    try testing.expectEqualStrings("Searching tools for slack", try search.phrase(a, "/repo"));
+}
