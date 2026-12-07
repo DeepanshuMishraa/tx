@@ -42,6 +42,7 @@ const assistant_presentation = @import("../../core/agent/assistant_presentation.
 const captured_command = @import("../../core/tooling/captured_command.zig");
 const tool_result_errors = @import("../../core/tooling/tool_result_errors.zig");
 const vt_emulator = @import("../../core/terminal/engine.zig");
+const image_preview = @import("../image_preview/image_preview.zig");
 const session_child_store = @import("../../core/session/session_child_store.zig");
 
 const Allocator = std.mem.Allocator;
@@ -8464,6 +8465,7 @@ pub const TranscriptRuntime = struct {
         const partial = switch (transcript_io.writeFrameBytes(self, metrics, wire)) {
             .complete => {
                 self.forgetScreenPaintCut();
+                self.sendImagePreviews(metrics, wire);
                 return .complete;
             },
             .partial => |partial| partial,
@@ -8594,7 +8596,22 @@ pub const TranscriptRuntime = struct {
 
     fn writeFrameSink(ctx: *anyopaque, metrics: *Metrics, bytes: []const u8) render_engine.terminal_diff.FrameSinkWriteResult {
         const self: *TranscriptRuntime = @ptrCast(@alignCast(ctx));
-        return transcript_io.writeFrameBytes(self, metrics, bytes);
+        const result = transcript_io.writeFrameBytes(self, metrics, bytes);
+        if (result == .complete) self.sendImagePreviews(metrics, bytes);
+        return result;
+    }
+
+    /// Sends the terminal each image a thumbnail drawn so far shows and it
+    /// does not have yet. A frame that resets the terminal (RIS) deleted
+    /// every image, so they all go again. A tile drawn before its image
+    /// arrives shows the image once it does.
+    fn sendImagePreviews(self: *TranscriptRuntime, metrics: *Metrics, frame: []const u8) void {
+        if (!image_preview.enabled) return;
+        if (std.mem.find(u8, frame, "\x1bc") != null) image_preview.forgetSent();
+        var buf: [image_preview.max_transmit_bytes]u8 = undefined;
+        while (image_preview.nextTransmit(&buf)) |sequence| {
+            self.writeControlReport(metrics, .event, sequence, "image_preview", "transmit");
+        }
     }
 
     pub fn recomputeCursorFromTranscript(self: *TranscriptRuntime) void {

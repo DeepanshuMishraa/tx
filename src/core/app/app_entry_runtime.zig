@@ -22,6 +22,7 @@ const trace_report = @import("trace_report.zig");
 const prompt_policy = @import("../config/prompt_policy.zig");
 const terminal_env = @import("../shared/terminal_env.zig");
 const vt_emulator = @import("../terminal/engine.zig");
+const image_preview = @import("../../ui/image_preview/image_preview.zig");
 const skill_contract = @import("../skills/skill_contract.zig");
 const command_specs = @import("../slash_commands/command_specs.zig");
 const context_contract = @import("../workspace/context_contract.zig");
@@ -298,6 +299,7 @@ fn runInteractiveWithDeps(comptime App: type, comptime cooperative: bool, app: *
     // NO_COLOR keeps the session and removes its colors. Set before
     // the session starts any other thread.
     if (terminal_env.noColor()) vt_emulator.colors_enabled = false;
+    image_preview.enableForTerminal(vt_emulator.colors_enabled);
     app.* = App.init(alloc, launch, auth_mode) catch |first_err| fresh: {
         // An update relaunched a session that had no turn, which v2 never
         // saved (D2): the new build opens a fresh session instead (D81).

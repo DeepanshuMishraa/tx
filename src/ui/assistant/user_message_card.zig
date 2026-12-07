@@ -5,6 +5,7 @@ const display_width = @import("../../core/shared/display_width.zig");
 const io_mod = @import("../../core/shared/io.zig");
 const types = @import("../../core/shared/types.zig");
 const image_attachments = @import("../../core/images/image_attachments.zig");
+const image_preview = @import("../image_preview/image_preview.zig");
 const visual_layout = @import("../input/visual_layout.zig");
 const text_utils = @import("../../core/shared/text_utils.zig");
 const vt_emulator = @import("../../core/terminal/engine.zig");
@@ -410,6 +411,7 @@ fn buildUserPromptCardWithSkillTokensAndLinksInterruptible(
         checkpoint,
         max_rows,
     );
+    try appendThumbnailRows(alloc, &rows, &row_buf, images, window, &styles, max_rows);
 
     for (rows.items) |content| {
         try emitRow(&out.writer, content, cols, &styles);
@@ -526,6 +528,37 @@ fn writeRowPrefix(writer: *std.Io.Writer, styles: *const CardStyles) !void {
     try writer.writeByte(' ');
     try writer.writeAll(prompt_text_style);
 }
+
+/// Draws a thumbnail of each image that has one under the message's text,
+/// as many tiles to a row as `window` holds.
+fn appendThumbnailRows(
+    alloc: std.mem.Allocator,
+    rows: *std.ArrayList([]const u8),
+    row_buf: *std.Io.Writer.Allocating,
+    images: []const types.ImageAttachment,
+    window: usize,
+    styles: *const CardStyles,
+    max_rows: ?usize,
+) !void {
+    var id_buf: [max_card_thumbnails]u32 = undefined;
+    const ids = image_preview.collectIds(images, &id_buf);
+    const per_row = image_preview.tilesPerRow(window);
+    if (ids.len == 0 or per_row == 0) return;
+    var start: usize = 0;
+    while (start < ids.len) : (start += per_row) {
+        const group = ids[start..@min(ids.len, start + per_row)];
+        var tile_row: u16 = 0;
+        while (tile_row < image_preview.tile_rows) : (tile_row += 1) {
+            row_buf.clearRetainingCapacity();
+            try writeRowPrefix(&row_buf.writer, styles);
+            try image_preview.writeTilesRow(&row_buf.writer, group, tile_row);
+            try appendVisibleRow(alloc, rows, row_buf.written(), max_rows);
+        }
+    }
+}
+
+/// The most thumbnails one message draws; later images keep their badge.
+const max_card_thumbnails = 16;
 
 /// The column where a card row's text starts, after the rail and its space.
 const text_start_column: u16 = 3;

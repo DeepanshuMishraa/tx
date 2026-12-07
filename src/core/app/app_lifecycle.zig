@@ -21,6 +21,7 @@ const shell_runtime = @import("../../ui/shell_runtime.zig");
 const ui_terminal = @import("../../ui/terminal/terminal.zig");
 const program_status = @import("../../ui/terminal/program_status.zig");
 const terminal_progress = @import("../../ui/terminal/terminal_progress.zig");
+const image_preview = @import("../../ui/image_preview/image_preview.zig");
 const terminal_diff = @import("../../ui/render_engine/terminal_diff.zig");
 const transcript_runtime = @import("../../ui/transcript/runtime.zig");
 
@@ -967,6 +968,9 @@ fn setAlternateScreenOwner(
     const kept = shell.screen_paint_cut.items.len;
     if (kept > 0) debug_trace.logf("terminal", "screen paint cut dropped bytes={d} reason=alternate_screen_owner_change owner={s}", .{ kept, @tagName(owner) });
     shell.forgetScreenPaintCut();
+    // kitty and Ghostty keep each screen's images apart, so the screen fx
+    // draws on next has none of the images it sent.
+    image_preview.forgetSent();
 }
 
 fn setAlternateScreenMouseTracking(

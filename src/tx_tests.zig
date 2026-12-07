@@ -494,3 +494,38 @@ test "a provider's Skill and ToolSearch calls show as FX toolbox rows" {
     try testing.expectEqualStrings("toolbox", search.name);
     try testing.expectEqualStrings("Searching tools for slack", try search.phrase(a, "/repo"));
 }
+
+// --- image thumbnails ---
+
+const image_preview = @import("ui/image_preview/image_preview.zig");
+const user_message_card = @import("ui/assistant/user_message_card.zig");
+
+test {
+    _ = image_preview;
+}
+
+test "a sent message draws a PNG as a thumbnail tile under its text, and only where the terminal can" {
+    var png_path = "/tmp/shot.png".*;
+    var png_type = "image/png".*;
+    var images = [_]@import("core/shared/types.zig").ImageAttachment{.{ .id = 1, .path = &png_path, .media_type = &png_type }};
+    const placeholder = "\u{10EEEE}";
+
+    const plain = try user_message_card.buildUserPromptCardWithSkillTokensForTerminalPresentation(testing.allocator, "look", &images, 80, &.{});
+    defer testing.allocator.free(plain);
+    try testing.expect(std.mem.indexOf(u8, plain, placeholder) == null);
+
+    image_preview.enabled = true;
+    defer image_preview.enabled = false;
+    const card = try user_message_card.buildUserPromptCardWithSkillTokensForTerminalPresentation(testing.allocator, "look", &images, 80, &.{});
+    defer testing.allocator.free(card);
+    try testing.expectEqual(@as(usize, 1 + image_preview.tile_rows), std.mem.count(u8, card, "\n"));
+    try testing.expectEqual(@as(usize, image_preview.tile_rows * image_preview.tile_cols), std.mem.count(u8, card, placeholder));
+
+    // The terminal gets the image once, by path.
+    var buf: [image_preview.max_transmit_bytes]u8 = undefined;
+    const sequence = image_preview.nextTransmit(&buf) orelse return error.NothingSent;
+    try testing.expect(std.mem.startsWith(u8, sequence, "\x1b_Ga=T,U=1,q=2,f=100,t=f,"));
+    try testing.expectEqual(@as(?[]const u8, null), image_preview.nextTransmit(&buf));
+    image_preview.forgetSent();
+    try testing.expect(image_preview.nextTransmit(&buf) != null);
+}
