@@ -17,8 +17,8 @@ const trace_scope = "rex_workspace";
 const max_queued = 32;
 const max_panes = 16;
 const max_output_bytes = 4096;
-/// A pane gets this share of the tab, next to the thread.
-const pane_ratio = "40";
+/// Each split gives the new pane half of the pane it splits.
+const pane_ratio = "50";
 
 pub const Command = union(enum) {
     /// Session label; sent once, at startup.
@@ -213,8 +213,12 @@ pub const Workspace = struct {
             .open_pane => |pane| {
                 if (self.findPane(pane.key) != null) return;
                 if (self.pane_count == max_panes) return error.TooManyRexPanes;
+                // Dwindle, as Hyprland tiles: each pane halves the newest
+                // one, alternating right and below.
+                const anchor = if (self.pane_count == 0) target.block else self.panes[self.pane_count - 1].block;
+                const direction = if (self.pane_count % 2 == 0) "--split=right" else "--split=below";
                 var argv: Argv = .{};
-                argv.add(&.{ "split", "-b", target.block, "--split=right", "--ratio", pane_ratio, "--focus=false", "--json", "-c", self.workspace_root, "--" });
+                argv.add(&.{ "split", "-b", anchor, direction, "--ratio", pane_ratio, "--focus=false", "--json", "-c", self.workspace_root, "--" });
                 try self.addTx(arena, &argv, pane.thread_id, true);
                 const json = cli.capture(argv.items(), &out) orelse return error.RexSplitFailed;
                 const block = try createdBlock(arena, json);
@@ -226,7 +230,8 @@ pub const Workspace = struct {
             .close_pane => |key| {
                 const index = self.findPane(key) orelse return;
                 const pane = self.panes[index];
-                self.panes[index] = self.panes[self.pane_count - 1];
+                // Keep opening order: the next pane splits the newest one.
+                std.mem.copyForwards(Pane, self.panes[index .. self.pane_count - 1], self.panes[index + 1 .. self.pane_count]);
                 self.pane_count -= 1;
                 defer {
                     self.alloc.free(pane.key);
