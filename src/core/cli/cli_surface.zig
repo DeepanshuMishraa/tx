@@ -8,7 +8,6 @@ const auth_runtime = @import("../auth/auth_runtime.zig");
 const chatgpt_oauth = @import("../auth/chatgpt_oauth.zig");
 const google_oauth = @import("../auth/google_oauth.zig");
 const grok_oauth = @import("../auth/grok_oauth.zig");
-const acp_runner = @import("acp_runner.zig");
 const cli_ask = @import("cli_ask.zig");
 const cli_replay = @import("cli_replay.zig");
 const terminal_hangup = @import("../shared/terminal_hangup.zig");
@@ -92,7 +91,6 @@ pub const Command = union(enum) {
     interactive,
     help,
     ask: []const [:0]const u8,
-    acp: []const [:0]const u8,
     pr: []const [:0]const u8,
     issue: []const [:0]const u8,
     login: []const [:0]const u8,
@@ -124,7 +122,7 @@ const ResumeInvocation = struct {
     args: []const [:0]const u8,
     top_level_alias: bool = false,
     /// Set for `fx resume`, which only the upgrade relaunch may still use: an
-    /// older fx that installs this version restarts it with
+    /// older fx that installs this version arts it with
     /// `fx resume <id> --upgrade-relaunch`.
     legacy_command: bool = false,
 };
@@ -209,13 +207,6 @@ pub const LaunchModifiers = struct {
             self.ultrafast_override != null or self.provider_order_override != null or
             self.provider_strict_override != null or self.permission_override != null;
     }
-
-    pub fn hasOnlyUltrafastOverride(self: LaunchModifiers) bool {
-        return self.ultrafast_override != null and self.provider_override == null and
-            self.model_override == null and self.effort_override == null and
-            self.fast_override != true and self.provider_order_override == null and
-            self.provider_strict_override == null;
-    }
 };
 
 /// Parses one `--provider-order` value, replacing any earlier occurrence.
@@ -298,7 +289,6 @@ pub const Config = struct {
     inspect_mcp_local_config: mcp_health.InspectLocalConfigFn =
         mcp_health.inspectLocalConfigUnavailable,
     load_mcp_host: ?mcp_host.LoadFn = null,
-    acp_runner: acp_runner.Runner,
 };
 
 const LocalSurfaceOptions = struct {
@@ -489,15 +479,6 @@ const SessionForkOptions = struct {
     fn deinit(self: *SessionForkOptions, alloc: Allocator) void {
         self.target.deinit(alloc);
         self.* = undefined;
-    }
-};
-
-const AcpOptions = struct {
-    agent: agent_run_flags.Overrides = .{},
-    log_file: ?[]const u8 = null,
-
-    fn deinit(self: *AcpOptions, alloc: Allocator) void {
-        self.agent.deinit(alloc);
     }
 };
 
@@ -885,7 +866,6 @@ pub fn parse(command_catalog: CommandCatalog, args: []const [:0]const u8) Comman
         },
         'a' => {
             if (command_specs.matchesTopLevel(command_catalog, command, .ask)) return .{ .ask = args[1..] };
-            if (command_specs.matchesTopLevel(command_catalog, command, .acp)) return .{ .acp = args[1..] };
         },
         'b' => if (command_specs.matchesTopLevel(command_catalog, command, .credits)) return .{ .credits = args[1..] },
         'c' => {
@@ -1155,7 +1135,7 @@ fn isPrintFlag(arg: []const u8) bool {
 /// The command or flag a mistyped first word most likely meant, such as
 /// `status` for `stauts` or `--version` for `version`. Words of four letters
 /// or fewer allow one edit and longer words two, so a short prompt such as
-/// `add` isn't taken for a typo of `acp`.
+/// `add` isn't taken for a typo of `ask`.
 fn launchWordSuggestion(command_catalog: CommandCatalog, word: []const u8) ?[]const u8 {
     // Flag names people type without their dashes.
     const bare_flags = [_]struct { word: []const u8, flag: []const u8 }{
@@ -1475,8 +1455,7 @@ fn activateProviderSelection(
 
 /// `FX_TRACE` and `FX_TRACE_LOG` keep a trace for the auth commands, such as
 /// why a sign-in starts on the first team, for `fx provider`, such as why the
-/// target's model list did not load, and for `fx acp`, such as the frames it
-/// refuses. Without a working directory the command goes on without one.
+/// target's model list did not load. Without a working directory the command goes on without one.
 fn configureCommandTrace(alloc: Allocator) void {
     const workspace_root = io_mod.realpathAlloc(alloc, ".") catch return;
     defer alloc.free(workspace_root);
@@ -2009,15 +1988,11 @@ fn runNonInteractiveWithDeps(
         return usage_failure;
     }
 
-    const acp_ultrafast_override = switch (parsed_command) {
-        .acp => global_args.modifiers.hasOnlyUltrafastOverride(),
-        else => false,
-    };
     if (global_args.modifiers.profile_name != null) {
         try writeStderr(deps, "fx: --profile applies to interactive sessions\n");
         return usage_failure;
     }
-    if (global_args.modifiers.hasModelOverrides() and !acp_ultrafast_override) {
+    if (global_args.modifiers.hasModelOverrides()) {
         try writeModelModifierUsage(alloc, deps, parsed_command, global_args.modifiers);
         return usage_failure;
     }
@@ -2061,60 +2036,6 @@ fn runNonInteractiveWithDeps(
             try writeMcpProfileWarningIfPresent(alloc, cfg, deps);
             const exit_code = try cli_ask.run(alloc, rest, workflowConfigWithLaunchModifiers(cfg, global_args.modifiers), cfg.context_registry, cfg.tool_set);
             return if (exit_code == 0) .handled_success else .{ .handled_exit = exit_code };
-        },
-        .acp => |rest| {
-            var bad: ?BadAgentValue = null;
-            var acp_opts = parseAcpArgs(alloc, rest, &bad) catch |err| switch (err) {
-                error.OutOfMemory => return err,
-                else => {
-                    if (bad) |value| {
-                        try writeBadAgentValue(alloc, deps, "acp", value);
-                    } else {
-                        try writeFlagFailure(alloc, deps, .acp, rest);
-                    }
-                    try writeStderr(deps, "usage: fx " ++ builtin_commands.acp_usage ++ "\n");
-                    return usage_failure;
-                },
-            };
-            defer acp_opts.deinit(alloc);
-            // `--log-file` wins over FX_TRACE, FX_TRACE_LOG and FX_TRACE_STDERR:
-            // the server opens it, and the trace can be set up only once.
-            if (acp_opts.log_file == null) configureCommandTrace(alloc);
-            try cfg.acp_runner.run(alloc, .{
-                .auth_mode = cfg.auth_mode,
-                .default_model = cfg.default_model,
-                .default_agent_step_limit = cfg.default_agent_step_limit,
-                .gateway_retry_count = cfg.gateway_retry_count,
-                .gateway_chat_url = cfg.gateway_provider.chat_url.resolve(cfg.gateway_chat_url),
-                .gateway_models_path = cfg.models_path,
-                .gateway_provider = cfg.gateway_provider,
-                .provider_set = cfg.provider_set,
-                .process_provider = cfg.process_provider,
-                .secret_store = cfg.secret_store,
-                .prompt_policy = cfg.prompt_policy,
-                .ignored_list_entries = cfg.ignored_list_entries,
-                .max_list_entries = cfg.max_list_entries,
-                .max_read_file_bytes = cfg.max_read_file_bytes,
-                .max_read_file_lines = cfg.max_read_file_lines,
-                .max_read_file_line_len = cfg.max_read_file_line_len,
-                .max_command_output_bytes = cfg.max_command_output_bytes,
-                .max_tool_result_bytes = cfg.max_tool_result_bytes,
-                .max_history_turns = cfg.max_history_turns,
-                .context_registry = cfg.context_registry,
-                .mode_registry = cfg.mode_registry,
-                .context_limit_overrides = global_args.modifiers.context_limit_overrides,
-                .tool_placement_overrides = global_args.modifiers.tool_placement_overrides,
-                .additional_directories = global_args.modifiers.additional_directories,
-                .saved_directories_suppressed = global_args.modifiers.saved_directories_suppressed,
-                .model_override = acp_opts.agent.model,
-                .effort_override = if (acp_opts.agent.effort) |*effort| effort.label() else null,
-                .fast_override = acp_opts.agent.fast,
-                .ultrafast_override = acp_opts.agent.ultrafast orelse global_args.modifiers.ultrafast_override,
-                .provider_override = acp_opts.agent.provider,
-                .permission_override = acp_opts.agent.permission,
-                .log_file = acp_opts.log_file,
-            });
-            return .handled_success;
         },
         .pr => |rest| return runGithubWorkflow(alloc, rest, cfg, global_args.modifiers, deps, .pull_request),
         .issue => |rest| return runGithubWorkflow(alloc, rest, cfg, global_args.modifiers, deps, .issue),
@@ -4130,7 +4051,6 @@ fn parsedOptions(kind: TopLevelKind) ?command_specs.PackedOptionList {
         .hook => builtin_commands.hook_parse_options,
         .config => builtin_commands.config_parse_options,
         .session => builtin_commands.session_options,
-        .acp => builtin_commands.acp_options,
         .pr, .issue => builtin_commands.pr_options,
         else => null,
     };
@@ -4161,7 +4081,7 @@ fn flagProblem(alloc: Allocator, kind: TopLevelKind, args: anytype) !?[]u8 {
     if (cli_flags.failureOf(parser)) |failure| {
         try failure.write(&writer.writer);
         switch (kind) {
-            .acp, .pr, .issue => try flag_placement.writeLaunchFlagHint(&writer.writer, @tagName(kind), failure),
+            .pr, .issue => try flag_placement.writeLaunchFlagHint(&writer.writer, @tagName(kind), failure),
             else => {},
         }
     } else if (!try cli_flags.writeRangeFailure(&writer.writer, parser)) {
@@ -5112,7 +5032,7 @@ fn workflowConfigWithLaunchModifiers(
 
 fn commandSupportsWorkspaceModifiers(command: Command) bool {
     return switch (command) {
-        .interactive, .ask, .acp, .pr, .issue, .resume_session => true,
+        .interactive, .ask, .pr, .issue, .resume_session => true,
         else => false,
     };
 }
@@ -5120,7 +5040,7 @@ fn commandSupportsWorkspaceModifiers(command: Command) bool {
 fn writeWorkspaceModifierUsage(deps: RunDeps) !void {
     try writeStderr(
         deps,
-        "fx: --add-dir and --no-additional-dirs are only supported for interactive, resume, ask, ACP, PR, and issue launches\n",
+        "fx: --add-dir and --no-additional-dirs are only supported for interactive, resume, ask, PR, and issue launches\n",
     );
 }
 
@@ -5128,19 +5048,16 @@ fn writeWorkspaceModifierUsage(deps: RunDeps) !void {
 /// `fx: put agent-run flags after the command, as in fx ask --model <id>`.
 fn writeModelModifierUsage(alloc: Allocator, deps: RunDeps, command: Command, modifiers: LaunchModifiers) !void {
     const example = firstAgentRunFlag(modifiers);
-    const routing = modifiers.provider_order_override != null or modifiers.provider_strict_override != null;
     const target: ?[]const u8 = switch (command) {
         .ask => "ask",
         .pr => "pr",
         .issue => "issue",
-        // ACP sessions don't apply gateway provider routing.
-        .acp => if (routing) null else "acp",
         else => null,
     };
     const message = if (target) |name|
         try alloc.print("fx: put agent-run flags after the command, as in fx {s} {s}\n", .{ name, example })
     else
-        try alloc.print("fx: agent-run flags such as {s} apply to a session and to fx ask, fx pr, fx issue, and fx acp\n", .{example[0 .. std.mem.findScalar(u8, example, ' ') orelse example.len]});
+        try alloc.print("fx: agent-run flags such as {s} apply to a session and to fx ask, fx pr, and fx issue\n", .{example[0 .. std.mem.findScalar(u8, example, ' ') orelse example.len]});
     defer alloc.free(message);
     try writeStderr(deps, message);
 }
@@ -5173,30 +5090,6 @@ fn globalLaunchErrorMessage(err: anyerror) ?[]const u8 {
         error.InvalidToolPlacementValue => "--tool-placement puts a tool in toolbox or direct",
         else => null,
     };
-}
-
-const AcpFlag = enum { permission_mode, ask, auto, full_access, yolo, provider, model, effort, fast, no_fast, ultrafast, no_ultrafast, log_file };
-const acp_flag_ids = cli_flags.idTable(AcpFlag, builtin_commands.acp_options);
-
-fn parseAcpArgs(alloc: Allocator, args: []const [:0]const u8, bad: *?BadAgentValue) !AcpOptions {
-    var opts = AcpOptions{};
-    errdefer opts.deinit(alloc);
-    var parser: cli_flags.Parser = .init(builtin_commands.acp_options, args);
-    while (parser.next() catch return error.InvalidAcpArgs) |item| switch (item) {
-        .positional => return error.InvalidAcpArgs,
-        .option => |match| {
-            const id = acp_flag_ids[match.index].?;
-            if (agent_run_flags.fromId(id)) |flag| {
-                try applyAgentFlag(alloc, &opts.agent, flag, builtin_commands.acp_options, match, bad);
-                continue;
-            }
-            switch (id) {
-                .log_file => opts.log_file = match.value.?,
-                else => unreachable,
-            }
-        },
-    };
-    return opts;
 }
 
 /// Prints the settings `fx config list` or `fx config get` asks for. `get` of a

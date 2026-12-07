@@ -309,56 +309,6 @@ pub const CapabilityResolver = struct {
         };
     }
 
-    /// Whether a load started on its own thread still runs.
-    pub fn loadRunning(self: *const CapabilityResolver) bool {
-        const load = self.pending_load orelse return false;
-        return !load.finished.load(.acquire);
-    }
-
-    /// Takes the result of a load for `provider` and `access` that has
-    /// ended, without waiting and without starting one. Returns whether it
-    /// took one. A cancelled load counts as failed.
-    pub fn adoptEndedLoad(
-        self: *CapabilityResolver,
-        alloc: Allocator,
-        provider: model_catalog.Provider,
-        access: credentials.CatalogAccess,
-    ) bool {
-        const load = self.pending_load orelse return false;
-        if (!load.finished.load(.acquire) or !load.serves(provider, access)) return false;
-        self.pending_load = null;
-        const requested = model_catalog.AccessMetadata.init(load.input.access);
-        const started_ms = load.started_ms;
-        // A load that ended cancelled is not adopted, as after any wait.
-        self.adopt(alloc, provider, requested, started_ms, load.finish(alloc)) catch
-            debug_trace.logf("gateway", "model catalog load ended cancelled", .{});
-        return true;
-    }
-
-    /// The loaded catalog when it is `provider`'s, else null: a catalog
-    /// loaded for another provider does not list this one's models.
-    pub fn catalogEntriesFor(self: *const CapabilityResolver, provider: model_provider.ProviderId) ?[]const model_catalog.ModelCatalogEntry {
-        const held = self.provider_id orelse return null;
-        if (!std.meta.eql(held, provider)) return null;
-        return self.catalogEntries();
-    }
-
-    /// `refreshIfDue` for a caller that must not wait out a refresh that
-    /// cannot reach the catalog. A due load runs as `loadWithin` describes;
-    /// one given up on fails as any failed refresh does, so the catalog
-    /// already loaded for the same access stays in use until the next
-    /// refresh is due.
-    pub fn refreshWithin(
-        self: *CapabilityResolver,
-        alloc: Allocator,
-        provider: model_catalog.Provider,
-        input: model_catalog.FetchInput,
-        wait_ms: i64,
-    ) model_capabilities.ResolveError!void {
-        if (!self.loadDue(provider, .init(input.access), model_catalog.clockMs())) return;
-        try self.loadWithin(alloc, provider, input, wait_ms);
-    }
-
     /// Loads the catalog on a thread of its own, because on a dead network
     /// the load can sit in a DNS lookup that std.Io cannot cut short until
     /// the system resolver gives up. When its request still has no

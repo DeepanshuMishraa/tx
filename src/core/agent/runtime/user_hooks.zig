@@ -1107,54 +1107,6 @@ fn allowInstruction(context: *anyopaque, path: []const u8, reason: context_contr
     return allow;
 }
 
-/// Runs the user's ConfigChange hooks before a setting changes during a session. It runs them
-/// synchronously, because a refusal must come back before the change. Returns the refusal to show
-/// when a hook refused the change, with the notices of the hooks that ran. A null refusal lets the
-/// change go ahead.
-pub fn configChange(
-    lifecycle: runtime_lifecycle.LifecycleContext,
-    arena: std.mem.Allocator,
-    source: []const u8,
-    key: []const u8,
-    old_value: ?[]const u8,
-    new_value: []const u8,
-) ChangeDecision {
-    if (comptime host_target.is_wasm) return .{};
-    const runtime = lifecycle.user_hooks orelse return .{};
-    // A setting can change with no turn, so pick up an edited hook file first.
-    runtime.refresh();
-    if (!runtime.wants(.config_change, source, lifecycle.trust_required)) return .{};
-
-    const fields = [_]hooks_engine.Field{
-        .{ .key = "source", .value = .{ .string = source } },
-        .{ .key = "key", .value = .{ .string = key } },
-        .{ .key = "old_value", .value = if (old_value) |text| hooks_engine.Value{ .string = text } else hooks_engine.Value.null_value },
-        .{ .key = "new_value", .value = .{ .string = new_value } },
-    };
-    const event: hooks_engine.Event = .{
-        .name = .config_change,
-        .scope = noModeScope(lifecycle),
-        .match_value = source,
-        .fields = &fields,
-    };
-    return decideChange(runtime, arena, event, lifecycle.trust_required, null, .setting);
-}
-
-/// Runs the user's PreModelSwitch hooks before the active model changes. A deny refuses the
-/// change, and the returned refusal says why; a null refusal lets the change go ahead. The
-/// notices of the hooks that ran come back with it.
-pub fn preModelSwitch(lifecycle: runtime_lifecycle.LifecycleContext, arena: std.mem.Allocator, old_model: []const u8, new_model: []const u8) ChangeDecision {
-    if (comptime host_target.is_wasm) return .{};
-    const runtime = lifecycle.user_hooks orelse return .{};
-    // A model can change with no turn, so pick up an edited hook file first.
-    runtime.refresh();
-    if (!runtime.wants(.pre_model_switch, null, lifecycle.trust_required)) return .{};
-
-    const fields = modelSwitchFields(old_model, new_model);
-    const event = modelSwitchEvent(lifecycle, .pre_model_switch, &fields);
-    return decideChange(runtime, arena, event, lifecycle.trust_required, null, .model);
-}
-
 /// The two fields a model-switch event carries: the model before the change and the model it selects.
 fn modelSwitchFields(old_model: []const u8, new_model: []const u8) [2]hooks_engine.Field {
     return .{
@@ -1418,23 +1370,6 @@ pub const HookGate = struct {
         self.current = null;
     }
 };
-
-/// Runs the user's PostModelSwitch hooks after the active model changed, on the calling thread. Their context is
-/// queued for the session's next turn, because the event cannot change the turn it follows. Returns the notices of
-/// the hooks that ran. The UI path starts the same check on the hook gate instead (`beginPostModelSwitch`).
-pub fn postModelSwitch(lifecycle: runtime_lifecycle.LifecycleContext, arena: std.mem.Allocator, old_model: []const u8, new_model: []const u8) []const deps_mod.HookNotice {
-    if (comptime host_target.is_wasm) return &.{};
-    const runtime = lifecycle.user_hooks orelse return &.{};
-    // A model can change with no turn, so pick up an edited hook file first.
-    runtime.refresh();
-    if (!runtime.wants(.post_model_switch, null, lifecycle.trust_required)) return &.{};
-
-    const fields = modelSwitchFields(old_model, new_model);
-    const event = modelSwitchEvent(lifecycle, .post_model_switch, &fields);
-    const decision = observeEvent(runtime, arena, event, lifecycle.trust_required, null);
-    if (decision.context) |framed| queueObservedContext(runtime, lifecycle.scope.session_id, framed);
-    return decision.notices;
-}
 
 /// Runs an observe-only event's hooks with `cancel` (null when nothing can cancel them). Nothing is refused. The
 /// notices come back, and the context the hooks gave comes back framed for the session's next turn. A dispatch

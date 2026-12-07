@@ -19,11 +19,6 @@ pub const max_generated_title_bytes: usize = 60;
 /// Only a bounded excerpt of the first prompt is sent for title generation.
 pub const max_prompt_excerpt_bytes: usize = 2048;
 pub const default_timeout_ms: u32 = 15_000;
-/// How long a turn that has ended still waits for its title before it
-/// cancels the call. The title runs alongside the whole turn, so only a
-/// call slower than the turn waits at all, and a stuck model call holds the
-/// turn's end for at most this long instead of `default_timeout_ms`.
-pub const after_turn_grace_ms: u32 = 2_000;
 const max_output_tokens: u32 = 128;
 const content_capture_limit: usize = 4 * 1024;
 

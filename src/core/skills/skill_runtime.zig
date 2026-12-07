@@ -2568,22 +2568,6 @@ pub const Runtime = struct {
         return completion;
     }
 
-    /// Waits for the running refresh to end, then takes its result as
-    /// `pollRefresh` does. Returns `.none` when no refresh runs.
-    pub fn awaitRefresh(
-        self: *Runtime,
-        alloc: Allocator,
-        workspace_root: []const u8,
-        root_policy: skill_contract.RootPolicy,
-    ) !RefreshCompletion {
-        const task = self.refresh_task orelse return .none;
-        if (task.thread) |thread| {
-            thread.join();
-            task.thread = null;
-        }
-        return self.pollRefresh(alloc, workspace_root, root_policy);
-    }
-
     fn startPendingRefresh(
         self: *Runtime,
         alloc: Allocator,

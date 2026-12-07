@@ -114,18 +114,6 @@ pub fn encode(
     return encodeWith(alloc, history, usage, meta, null);
 }
 
-/// Like `encode`, but names the images `stored` holds instead of holding
-/// their bytes.
-pub fn encodeNamingImages(
-    alloc: Allocator,
-    history: []const types.HistoryTurn,
-    usage: types.Usage,
-    meta: Meta,
-    stored: *const session_codec.StoredImages,
-) Error![]u8 {
-    return encodeWith(alloc, history, usage, meta, stored);
-}
-
 fn encodeWith(
     alloc: Allocator,
     history: []const types.HistoryTurn,

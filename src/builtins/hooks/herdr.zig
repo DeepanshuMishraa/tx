@@ -8,7 +8,7 @@ const io_mod = @import("../../core/shared/io.zig");
 const debug_trace = @import("../../core/shared/debug_trace.zig");
 const poll_once = @import("../../core/shared/poll_once.zig");
 const host_target = @import("../../core/hosts/target.zig");
-const jsonrpc = @import("../../acp/jsonrpc.zig");
+const text_utils = @import("../../core/shared/text_utils.zig");
 
 pub const State = enum { idle, working, blocked };
 
@@ -274,16 +274,16 @@ fn writeReportAgent(
 ) !void {
     try writeId(w, id);
     try w.writeAll(",\"method\":\"pane.report_agent\",\"params\":{\"pane_id\":");
-    try jsonrpc.writeJsonStr(pane_id, w);
+    try text_utils.writeJsonString(w, pane_id);
     try w.writeAll(",\"source\":");
-    try jsonrpc.writeJsonStr(source, w);
+    try text_utils.writeJsonString(w, source);
     try w.writeAll(",\"agent\":");
-    try jsonrpc.writeJsonStr(agent_name, w);
+    try text_utils.writeJsonString(w, agent_name);
     try w.writeAll(",\"state\":");
-    try jsonrpc.writeJsonStr(@tagName(state), w);
+    try text_utils.writeJsonString(w, @tagName(state));
     if (custom_status) |status| {
         try w.writeAll(",\"custom_status\":");
-        try jsonrpc.writeJsonStr(status, w);
+        try text_utils.writeJsonString(w, status);
     }
     try w.writeAll("}}\n");
 }
@@ -296,13 +296,13 @@ fn writeReportAgentSession(
 ) !void {
     try writeId(w, id);
     try w.writeAll(",\"method\":\"pane.report_agent_session\",\"params\":{\"pane_id\":");
-    try jsonrpc.writeJsonStr(pane_id, w);
+    try text_utils.writeJsonString(w, pane_id);
     try w.writeAll(",\"source\":");
-    try jsonrpc.writeJsonStr(source, w);
+    try text_utils.writeJsonString(w, source);
     try w.writeAll(",\"agent\":");
-    try jsonrpc.writeJsonStr(agent_name, w);
+    try text_utils.writeJsonString(w, agent_name);
     try w.writeAll(",\"agent_session_id\":");
-    try jsonrpc.writeJsonStr(session_id, w);
+    try text_utils.writeJsonString(w, session_id);
     try w.writeAll("}}\n");
 }
 
@@ -317,23 +317,23 @@ fn writeRename(
 ) !void {
     try writeId(w, id);
     try w.writeAll(",\"method\":");
-    try jsonrpc.writeJsonStr(method, w);
+    try text_utils.writeJsonString(w, method);
     try w.writeAll(",\"params\":{");
-    try jsonrpc.writeJsonStr(target_key, w);
+    try text_utils.writeJsonString(w, target_key);
     try w.writeAll(":");
-    try jsonrpc.writeJsonStr(target, w);
+    try text_utils.writeJsonString(w, target);
     try w.writeAll(",");
-    try jsonrpc.writeJsonStr(value_key, w);
+    try text_utils.writeJsonString(w, value_key);
     try w.writeAll(":");
-    if (value) |v| try jsonrpc.writeJsonStr(v, w) else try w.writeAll("null");
+    if (value) |v| try text_utils.writeJsonString(w, v) else try w.writeAll("null");
     try w.writeAll("}}\n");
 }
 
 fn writeClearAuthority(w: *std.Io.Writer, id: u64, pane_id: []const u8) !void {
     try writeId(w, id);
     try w.writeAll(",\"method\":\"pane.clear_agent_authority\",\"params\":{\"pane_id\":");
-    try jsonrpc.writeJsonStr(pane_id, w);
+    try text_utils.writeJsonString(w, pane_id);
     try w.writeAll(",\"source\":");
-    try jsonrpc.writeJsonStr(source, w);
+    try text_utils.writeJsonString(w, source);
     try w.writeAll("}}\n");
 }

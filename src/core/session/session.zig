@@ -1175,14 +1175,6 @@ pub const SessionRuntime = struct {
         if (taken.unversioned) self.unversioned_history_len = self.agent.history.items.len;
     }
 
-    /// Puts back a turn `takeNewestTurn` took, once turns may have been added
-    /// or the history replaced since, as a compaction replaces it: the
-    /// history may need to grow. On failure the caller still owns the turn.
-    pub fn restoreTakenTurn(self: *SessionRuntime, alloc: Allocator, taken: TakenTurn) Allocator.Error!void {
-        try self.agent.history.append(alloc, taken.turn);
-        if (taken.unversioned) self.unversioned_history_len = self.agent.history.items.len;
-    }
-
     pub fn historyLen(self: *const SessionRuntime) usize {
         return self.agent.history.items.len;
     }

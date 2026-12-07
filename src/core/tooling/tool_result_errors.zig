@@ -312,14 +312,6 @@ fn is_network_tool(tool_name: []const u8) bool {
     return std.mem.eql(u8, tool_name, "web_search");
 }
 
-pub fn isToolPermissionDeniedOutput(output: []const u8) bool {
-    return isToolErrorOutputType(output, "tool_permission_denied");
-}
-
-pub fn isToolReviewHeldOutput(output: []const u8) bool {
-    return isToolErrorOutputType(output, "tool_review_held");
-}
-
 pub fn toolPermissionDenialReason(output: []const u8) ?types.ToolPermissionDenialReason {
     var parsed = std.json.parseFromSlice(std.json.Value, tool_dispatch.presentation_scratch_allocator, output, .{}) catch return null;
     defer parsed.deinit();

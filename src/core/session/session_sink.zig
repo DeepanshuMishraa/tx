@@ -16,7 +16,6 @@ const types = @import("../shared/types.zig");
 const session_adapter = @import("session_adapter.zig");
 const session_codec = @import("session_codec.zig");
 const session_child_store = @import("session_child_store.zig");
-const tool_call_identities = @import("../mcp/tool_call_identities.zig");
 
 const Allocator = std.mem.Allocator;
 const Session = session_adapter.Session;
@@ -91,15 +90,6 @@ pub const SessionSink = union(enum) {
 
     // -- the turn -----------------------------------------------------------
 
-    /// The turn opens, before the model is asked, so a full store refuses
-    /// the prompt before anything runs.
-    pub fn openTurn(self: SessionSink) !void {
-        switch (self) {
-            .none => {},
-            .v2 => |log| try log.beginTurn(),
-        }
-    }
-
     /// The pieces of the open turn that finished so far and the calls that
     /// run now, with the record for the send that follows: the calls'
     /// intent is a fact their effects depend on.
@@ -125,27 +115,6 @@ pub const SessionSink = union(enum) {
             .none => null,
             .v2 => |log| if (try log.saveRecovery(record)) .stored else null,
         };
-    }
-
-    /// The next turn continues the turn that stopped before it, whose
-    /// execution `base` holds, after `crashes` abrupt deaths; null continues
-    /// nothing. The crash count is a fact every later step depends on.
-    pub fn continueTurn(self: SessionSink, base: ?*const types.ExecutionMemory, crashes: u8) Unstored {
-        switch (self) {
-            .none => {},
-            .v2 => |log| log.setContinuesYielded(base, crashes),
-        }
-        return .stored;
-    }
-
-    /// The person cancelled the open turn: the store marks it cancelling
-    /// before fx says it is cancelled (D108). The host set the flag that
-    /// `watchCancel` gave the store; this wakes the cancel marker, which
-    /// marks every watched session whose flag is set.
-    pub fn turnCancelling(self: SessionSink) void {
-        switch (self) {
-            .none, .v2 => session_adapter.wakeCancelMarker(),
-        }
     }
 
     /// Gives the store the host's flag that says the person cancelled the
@@ -245,40 +214,6 @@ pub const SessionSink = union(enum) {
         }
     }
 
-    /// The title fx generated for the session, for `history`. Whether the
-    /// store took it, which it does only while no title is set.
-    pub fn generatedTitle(self: SessionSink, history: []const types.HistoryTurn, title: []const u8) !bool {
-        return switch (self) {
-            .none => false,
-            .v2 => |log| try log.installGeneratedTitle(history, title),
-        };
-    }
-
-    /// The client's own system prompt for the session.
-    pub fn clientSystemPrompt(self: SessionSink, text: []const u8) !void {
-        switch (self) {
-            .none => {},
-            .v2 => |log| try log.setClientPrompt(text),
-        }
-    }
-
-    /// The client's system prompt as the store keeps it, owned by `alloc`,
-    /// or null when it has none.
-    pub fn savedClientPrompt(self: SessionSink, alloc: Allocator) !?[]u8 {
-        return switch (self) {
-            .none => null,
-            .v2 => |log| try log.clientPrompt(alloc),
-        };
-    }
-
-    /// The session's preferences changed to `preferences`.
-    pub fn preferencesChanged(self: SessionSink, preferences: session_codec.DurableSessionPreferences) !void {
-        switch (self) {
-            .none => {},
-            .v2 => |log| try log.setPreferences(preferences),
-        }
-    }
-
     /// The session's preferences as the store keeps them, owned by `alloc`.
     pub fn currentPreferences(self: SessionSink, alloc: Allocator) !session_codec.DurableSessionPreferences {
         return switch (self) {
@@ -288,30 +223,6 @@ pub const SessionSink = union(enum) {
     }
 
     // -- inputs -------------------------------------------------------------
-
-    /// The host accepted `text` as an input; its id.
-    pub fn inputAccepted(self: SessionSink, text: []const u8) !u64 {
-        return switch (self) {
-            .none => error.SessionPersistenceUnavailable,
-            .v2 => |log| try log.recordInputAccepted(text),
-        };
-    }
-
-    /// The host took back the input `input_id`.
-    pub fn inputWithdrawn(self: SessionSink, input_id: u64) !void {
-        switch (self) {
-            .none => {},
-            .v2 => |log| try log.recordInputWithdrawn(input_id),
-        }
-    }
-
-    /// The host took back each input in `ids`.
-    pub fn inputsWithdrawn(self: SessionSink, ids: []const u64) !void {
-        switch (self) {
-            .none => {},
-            .v2 => |log| try log.recordInputsWithdrawn(ids),
-        }
-    }
 
     /// Reads the pending inputs page by page, or null when nothing keeps
     /// them.
@@ -359,38 +270,4 @@ pub const SessionSink = union(enum) {
 
     // -- what other modules keep in the store -------------------------------
 
-    /// The tool identities shown for replay, as the store keeps them (D46),
-    /// owned by `alloc`; empty when it keeps none.
-    pub fn restoreToolIdentities(self: SessionSink, alloc: Allocator) Allocator.Error!tool_call_identities.Record {
-        return switch (self) {
-            .none => .{},
-            .v2 => |log| try tool_call_identities.restore(alloc, log),
-        };
-    }
-
-    /// Where the tool identities shown for replay are kept (D46).
-    pub fn toolIdentityTarget(self: SessionSink) tool_call_identities.Target {
-        return switch (self) {
-            .none => .none,
-            .v2 => |log| .{ .v2 = log },
-        };
-    }
-
-    /// The log a workspace capture writes into, or null when the store
-    /// keeps no captures.
-    pub fn captureLog(self: SessionSink) ?*Session {
-        return switch (self) {
-            .none => null,
-            .v2 => |log| log,
-        };
-    }
-
-    /// The log that keeps the session's subagents (D22), or null when the
-    /// store keeps none.
-    pub fn childLog(self: SessionSink) ?*Session {
-        return switch (self) {
-            .none => null,
-            .v2 => |log| log,
-        };
-    }
 };

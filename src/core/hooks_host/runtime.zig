@@ -258,18 +258,6 @@ pub const Runtime = struct {
         }
     }
 
-    /// Points the runtime at another workspace; the next refresh reloads.
-    pub fn setWorkspace(self: *Runtime, workspace_root: []const u8) std.mem.Allocator.Error!void {
-        const copy = try self.alloc.dupe(u8, workspace_root);
-        const io = io_mod.getIo();
-        self.mutex.lockUncancelable(io);
-        const old = self.workspace_root;
-        self.workspace_root = copy;
-        self.dirty = true;
-        self.mutex.unlock(io);
-        self.alloc.free(old);
-    }
-
     /// Whether any builtin or runnable hook listens for this event.
     pub fn wants(self: *Runtime, name: hooks.EventName, match_value: ?[]const u8, trust_required: bool) bool {
         if (!self.enabled) return builtinWants(self.builtins, name);

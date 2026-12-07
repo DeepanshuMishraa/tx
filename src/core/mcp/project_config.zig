@@ -1264,23 +1264,6 @@ pub fn mergeNativeWithMods(
     return merged;
 }
 
-pub fn appendWorkspaceAfterAcpPrimary(
-    alloc: Allocator,
-    output: *std.ArrayList(McpServerConfig),
-    workspace: *std.ArrayList(McpServerConfig),
-) !void {
-    const primary_len = output.items.len;
-    try output.ensureUnusedCapacity(alloc, workspace.items.len);
-    while (workspace.items.len > 0) {
-        var candidate = workspace.orderedRemove(0);
-        if (configNamePresent(output.items[0..primary_len], candidate.name)) {
-            candidate.deinit(alloc);
-            continue;
-        }
-        output.appendAssumeCapacity(candidate);
-    }
-}
-
 inline fn failServerConfig(err: anytype) @TypeOf(err)!McpServerConfig {
     return @errorCast(failServerConfigDynamic(err));
 }

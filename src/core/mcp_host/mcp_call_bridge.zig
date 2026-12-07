@@ -275,23 +275,6 @@ pub fn unfollow(registration: *Registration) void {
     finishLocked(io, registration);
 }
 
-/// Records that a turn of agent `agent_id` started, so a person can answer
-/// its prompts: its requests that wait for a turn are checked again.
-pub fn turnStarted(agent_id: u32) void {
-    const io = io_mod.getIo();
-    bridge.mutex.lockUncancelable(io);
-    defer bridge.mutex.unlock(io);
-    _ = step(.{ .turn_started = @fromBackingInt(agent_id) });
-}
-
-/// Records that the turn of agent `agent_id` ended.
-pub fn turnEnded(agent_id: u32) void {
-    const io = io_mod.getIo();
-    bridge.mutex.lockUncancelable(io);
-    defer bridge.mutex.unlock(io);
-    _ = step(.{ .turn_ended = @fromBackingInt(agent_id) });
-}
-
 /// Records that the command `id` names has ended: revokes its token, frees the
 /// registration once no shell call follows it, and stops the bridge after the
 /// last one. A duplicate call or one for a gone registration does nothing.

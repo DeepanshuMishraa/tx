@@ -634,34 +634,6 @@ fn classifyReturnedToolCallOutcome(
     };
 }
 
-pub fn executeHostToolCallAuthorized(
-    ctx: Context,
-    request: tool_contracts.ToolExecutionRequest,
-) !ToolExecutionResult {
-    const spec = ctx.tool_registry.lookup(request.call.name) orelse
-        return error.InvalidToolArguments;
-    if (spec.executor_kind != .host) return error.InvalidToolArguments;
-
-    var execution_ctx = ctx;
-    execution_ctx.observer = request.observer orelse ctx.observer;
-    if (request.permission_mode) |permission_mode| {
-        execution_ctx.permission_mode = permission_mode;
-    }
-    execution_ctx.max_tool_result_bytes = request.max_tool_result_bytes;
-    var dispatch_ctx = typedDispatchContextForCall(
-        execution_ctx,
-        request.result_allocator,
-        request.call,
-    );
-    dispatch_ctx.execution_authority = request.authority;
-    const dispatched = try tool_dispatch.dispatchAuthorizedToolCall(
-        dispatch_ctx,
-        execution_ctx.tool_registry,
-        request.call,
-    );
-    return toolExecutionResultFromDispatch(dispatched, .{});
-}
-
 fn containsName(values: []const []const u8, needle: []const u8) bool {
     for (values) |value| {
         if (std.mem.eql(u8, value, needle)) return true;
@@ -2776,22 +2748,6 @@ const SubagentApprovalCheck = struct {
         };
     }
 };
-
-/// Checks a subagent's waiting call under `ctx` as if the parent called it.
-/// Used by `askUnansweredApprovals` in ACP when main's turn ends without
-/// answering (`tests/tla/subagent/ParentApproval.tla` `AskClient`).
-pub fn checkSubagentApprovalCall(
-    ctx: Context,
-    arena: Allocator,
-    agent: []const u8,
-    call: ToolCall,
-) anyerror!?[]const u8 {
-    var approval_check = SubagentApprovalCheck{
-        .runtime = ctx,
-        .agent = agent,
-    };
-    return SubagentApprovalCheck.check(&approval_check, arena, call);
-}
 
 /// A message to a subagent with each `[Image #N]` of the caller's images
 /// named by its saved file, since the subagent cannot see the caller's

@@ -450,55 +450,6 @@ pub fn loadStartupStateWithoutCredentials(alloc: Allocator, default_model: []con
     return loadStartupStateFromOwnedWorkspace(alloc, oauth_transport.unavailable_provider, host.unavailable_secret_store, workspace_root, default_model, default_agent_step_limit, .local, null, null, null, null);
 }
 
-pub fn loadEmbeddedStartupState(
-    alloc: Allocator,
-    home_dir: []const u8,
-    workspace_root: []const u8,
-    default_model: []const u8,
-    default_agent_step_limit: usize,
-    model_override: ?[]const u8,
-) !StartupState {
-    const owned_workspace_root = try io_mod.realpathAlloc(alloc, workspace_root);
-    return loadStartupStateFromOwnedWorkspace(
-        alloc,
-        oauth_transport.unavailable_provider,
-        host.unavailable_secret_store,
-        owned_workspace_root,
-        default_model,
-        default_agent_step_limit,
-        .local,
-        home_dir,
-        null,
-        null,
-        model_override,
-    );
-}
-
-pub fn loadLibfxStartupState(
-    alloc: Allocator,
-    workspace_root: []const u8,
-    model: []const u8,
-    default_agent_step_limit: usize,
-) Allocator.Error!StartupState {
-    const owned_workspace = try alloc.dupe(u8, workspace_root);
-    errdefer alloc.free(owned_workspace);
-    const selected_model = try alloc.dupe(u8, model);
-    errdefer alloc.free(selected_model);
-    const configured_model = try alloc.dupe(u8, model);
-    return .{
-        .workspace_root = owned_workspace,
-        .selected_model = selected_model,
-        .configured_model = configured_model,
-        .permission_mode = .auto,
-        .agent_step_limit = default_agent_step_limit,
-        .context_enabled = false,
-        .auto_upgrade = false,
-        .rex_resume_rule = false,
-        .prompt_history_enabled = false,
-        .prompt_history_store_allowed = false,
-    };
-}
-
 pub fn loadCatalogStartupStateWithAuthMode(
     alloc: Allocator,
     secret_store: host.SecretStore,
@@ -947,20 +898,6 @@ fn resolveStartupFastMode(
 }
 
 const loadPermissionMode = config_runtime.resolvePermissionMode;
-
-/// The permission mode startup would load now, including `FX_PERMISSION_MODE`.
-/// Long-running hosts read it when a session starts, so a mode saved by
-/// another fx process since startup applies. `home_dir` defaults to `HOME`.
-pub fn loadSavedPermissionMode(alloc: Allocator, home_dir: ?[]const u8, workspace_root: []const u8) !PermissionMode {
-    var paths = if (home_dir) |home|
-        try config_runtime.discoverPathsFromHome(alloc, home, workspace_root)
-    else
-        try config_runtime.discoverPaths(alloc, workspace_root);
-    defer paths.deinit(alloc);
-    var settings = try config_runtime.loadStartupStatusSettingsFromPaths(alloc, paths);
-    defer settings.deinit(alloc);
-    return loadPermissionMode(settings.permission_mode);
-}
 
 fn loadAgentStepLimit(fallback: usize, configured: ?usize) usize {
     return agent_steps.resolveMaxAgentStepsWithOverride(

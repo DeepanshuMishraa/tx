@@ -191,28 +191,6 @@ pub const Installed = struct {
     }
 };
 
-/// Starts the closer with `finish` and hands it SIGTERM, SIGHUP, and
-/// SIGINT. A signal that starts ignored stays ignored: a parent that starts
-/// fx with it ignored, as `nohup` does SIGHUP, expects fx not to take it.
-/// Without the closer, `finish` takes the signals itself.
-pub fn installAll(finish: Finish) Installed {
-    const action: std.posix.Sigaction = .{
-        .handler = .{ .handler = if (start(finish)) handler else finish },
-        .mask = std.posix.sigemptyset(),
-        .flags = 0,
-    };
-    var installed: Installed = .{};
-    for (all_close_signals, &installed.old) |sig, *old| {
-        var current: std.posix.Sigaction = undefined;
-        std.posix.sigaction(sig, null, &current);
-        if (current.handler.handler == std.posix.SIG.IGN) continue;
-        var previous: std.posix.Sigaction = undefined;
-        std.posix.sigaction(sig, &action, &previous);
-        old.* = previous;
-    }
-    return installed;
-}
-
 /// Owns the read end of the wake pipe.
 fn closerMain(wake_read: std.posix.fd_t, finish: Finish) void {
     defer _ = std.c.close(wake_read);

@@ -704,14 +704,6 @@ const Entry = struct {
         try callback(ctx, lifecycle_id, stream, chunk);
     }
 
-    fn outputTargetIs(self: *Entry, ctx: *anyopaque) bool {
-        const zio = io_mod.getIo();
-        self.output_mutex.lockUncancelable(zio);
-        defer self.output_mutex.unlock(zio);
-        const target = self.output_chunk_ctx orelse return false;
-        return target == ctx;
-    }
-
     fn workerMain(self: *Entry) void {
         self.start_gate.waitUncancelable(io_mod.getIo());
         const captured = switch (self.backend_state) {
@@ -940,25 +932,6 @@ pub const Runtime = struct {
             entry.output_chunk_ctx = null;
             entry.on_output_chunk = null;
         }
-    }
-
-    /// Whether a command whose output goes to `ctx` and whose call is
-    /// `call_id` still runs. Lock order: the registry `mutex`, then each
-    /// entry's `output_mutex` and its `mutex`, one at a time, never nested.
-    pub fn commandRunningForOutputContext(self: *Runtime, ctx: *anyopaque, call_id: []const u8) bool {
-        const zio = io_mod.getIo();
-        self.mutex.lockUncancelable(zio);
-        defer self.mutex.unlock(zio);
-        for (self.entries) |candidate| {
-            const entry = candidate orelse continue;
-            const lifecycle = entry.output_chunk_lifecycle_id orelse continue;
-            if (!std.mem.eql(u8, lifecycle.call_id, call_id)) continue;
-            if (!entry.outputTargetIs(ctx)) continue;
-            entry.mutex.lockUncancelable(zio);
-            defer entry.mutex.unlock(zio);
-            if (!entry.isTerminal()) return true;
-        }
-        return false;
     }
 
     pub fn startCaptured(

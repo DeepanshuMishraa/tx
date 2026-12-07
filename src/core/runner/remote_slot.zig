@@ -225,15 +225,6 @@ pub const Slot = struct {
         try self.marks.append(self.alloc, .{ .key = key, .entry = .{ .turn_id = turn_id, .mark = mark } });
     }
 
-    /// Removes the mark that `session_key` holds, when that session ends, so the marks of ended
-    /// sessions do not build up in a long process. A null key is a no-op (U2).
-    pub fn forgetSession(self: *Slot, session_key: ?[]const u8) void {
-        const session = session_key orelse return;
-        self.mutex.lockUncancelable(io_mod.getIo());
-        defer self.mutex.unlock(io_mod.getIo());
-        self.removeMarkLocked(session);
-    }
-
     fn findMarkIndexLocked(self: *const Slot, session: []const u8) ?usize {
         for (self.marks.items, 0..) |item, idx| {
             if (std.mem.eql(u8, item.key, session)) return idx;

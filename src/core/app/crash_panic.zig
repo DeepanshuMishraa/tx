@@ -31,7 +31,6 @@ const local_time = @import("../shared/local_time.zig");
 const profile_paths = @import("../shared/profile_paths.zig");
 const text_utils = @import("../shared/text_utils.zig");
 const trace_report = @import("trace_report.zig");
-const writeJsonStr = @import("../../acp/jsonrpc.zig").writeJsonStr;
 
 /// The most bytes of a message that the record keeps. Escaping can make
 /// the kept text up to six times longer, which still fits `record_buf_bytes`.
@@ -531,21 +530,21 @@ fn writeLines(w: *std.Io.Writer, fx_version: []const u8, git_commit: []const u8,
     try w.writeAll("{\"type\":\"fx_trace\",\"format_version\":");
     try w.print("{d}", .{trace_report.format_version});
     try w.writeAll(",\"fx_version\":");
-    try writeJsonStr(fx_version, w);
+    try text_utils.writeJsonString(w, fx_version);
     try w.writeAll(",\"git_commit\":");
-    try writeJsonStr(git_commit, w);
+    try text_utils.writeJsonString(w, git_commit);
     try w.writeAll(",\"update_channel\":");
-    try writeJsonStr(build_options.update_channel, w);
+    try text_utils.writeJsonString(w, build_options.update_channel);
     if (utc) |text| try writeTime(w, "written_at", text, now_ms);
     try w.writeAll(",\"notice\":");
-    try writeJsonStr(trace_report.notice_text, w);
+    try text_utils.writeJsonString(w, trace_report.notice_text);
     try w.writeAll("}\n");
 
     try w.writeAll("{\"type\":\"fatal_error\",\"error\":");
-    try writeJsonStr(error_name, w);
+    try text_utils.writeJsonString(w, error_name);
     try w.writeAll(",\"message\":");
     var masked_buf: [masked_buf_bytes]u8 = undefined;
-    try writeJsonStr(keptMessage(text_utils.maskSecretsInto(&masked_buf, msg)), w);
+    try text_utils.writeJsonString(w, keptMessage(text_utils.maskSecretsInto(&masked_buf, msg)));
     if (pc_offset) |offset| try w.print(",\"pc_offset\":\"0x{x}\"", .{offset});
     if (utc) |text| try writeTime(w, "at", text, now_ms);
     try w.writeAll("}\n");
@@ -555,7 +554,7 @@ fn writeLines(w: *std.Io.Writer, fx_version: []const u8, git_commit: []const u8,
 /// each time. `utc` is the UTC text of `now_ms`.
 fn writeTime(w: *std.Io.Writer, name: []const u8, utc: []const u8, now_ms: i64) !void {
     try w.print(",\"{s}\":", .{name});
-    try writeJsonStr(utc, w);
+    try text_utils.writeJsonString(w, utc);
     try w.print(",\"{s}_ms\":{d}", .{ name, now_ms });
 }
 

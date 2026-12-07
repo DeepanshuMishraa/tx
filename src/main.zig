@@ -56,9 +56,6 @@ const app_auth_runtime = @import("core/app/app_auth_runtime.zig");
 const app_host_config_runtime = @import("core/app/app_host_config_runtime.zig");
 const app_entry_runtime = @import("core/app/app_entry_runtime.zig");
 const crash_panic = @import("core/app/crash_panic.zig");
-const acp_runner = @import("core/cli/acp_runner.zig");
-const closer = @import("core/agent/runtime/closer.zig");
-const acp_server = @import("acp/server.zig");
 const app_input_runtime = @import("core/app/app_input_runtime.zig");
 const input_submit_runtime = @import("core/app/input_submit_runtime.zig");
 const core_input_runtime = @import("core/input/runtime.zig");
@@ -178,7 +175,6 @@ const question_prompt = @import("core/agent/question_prompt.zig");
 const wait_card = @import("core/agent/wait_card.zig");
 const input_completion_runtime = @import("core/app/input_completion_runtime.zig");
 const gateway_client = @import("gateway/client.zig");
-const http_pool = @import("core/shared/http_pool.zig");
 const js_host_stream_provider = @import("gateway/js_host_stream_provider.zig");
 const js_host_model_catalog = @import("gateway/js_host_model_catalog.zig");
 const url_opener = @import("core/hosts/url_opener.zig");
@@ -5091,7 +5087,6 @@ fn hasPosixArgVector() bool {
 fn needsFullEntryConfig(args: []const [:0]const u8) bool {
     const command = cli_surface.commandAfterGlobalLaunchArgs(args) orelse return false;
     return std.mem.eql(u8, command, "ask") or
-        std.mem.eql(u8, command, "acp") or
         std.mem.eql(u8, command, "pr") or
         std.mem.eql(u8, command, "issue");
 }
@@ -5173,7 +5168,6 @@ fn fullEntryConfig(auth_mode: credentials.AuthMode) app_entry_runtime.Config {
         .inspect_mcp_profile_config = builtin_mcp.inspectProfileConfig,
         .inspect_mcp_local_config = builtin_mcp.inspectLocalConfig,
         .load_mcp_host = builtin_mcp.loadHost,
-        .acp_runner = .{ .run_fn = runAcpServer },
     };
 }
 
@@ -5211,7 +5205,6 @@ fn localEntryConfig(auth_mode: credentials.AuthMode) app_entry_runtime.Config {
         .inspect_mcp_profile_config = builtin_mcp.inspectProfileConfig,
         .inspect_mcp_local_config = builtin_mcp.inspectLocalConfig,
         .load_mcp_host = builtin_mcp.loadHost,
-        .acp_runner = .{ .run_fn = runAcpServer },
     };
 }
 
@@ -5249,29 +5242,7 @@ fn emptyEntryConfig(auth_mode: credentials.AuthMode) app_entry_runtime.Config {
         .inspect_mcp_profile_config = builtin_mcp.inspectProfileConfig,
         .inspect_mcp_local_config = builtin_mcp.inspectLocalConfig,
         .load_mcp_host = builtin_mcp.loadHost,
-        .acp_runner = .{ .run_fn = runAcpServer },
     };
-}
-
-fn runAcpServer(_: ?*anyopaque, alloc: Allocator, cfg: acp_runner.Config) anyerror!void {
-    // Only the `fx acp` command installs the signal handlers. The libfx addon starts the server through
-    // `acp_server.runWithTransport` (napi_core_main.zig) and never reaches this function (R1.4, R3.9).
-    // SIGTERM, SIGHUP, and SIGINT close fx: the closer saves every request in flight marked clean, then
-    // stops the hook groups and ends fx by the signal (`tests/tla/recovery/HeadlessClose.tla`).
-    var close_signals = closer.installAll(hooks_host.exitBySignal);
-    defer close_signals.restore();
-    // Before the signals go back: a server that ends after fx took a close signal, even before the
-    // save, waits for the closer to end fx by that signal (`closer.claimExit`).
-    defer closer.claimExit();
-    // `fx acp` lives as long as its client, as the TUI does, so its gateway chat requests share one pool of
-    // keep-alive connections across turns and sessions. The server returns only after its prompts,
-    // subagents, title calls, and cache pings have stopped, so nothing uses the pool once it is freed.
-    const pool = try alloc.create(http_pool.HttpPool);
-    pool.* = http_pool.HttpPool.init(alloc);
-    defer if (pool.deinit() == .destroyed) alloc.destroy(pool);
-    var pooled = cfg;
-    pooled.provider_set.useGatewayHttpPool(pool);
-    return acp_server.run(alloc, pooled);
 }
 
 fn handleSigWinchNative(_: std.posix.SIG) callconv(.c) void {

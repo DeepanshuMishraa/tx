@@ -186,16 +186,6 @@ pub const Check = struct {
         if (self.lookup.task != null) debug_trace.logf("token_pass", "check wait ended without an answer wait_ms={d}", .{first_prompt_wait_ms});
     }
 
-    /// Ends a wait in `awaitAnswer` at once, so it looks at its cancel flag
-    /// again. Call it after setting that flag.
-    pub fn wakeWaiter(self: *Check) void {
-        // The lock keeps the lookup's task, which the wait sleeps on, from
-        // being taken and freed meanwhile.
-        self.mutex.lockUncancelable(io_mod.getIo());
-        defer self.mutex.unlock(io_mod.getIo());
-        self.lookup.wake();
-    }
-
     /// Waits up to `wait_ms` for the lookup without the lock, so another
     /// thread takes the answer meanwhile. The lookup's task, whose wake
     /// count this waits on, stays until the wait ends (`waiters`).
@@ -213,12 +203,6 @@ pub const Check = struct {
         self.pollLocked(alloc);
         _ = self.observeCatalogLocked(alloc);
         return self.requestWaitMs(self.lookup.task != null, io_mod.awakeMilliTimestamp());
-    }
-
-    pub fn takeAnswer(self: *Check, alloc: Allocator) void {
-        self.mutex.lockUncancelable(io_mod.getIo());
-        defer self.mutex.unlock(io_mod.getIo());
-        _ = self.takeAnswerLocked(alloc);
     }
 
     pub fn hasPass(self: *Check) bool {

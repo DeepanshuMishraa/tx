@@ -1,5 +1,4 @@
 const std = @import("std");
-const fmt_rt = @import("../shared/fmt_rt.zig");
 const collections = @import("../shared/collections.zig");
 const mcp = @import("../../mcp/mcp.zig");
 const server_json_depth = @import("server_json_depth.zig");
@@ -51,10 +50,6 @@ pub const Wire = enum {
     legacy_mcp_2025_06,
     legacy_mcp_2025_11,
     acp,
-
-    pub fn isLegacy(self: Wire) bool {
-        return self == .legacy_mcp_2025_06 or self == .legacy_mcp_2025_11;
-    }
 };
 
 pub const Mode = enum {
@@ -103,20 +98,6 @@ pub const Capabilities = packed struct {
     }
 };
 
-/// ACP deliberately has no empty-object form fallback. A mode is supported
-/// only when its property exists and is not JSON null.
-pub fn parseAcpCapabilities(client_capabilities: std.json.Value) Capabilities {
-    if (client_capabilities != .object) return .{};
-    const elicitation = client_capabilities.object.get("elicitation") orelse return .{};
-    if (elicitation != .object) return .{};
-    const form = elicitation.object.get("form");
-    const url = elicitation.object.get("url");
-    return .{
-        .form = form != null and form.? != .null,
-        .url = url != null and url.? != .null,
-    };
-}
-
 pub const Scope = union(enum) {
     operation: Operation,
     acp_session: struct {
@@ -150,25 +131,6 @@ pub const Binding = struct {
     deadline_ms: i64,
 };
 
-pub const AnswerBinding = struct {
-    server_name: []const u8,
-    scope: Scope,
-    runtime_generation: u64 = 0,
-    connection_generation: u64,
-    client_generation: u64,
-    catalog_generation: u64,
-    request_generation: u64,
-    auth_generation: u64,
-    user_identity: ?[]const u8 = null,
-};
-
-pub const RequestState = enum {
-    pending,
-    consumed,
-    cancelled,
-    retired,
-};
-
 const Rejection = enum {
     duplicate,
     late,
@@ -189,84 +151,6 @@ pub const Transition = union(enum) {
     consume,
     reject: Rejection,
 };
-
-/// Pure exactly-once decision. The effectful owner performs the state mutation
-/// only after this returns `.consume` while holding its own short-lived lock.
-pub fn decideTransition(
-    state: RequestState,
-    expected: Binding,
-    answer: AnswerBinding,
-    now_ms: i64,
-    server_present: bool,
-) Transition {
-    if (state == .consumed) return .{ .reject = .duplicate };
-    if (state == .cancelled or state == .retired) return .{ .reject = .cancelled };
-    if (now_ms > expected.deadline_ms) return .{ .reject = .late };
-    if (!server_present) return .{ .reject = .removed_server };
-    if (!std.mem.eql(u8, expected.server_name, answer.server_name)) return .{ .reject = .wrong_server };
-    if (!scopeEqual(expected.scope, answer.scope)) return .{ .reject = .wrong_scope };
-    if (expected.runtime_generation != answer.runtime_generation) return .{ .reject = .wrong_runtime };
-    if (expected.connection_generation != answer.connection_generation) return .{ .reject = .wrong_connection };
-    if (expected.client_generation != answer.client_generation) return .{ .reject = .wrong_client_generation };
-    if (expected.catalog_generation != answer.catalog_generation) return .{ .reject = .wrong_catalog_generation };
-    if (expected.request_generation != answer.request_generation) return .{ .reject = .wrong_request_generation };
-    if (expected.auth_generation != answer.auth_generation) return .{ .reject = .changed_auth };
-    if (!optionalStringEqual(expected.user_identity, answer.user_identity)) return .{ .reject = .wrong_user };
-    return .consume;
-}
-
-fn scopeEqual(expected: Scope, answer: Scope) bool {
-    return switch (expected) {
-        .operation => |operation| switch (answer) {
-            .operation => |other| operationEqual(operation, other),
-            else => false,
-        },
-        .acp_session => |session| switch (answer) {
-            .acp_session => |other| std.mem.eql(u8, session.session_id, other.session_id) and
-                optionalStringEqual(session.tool_call_id, other.tool_call_id),
-            else => false,
-        },
-        .acp_request => |request_id| switch (answer) {
-            .acp_request => |other| requestIdEqual(request_id, other),
-            else => false,
-        },
-    };
-}
-
-fn operationEqual(expected: Operation, answer: Operation) bool {
-    return switch (expected) {
-        .tools_call => |name| switch (answer) {
-            .tools_call => |other| std.mem.eql(u8, name, other),
-            else => false,
-        },
-        .resources_read => |uri| switch (answer) {
-            .resources_read => |other| std.mem.eql(u8, uri, other),
-            else => false,
-        },
-        .prompts_get => |name| switch (answer) {
-            .prompts_get => |other| std.mem.eql(u8, name, other),
-            else => false,
-        },
-    };
-}
-
-fn requestIdEqual(expected: AcpRequestId, answer: AcpRequestId) bool {
-    return switch (expected) {
-        .integer => |value| switch (answer) {
-            .integer => |other| value == other,
-            else => false,
-        },
-        .string => |value| switch (answer) {
-            .string => |other| std.mem.eql(u8, value, other),
-            else => false,
-        },
-    };
-}
-
-fn optionalStringEqual(left: ?[]const u8, right: ?[]const u8) bool {
-    if (left == null or right == null) return left == null and right == null;
-    return std.mem.eql(u8, left.?, right.?);
-}
 
 pub const Action = enum {
     accept,
@@ -303,159 +187,6 @@ pub const Request = struct {
         self.* = undefined;
     }
 };
-
-const AcpProjectionScope = union(enum) {
-    session: struct {
-        session_id: []const u8,
-        tool_call_id: ?[]const u8 = null,
-    },
-    request: AcpRequestId,
-};
-
-/// Projects a validated modern MCP request onto ACP's distinct direct-request
-/// wire. ACP requires an explicit mode, excludes MCP's `$schema` and
-/// compatibility-only `enumNames`, and owns its own URL elicitation id.
-pub fn projectToAcpCreateParams(
-    alloc: Allocator,
-    request: Request,
-    scope: AcpProjectionScope,
-    url_elicitation_id: ?[]const u8,
-    display_message: ?[]const u8,
-    limits: Limits,
-) Error![]u8 {
-    return projectToAcpCreateParamsFallible(
-        alloc,
-        request,
-        scope,
-        url_elicitation_id,
-        display_message,
-        limits,
-    ) catch |err| switch (err) {
-        error.WriteFailed => error.OutOfMemory,
-        else => |other| other,
-    };
-}
-
-fn projectToAcpCreateParamsFallible(
-    alloc: Allocator,
-    request: Request,
-    scope: AcpProjectionScope,
-    url_elicitation_id: ?[]const u8,
-    display_message: ?[]const u8,
-    limits: Limits,
-) (Error || std.Io.Writer.Error)![]u8 {
-    if (request.wire != .modern_mcp and !request.wire.isLegacy()) return error.InvalidRequest;
-    if (json_depth.exceedsDepth(request.raw_params_json, server_json_depth.max_server_json_depth)) return error.InvalidRequest;
-    var parsed = std.json.parseFromSlice(std.json.Value, alloc, request.raw_params_json, .{
-        .parse_numbers = false,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return error.InvalidRequest,
-    };
-    defer parsed.deinit();
-    if (parsed.value != .object) return error.InvalidRequest;
-
-    var out: std.Io.Writer.Allocating = .init(alloc);
-    defer out.deinit();
-    try out.writer.writeByte('{');
-    switch (scope) {
-        .session => |value| {
-            if (value.session_id.len == 0 or value.session_id.len > limits.max_name_bytes) {
-                return error.InvalidRequest;
-            }
-            try out.writer.writeAll("\"sessionId\":");
-            try text_utils.writeJsonCompact(value.session_id, &out.writer);
-            if (value.tool_call_id) |tool_call_id| {
-                if (tool_call_id.len == 0 or tool_call_id.len > limits.max_name_bytes) {
-                    return error.InvalidRequest;
-                }
-                try out.writer.writeAll(",\"toolCallId\":");
-                try text_utils.writeJsonCompact(tool_call_id, &out.writer);
-            }
-        },
-        .request => |request_id| {
-            try out.writer.writeAll("\"requestId\":");
-            switch (request_id) {
-                .integer => |value| try fmt_rt.print(&out.writer, "{d}", .{value}),
-                .string => |value| {
-                    if (value.len == 0 or value.len > limits.max_name_bytes) {
-                        return error.InvalidRequest;
-                    }
-                    try text_utils.writeJsonCompact(value, &out.writer);
-                },
-            }
-        },
-    }
-    try out.writer.writeAll(",\"mode\":");
-    try text_utils.writeJsonCompact(@tagName(request.mode), &out.writer);
-    try out.writer.writeAll(",\"message\":");
-    try text_utils.writeJsonCompact(display_message orelse request.message, &out.writer);
-    switch (request.mode) {
-        .form => {
-            const schema = parsed.value.object.get("requestedSchema") orelse return error.InvalidRequest;
-            try out.writer.writeAll(",\"requestedSchema\":");
-            var remaining = schemaNodeLimit(limits);
-            try writeAcpSchemaValue(&out.writer, schema, &remaining);
-        },
-        .url => {
-            const id = url_elicitation_id orelse return error.InvalidRequest;
-            if (id.len == 0 or id.len > limits.max_name_bytes) return error.InvalidRequest;
-            try out.writer.writeAll(",\"url\":");
-            try text_utils.writeJsonCompact(request.url orelse return error.InvalidRequest, &out.writer);
-            try out.writer.writeAll(",\"elicitationId\":");
-            try text_utils.writeJsonCompact(id, &out.writer);
-        },
-        .unknown => return error.UnsupportedMode,
-    }
-    if (parsed.value.object.get("_meta")) |metadata| {
-        if (metadata != .object) return error.InvalidRequest;
-        try out.writer.writeAll(",\"_meta\":");
-        try text_utils.writeJsonCompact(metadata, &out.writer);
-    }
-    try out.writer.writeByte('}');
-    if (out.written().len > limits.max_request_bytes) return error.LimitExceeded;
-
-    const projected = try out.toOwnedSlice();
-    errdefer alloc.free(projected);
-    var validated = try parseRequest(alloc, .acp, projected, limits);
-    validated.deinit(alloc);
-    return projected;
-}
-
-fn writeAcpSchemaValue(
-    writer: *std.Io.Writer,
-    schema: std.json.Value,
-    remaining: *usize,
-) (Error || std.Io.Writer.Error)!void {
-    if (remaining.* == 0) return error.LimitExceeded;
-    remaining.* -= 1;
-    switch (schema) {
-        .object => |object| {
-            try writer.writeByte('{');
-            var wrote = false;
-            var iterator = object.iterator();
-            while (iterator.next()) |entry| {
-                if (std.mem.eql(u8, entry.key_ptr.*, "$schema") or
-                    std.mem.eql(u8, entry.key_ptr.*, "enumNames")) continue;
-                if (wrote) try writer.writeByte(',');
-                wrote = true;
-                try text_utils.writeJsonCompact(entry.key_ptr.*, writer);
-                try writer.writeByte(':');
-                try writeAcpSchemaValue(writer, entry.value_ptr.*, remaining);
-            }
-            try writer.writeByte('}');
-        },
-        .array => |array| {
-            try writer.writeByte('[');
-            for (array.items, 0..) |item, index| {
-                if (index > 0) try writer.writeByte(',');
-                try writeAcpSchemaValue(writer, item, remaining);
-            }
-            try writer.writeByte(']');
-        },
-        else => try text_utils.writeJsonCompact(schema, writer),
-    }
-}
 
 fn containsKeyRecursive(value: std.json.Value, needle: []const u8, max_nodes: usize) bool {
     var remaining = max_nodes;
@@ -1042,39 +773,6 @@ pub fn validateResponse(
         .unknown => return error.UnsupportedMode,
     }
     return action;
-}
-
-/// Produces the smallest response safe to place on the originating MCP wire.
-/// In particular, ignored ACP fields and content attached to decline/cancel or
-/// URL consent are never forwarded to the MCP server.
-pub fn canonicalResponse(
-    alloc: Allocator,
-    request: Request,
-    response_json: []const u8,
-    limits: Limits,
-) Error![]u8 {
-    // validateResponse already refused a response nested past the server limit.
-    const action = try validateResponse(alloc, request, response_json, limits);
-    var parsed = std.json.parseFromSlice(std.json.Value, alloc, response_json, .{
-        .parse_numbers = false,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return error.InvalidResponse,
-    };
-    defer parsed.deinit();
-
-    var out: std.Io.Writer.Allocating = .init(alloc);
-    defer out.deinit();
-    out.writer.writeAll("{\"action\":") catch return error.OutOfMemory;
-    text_utils.writeJsonCompact(@tagName(action), &out.writer) catch return error.OutOfMemory;
-    if (action == .accept and request.mode == .form) {
-        const content = parsed.value.object.get("content") orelse return error.InvalidResponse;
-        out.writer.writeAll(",\"content\":") catch return error.OutOfMemory;
-        text_utils.writeJsonCompact(content, &out.writer) catch return error.OutOfMemory;
-    }
-    out.writer.writeByte('}') catch return error.OutOfMemory;
-    if (out.written().len > limits.max_response_bytes) return error.LimitExceeded;
-    return out.toOwnedSlice();
 }
 
 fn validateFormContent(

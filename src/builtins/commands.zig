@@ -159,17 +159,11 @@ const session_fork_option_docs = [_]command_specs.OptionDoc{
     json_option,
 };
 
-const acp_option_docs = agentRunOptions("sessions this server starts", "", .without_provider_order) ++ [_]command_specs.OptionDoc{
-    .{ .flag = "--log-file <path>", .description = "Write ACP logs to a file" },
-};
-
-pub const acp_usage = "acp " ++ agent_run_usage_base ++ " [--log-file <path>]";
-
-const pr_option_docs = agentRunOptions("this request", saved_choice, .with_provider_order) ++ [_]command_specs.OptionDoc{
+const pr_option_docs = agentRunOptions("this request", saved_choice) ++ [_]command_specs.OptionDoc{
     .{ .flag = "--create", .description = "Publish the drafted pull request via the GitHub CLI" },
 };
 
-const issue_options = agentRunOptions("this request", saved_choice, .with_provider_order) ++ [_]command_specs.OptionDoc{
+const issue_options = agentRunOptions("this request", saved_choice) ++ [_]command_specs.OptionDoc{
     .{ .flag = "--create", .description = "Publish the drafted issue via the GitHub CLI" },
 };
 
@@ -290,19 +284,15 @@ const permission_modes = [_][]const u8{ "ask", "auto", "full-access" };
 /// The built-in providers. A configured connection's name is also accepted.
 const builtin_providers = provider_catalog.provider_names;
 
-/// Whether a command takes the gateway provider-order flags.
-const ProviderOrder = enum { with_provider_order, without_provider_order };
-
 /// What a run's choice flags add for a command that saves them as its
 /// session's choices (`session_codec.RunChoices`); routing flags stay per run.
 const saved_choice = ", and keep it for the session's later runs";
 
 /// The flags that shape an agent run, the same on every command that runs the
-/// agent: `tx ask`, `tx pr`, `tx issue`, and `tx acp`. `scope` names what they
+/// agent: `tx ask`, `tx pr`, and `tx issue`. `scope` names what they
 /// shape, such as "this request". `src/core/cli/agent_run_flags.zig` parses
-/// them. `tx acp` leaves out the provider-order flags, because ACP sessions
-/// don't apply gateway provider routing.
-fn agentRunOptions(comptime scope: []const u8, comptime kept: []const u8, comptime provider_order: ProviderOrder) [if (provider_order == .with_provider_order) 15 else 12]command_specs.OptionDoc {
+/// them.
+fn agentRunOptions(comptime scope: []const u8, comptime kept: []const u8) [15]command_specs.OptionDoc {
     const all = [_]command_specs.OptionDoc{
         .{ .flag = "--permission-mode <mode>", .description = "Set the permission mode for " ++ scope ++ ": ask, auto, or full-access", .values = &permission_modes },
         .{ .flag = "--ask", .description = "Ask before each action that needs permission" },
@@ -320,14 +310,14 @@ fn agentRunOptions(comptime scope: []const u8, comptime kept: []const u8, compti
         .{ .flag = "--provider-strict", .description = "Restrict " ++ scope ++ " to only the providers in --provider-order" },
         .{ .flag = "--no-provider-strict", .description = "Clear the provider restriction for " ++ scope },
     };
-    return if (provider_order == .with_provider_order) all else all[0..12].*;
+    return all;
 }
 
 /// The usage-line form of `agentRunOptions`.
 const agent_run_usage_base = "[--permission-mode <mode>|--ask|--auto|--full-access] [--provider <name>] [--model <id>] [--effort <level>] [--fast|--no-fast] [--ultrafast|--no-ultrafast]";
 const agent_run_usage = agent_run_usage_base ++ " [--provider-order <a,b,...>] [--provider-strict|--no-provider-strict]";
 
-const ask_option_docs = agentRunOptions("this request", saved_choice, .with_provider_order) ++ [_]command_specs.OptionDoc{
+const ask_option_docs = agentRunOptions("this request", saved_choice) ++ [_]command_specs.OptionDoc{
     .{ .flag = "--image PATH", .description = "Attach an image file; repeat for multiple images" },
     .{ .flag = "--system TEXT", .description = "Replace the built-in system prompt for this request" },
     json_option,
@@ -366,13 +356,6 @@ const top_level_specs_src = [_]TopLevelSpec{
             "--system replaces only the built-in base prompt for this request; tool, skill, project, and runtime context still apply.",
             "With --prompt-permissions, JSON and quiet requests may prompt on stderr only when stdin is a TTY.",
         },
-    },
-    .{
-        .kind = .acp,
-        .token = "acp",
-        .usage = acp_usage,
-        .summary = "Start an ACP server over stdio",
-        .options = &acp_option_docs,
     },
     .{
         .kind = .pr,
@@ -654,7 +637,6 @@ const top_level_help_groups_src = [_]TopLevelHelpGroup{
         .{ .kind = .workspace, .usage = "workspace" },
         .{ .kind = .config, .usage = "config" },
         .{ .kind = .upgrade, .usage = "upgrade|update", .summary = "Upgrade tx on the selected release channel" },
-        .{ .kind = .acp, .usage = "acp" },
         .{ .kind = .completion, .usage = "completion <shell>" },
         .{ .kind = .help, .usage = "help" },
     } },
@@ -832,7 +814,6 @@ const top_level_packed = command_specs.packCatalog(.{
     .config_parse = &config_parse_option_docs,
     .session = &session_option_docs,
     .session_fork = &session_fork_option_docs,
-    .acp = &acp_option_docs,
     .pr = &pr_option_docs,
     .replay = &replay_option_docs,
     .hook = &hook_option_docs,
@@ -866,7 +847,6 @@ pub const upgrade_options = top_level_registry.optionRange(top_level_packed.extr
 pub const workspace_options = top_level_registry.optionRange(top_level_packed.extra.workspace);
 pub const config_parse_options = top_level_registry.optionRange(top_level_packed.extra.config_parse);
 pub const session_options = top_level_registry.optionRange(top_level_packed.extra.session);
-pub const acp_options = top_level_registry.optionRange(top_level_packed.extra.acp);
 pub const pr_options = top_level_registry.optionRange(top_level_packed.extra.pr);
 pub const replay_options = top_level_registry.optionRange(top_level_packed.extra.replay);
 pub const hook_parse_options = top_level_registry.optionRange(top_level_packed.extra.hook_parse);

@@ -138,14 +138,6 @@ pub const InputOrigin = struct {
     lifecycle_cancel_flag: ?*const std.atomic.Value(bool) = null,
 };
 
-pub const InputIdentityWitness = struct {
-    runtime_generation: u64 = 0,
-    connection_generation: u64,
-    client_generation: u64,
-    catalog_generation: u64,
-    auth_generation: u64,
-};
-
 pub const InputResponder = struct {
     context: *anyopaque,
     capabilities: elicitation.Capabilities = .{},
@@ -187,19 +179,6 @@ pub const LegacyUrlCompletionSink = struct {
     consume: *const fn (*anyopaque, LegacyUrlCompletion) LegacyUrlConsumeTransition,
     publish: *const fn (*anyopaque, []u8) void,
 
-    /// Publishes a completion that came before the client's consent, and says
-    /// what is left; null when the sink no longer knows the elicitation.
-    pub fn settleAccept(sink: LegacyUrlCompletionSink, accepted: LegacyUrlAcceptTransition) ?LegacyUrlAcceptStatus {
-        return switch (accepted) {
-            .missing => null,
-            .awaiting_completion => .awaiting_completion,
-            .completed => |id| completed: {
-                sink.publish(sink.context, id);
-                break :completed .completed;
-            },
-        };
-    }
-
     /// A server's completion, published once the client has consented.
     pub fn complete(sink: LegacyUrlCompletionSink, completion: LegacyUrlCompletion) void {
         switch (sink.consume(sink.context, completion)) {
@@ -212,11 +191,6 @@ pub const LegacyUrlCompletionSink = struct {
 pub const LegacyUrlConsumeTransition = union(enum) {
     missing,
     consumed: ?[]u8,
-};
-
-pub const LegacyUrlAcceptStatus = enum {
-    awaiting_completion,
-    completed,
 };
 
 pub const LegacyUrlAcceptTransition = union(enum) {

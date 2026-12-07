@@ -961,12 +961,6 @@ pub fn loadProjectMcpChoicesFromHome(
     return result;
 }
 
-pub fn loadMergedSettingsFromHome(alloc: Allocator, home_dir: []const u8, workspace_root: []const u8) !Settings {
-    var paths = try discoverPathsFromHome(alloc, home_dir, workspace_root);
-    defer paths.deinit(alloc);
-    return loadMergedSettingsFromPaths(alloc, paths);
-}
-
 pub fn loadMergedSettingsDetailedFromHome(
     alloc: Allocator,
     home_dir: []const u8,
@@ -1860,46 +1854,6 @@ fn mergeProfileSettingsFromValue(
     try mergeWorkspaceOverridesFromValue(settings, alloc, value, workspace_root);
 }
 
-pub fn loadStartupStatusSettingsFromPaths(alloc: Allocator, paths: Paths) !StartupStatusSettings {
-    return loadStartupStatusSettingsFromPathsFast(alloc, paths) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            var settings = try loadMergedSettingsFromPaths(alloc, paths);
-            defer settings.deinit(alloc);
-            return startupStatusSettingsFromSettings(alloc, settings);
-        },
-    };
-}
-
-fn loadStartupStatusSettingsFromPathsFast(alloc: Allocator, paths: Paths) !StartupStatusSettings {
-    var settings = StartupStatusSettings{};
-    errdefer settings.deinit(alloc);
-
-    const user_text = try readOptionalUserSettingsFile(alloc, paths);
-    defer if (user_text) |owned| alloc.free(owned);
-
-    if (try readOptionalFile(alloc, paths.workspace_settings)) |workspace_text| {
-        defer alloc.free(workspace_text);
-        var workspace_settings = try parseStartupStatusSettingsJson(alloc, workspace_text, null, .project);
-        defer workspace_settings.deinit(alloc);
-        mergeStartupStatusSettings(&settings, &workspace_settings, alloc);
-    }
-
-    if (user_text) |text| {
-        var user_settings = try parseStartupStatusSettingsJson(alloc, text, null, .profile);
-        defer user_settings.deinit(alloc);
-        mergeStartupStatusSettings(&settings, &user_settings, alloc);
-    }
-
-    if (user_text) |text| {
-        var override_settings = try parseStartupStatusSettingsJson(alloc, text, paths.workspace_root, .profile);
-        defer override_settings.deinit(alloc);
-        mergeStartupStatusSettings(&settings, &override_settings, alloc);
-    }
-
-    return settings;
-}
-
 fn readOptionalUserSettingsFile(alloc: Allocator, paths: Paths) !?[]u8 {
     if (paths.home_dir) |home| {
         var store = try settings_store.Store.initFromHome(alloc, home, .read_only);
@@ -1918,24 +1872,6 @@ fn readOptionalUserSettingsFile(alloc: Allocator, paths: Paths) !?[]u8 {
     }
     if (paths.user_settings) |path| return try readOptionalFile(alloc, path);
     return null;
-}
-
-fn startupStatusSettingsFromSettings(alloc: Allocator, settings: Settings) !StartupStatusSettings {
-    return .{
-        .model = if (settings.models.get(.gateway)) |model| try alloc.dupe(u8, model) else null,
-        .permission_mode = settings.permission_mode,
-        .max_agent_steps = settings.max_agent_steps,
-    };
-}
-
-fn mergeStartupStatusSettings(target: *StartupStatusSettings, incoming: *StartupStatusSettings, alloc: Allocator) void {
-    if (incoming.model) |value| {
-        if (target.model) |current| alloc.free(current);
-        target.model = value;
-        incoming.model = null;
-    }
-    if (incoming.permission_mode) |value| target.permission_mode = value;
-    if (incoming.max_agent_steps) |value| target.max_agent_steps = value;
 }
 
 fn mergeWorkspaceOverridesFromValue(target: *Settings, alloc: Allocator, root_value: std.json.Value, workspace_root: []const u8) !void {
@@ -2089,161 +2025,6 @@ const SettingsLayer = enum {
     profile_workspace,
     project,
 };
-
-fn parseStartupStatusSettingsJson(
-    alloc: Allocator,
-    json_text: []const u8,
-    target_workspace: ?[]const u8,
-    layer: SettingsLayer,
-) !StartupStatusSettings {
-    var scanner = std.json.Scanner.initCompleteInput(alloc, json_text);
-    defer scanner.deinit();
-
-    var settings = try parseStartupStatusObject(&scanner, alloc, target_workspace, layer);
-    errdefer settings.deinit(alloc);
-    try expectConfigJsonToken(try scanner.next(), .end_of_document);
-    return settings;
-}
-
-fn parseStartupStatusObject(
-    scanner: *std.json.Scanner,
-    alloc: Allocator,
-    target_workspace: ?[]const u8,
-    layer: SettingsLayer,
-) anyerror!StartupStatusSettings {
-    try expectConfigJsonToken(try scanner.next(), .object_begin);
-    var settings = StartupStatusSettings{};
-    errdefer settings.deinit(alloc);
-
-    while (true) {
-        const token = try scanner.nextAlloc(alloc, .alloc_if_needed);
-        switch (token) {
-            .object_end => return settings,
-            .string, .allocated_string => {
-                const key = try configJsonStringFromToken(token);
-                defer key.deinit(alloc);
-
-                if (target_workspace) |workspace| {
-                    if (std.mem.eql(u8, key.text, "workspaces")) {
-                        var workspace_settings = try parseStartupStatusWorkspaceOverrides(scanner, alloc, workspace);
-                        defer workspace_settings.deinit(alloc);
-                        mergeStartupStatusSettings(&settings, &workspace_settings, alloc);
-                    } else {
-                        try scanner.skipValue();
-                    }
-                } else if (layer == .profile and std.mem.eql(u8, key.text, "model")) {
-                    try readStartupStatusModel(scanner, alloc, &settings);
-                } else if (layer == .profile and std.mem.eql(u8, key.text, "permission_mode")) {
-                    settings.permission_mode = try readStartupStatusPermissionMode(scanner);
-                } else if (std.mem.eql(u8, key.text, "max_agent_steps")) {
-                    settings.max_agent_steps = try readStartupStatusUsize(scanner);
-                } else {
-                    try scanner.skipValue();
-                }
-            },
-            else => {
-                freeConfigJsonToken(alloc, token);
-                return error.InvalidSettingsShape;
-            },
-        }
-    }
-}
-
-fn parseStartupStatusWorkspaceOverrides(scanner: *std.json.Scanner, alloc: Allocator, target_workspace: []const u8) anyerror!StartupStatusSettings {
-    try expectConfigJsonToken(try scanner.next(), .object_begin);
-    var settings = StartupStatusSettings{};
-    errdefer settings.deinit(alloc);
-
-    while (true) {
-        const token = try scanner.nextAlloc(alloc, .alloc_if_needed);
-        switch (token) {
-            .object_end => return settings,
-            .string, .allocated_string => {
-                const key = try configJsonStringFromToken(token);
-                defer key.deinit(alloc);
-
-                if (std.mem.eql(u8, key.text, target_workspace)) {
-                    var workspace_settings = try parseStartupStatusObject(scanner, alloc, null, .profile);
-                    defer workspace_settings.deinit(alloc);
-                    mergeStartupStatusSettings(&settings, &workspace_settings, alloc);
-                } else {
-                    try scanner.skipValue();
-                }
-            },
-            else => {
-                freeConfigJsonToken(alloc, token);
-                return error.InvalidSettingsShape;
-            },
-        }
-    }
-}
-
-fn readStartupStatusModel(scanner: *std.json.Scanner, alloc: Allocator, settings: *StartupStatusSettings) !void {
-    const token = try scanner.nextAlloc(alloc, .alloc_if_needed);
-    switch (token) {
-        .string, .allocated_string => {
-            const value = try configJsonStringFromToken(token);
-            defer value.deinit(alloc);
-            const trimmed = std.mem.trim(u8, value.text, " \t\r\n");
-            if (trimmed.len == 0) return;
-            const owned = try alloc.dupe(u8, trimmed);
-            if (settings.model) |current| alloc.free(current);
-            settings.model = owned;
-        },
-        else => {
-            freeConfigJsonToken(alloc, token);
-            return error.InvalidModelType;
-        },
-    }
-}
-
-fn readStartupStatusPermissionMode(scanner: *std.json.Scanner) !types.PermissionMode {
-    const token = try scanner.next();
-    switch (token) {
-        .string => |value| return parsePermissionMode(value) orelse error.InvalidPermissionMode,
-        else => return error.InvalidPermissionModeType,
-    }
-}
-
-fn readStartupStatusUsize(scanner: *std.json.Scanner) !usize {
-    const token = try scanner.next();
-    switch (token) {
-        .number => |raw| return std.fmt.parseUnsigned(usize, raw, 10) catch error.InvalidMaxAgentStepsValue,
-        else => return error.InvalidMaxAgentStepsType,
-    }
-}
-
-fn configJsonStringFromToken(token: std.json.Token) !JsonStringToken {
-    return switch (token) {
-        .string => |text| .{ .text = text },
-        .allocated_string => |text| .{ .text = text, .owned = text },
-        else => error.InvalidSettingsShape,
-    };
-}
-
-fn freeConfigJsonToken(alloc: Allocator, token: std.json.Token) void {
-    switch (token) {
-        .allocated_string => |text| alloc.free(text),
-        .allocated_number => |text| alloc.free(text),
-        else => {},
-    }
-}
-
-fn expectConfigJsonToken(token: std.json.Token, comptime expected: std.json.TokenType) !void {
-    const actual: std.json.TokenType = switch (token) {
-        .object_begin => .object_begin,
-        .object_end => .object_end,
-        .array_begin => .array_begin,
-        .array_end => .array_end,
-        .true => .true,
-        .false => .false,
-        .null => .null,
-        .number, .partial_number, .allocated_number => .number,
-        .string, .partial_string, .partial_string_escaped_1, .partial_string_escaped_2, .partial_string_escaped_3, .partial_string_escaped_4, .allocated_string => .string,
-        .end_of_document => .end_of_document,
-    };
-    if (actual != expected) return error.InvalidSettingsShape;
-}
 
 fn parseSettingsValueForLayer(
     alloc: Allocator,

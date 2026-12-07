@@ -2,7 +2,6 @@ const std = @import("std");
 const durable_model = @import("../../shared/durable_model.zig");
 const types = @import("../../shared/types.zig");
 const checkpoint_codec = @import("checkpoint.zig");
-const session_codec = @import("../../session/session_codec.zig");
 const runtime_prompt_context = @import("prompt_context.zig");
 const debug_trace = @import("../../shared/debug_trace.zig");
 const toolbox = @import("../../tooling/toolbox.zig");
@@ -130,17 +129,6 @@ pub const Agent = struct {
     /// agent that saves them. Caller owns the bytes.
     pub fn checkpoint(self: *const Agent, alloc: Allocator, meta: checkpoint_codec.Meta) checkpoint_codec.Error![]u8 {
         return checkpoint_codec.encode(alloc, self.history.items, self.turn_usage, meta);
-    }
-
-    /// Like `checkpoint`, but names the images a libfx host's store holds
-    /// instead of holding their bytes.
-    pub fn checkpointNamingImages(
-        self: *const Agent,
-        alloc: Allocator,
-        meta: checkpoint_codec.Meta,
-        stored: *const session_codec.StoredImages,
-    ) checkpoint_codec.Error![]u8 {
-        return checkpoint_codec.encodeNamingImages(alloc, self.history.items, self.turn_usage, meta, stored);
     }
 
     /// Restores `bytes` into this fresh agent. Returns what the checkpoint
@@ -423,41 +411,6 @@ pub const Agent = struct {
             copied += 1;
         }
         return copy;
-    }
-
-    pub fn restoreHistory(
-        self: *Agent,
-        alloc: Allocator,
-        history: []const types.HistoryTurn,
-    ) Allocator.Error!void {
-        var replacement: std.ArrayList(types.HistoryTurn) = .empty;
-        errdefer {
-            for (replacement.items) |turn| types.freeHistoryTurn(alloc, turn);
-            replacement.deinit(alloc);
-        }
-        try replacement.ensureTotalCapacity(alloc, history.len);
-        for (history) |turn| {
-            replacement.appendAssumeCapacity(try types.dupeHistoryTurn(alloc, turn));
-        }
-
-        var previous = self.history;
-        self.history = replacement;
-        for (previous.items) |turn| types.freeHistoryTurn(alloc, turn);
-        previous.deinit(alloc);
-        // Replaced history no longer resembles the calibrated request.
-        self.request_token_calibration = null;
-        self.request_byte_limit = null;
-        // The replaced conversation's last request measured this; the next
-        // request of `history` measures its own.
-        self.request_fixed_tokens = null;
-        // A `/compact` asked for the replaced conversation, not this one.
-        if (self.requested_compaction != null) debug_trace.logf("agent", "dropping the requested compaction: the history was replaced turns={d}", .{history.len});
-        self.requested_compaction = null;
-        // The menu belonged to the history replaced here; the next request
-        // restores the one `history` saved, or renders one
-        // (`tests/tla/toolbox/Toolbox.tla` Resume).
-        self.toolbox_menu.clear(alloc);
-        self.fresh = false;
     }
 };
 

@@ -494,20 +494,6 @@ pub const Store = struct {
         return store.manager.isBusy(id) catch true;
     }
 
-    /// The PID of the process that has session `id` open, with one try of
-    /// its lock and no wait (`lockStatus`); null when the lock is free, the
-    /// holder recorded no PID, or the try fails, which is traced.
-    pub fn holderPid(store: *Store, id: []const u8) ?i64 {
-        const status = store.manager.lockStatus(id) catch |err| {
-            debug_trace.logf("session", "event=holder_pid_unread session={s} err={s}", .{ id, @errorName(err) });
-            return null;
-        };
-        return switch (status) {
-            .free => null,
-            .busy => |pid| pid,
-        };
-    }
-
     /// A child's whole history, read without its lock: every turn, oldest
     /// first. Free with `types.freeHistoryTurnSlice`.
     pub fn childHistory(store: *Store, alloc: Allocator, child_id: []const u8) ![]types.HistoryTurn {
@@ -2393,17 +2379,6 @@ pub const Session = struct {
         return resumeWaiting(alloc, store, target, workspace, host, null, store.notice);
     }
 
-    /// As `resumeSession`, but SessionBusy at once when another process has
-    /// the session open, for the session picker (D38) and ACP's
-    /// `session/load` and `session/resume` (D109). An fx that is exiting
-    /// still holds the lock for a few ms, so this one try can say busy just
-    /// before the session frees. That is safe for ACP: the desktop app
-    /// watches the holder's PID with a kernel exit event and loads again the
-    /// moment it exits.
-    pub fn resumeSessionWithoutWaiting(alloc: Allocator, store: *Store, target: Target, workspace: []const u8, host: Host) !*Session {
-        return resumeWaiting(alloc, store, target, workspace, host, 0, store.notice);
-    }
-
     /// As `resumeSessionWithoutWaiting`, for a worker thread: a conversion
     /// tells `notice`, never the store's own hook, which the host may point
     /// at the screen its UI thread draws.
@@ -3112,23 +3087,6 @@ pub const Session = struct {
         return encodePiece(a, .{ .user = .{ .text = user.text, .images = images, .work_id = user.work_id, .input_id = user.input_id } });
     }
 
-    /// Streams the turn so far (`AgentRuntimeDeps.append_turn_piece`): the
-    /// first call starts the turn, later calls append only the pieces
-    /// completed since. A tool result gets the side file the commit would
-    /// write for it (`withResultFiles`); a tool image without its handle
-    /// waits for the commit, which is authoritative. `running`'s calls are
-    /// saved once each as `tool_running` items, outside the streamed pieces,
-    /// so a finished step still streams and commits as it always did (D28),
-    /// and its message's text with them (D51).
-    pub fn appendProgress(
-        self: *Session,
-        user: types.UserTurn,
-        execution: types.ExecutionMemory,
-        running: Running,
-    ) !void {
-        return self.appendProgressWithRecord(user, execution, null, running, .keep);
-    }
-
     /// `appendProgress`, with the whole turn as `saved_execution` once a
     /// compaction inside it cut steps out of `execution`, fx's view (D87),
     /// and the recovery module's record for the send this write goes before
@@ -3799,14 +3757,6 @@ pub const Session = struct {
             self.* = undefined;
         }
     };
-
-    /// Records `input_accepted` without fsync and returns the assigned id,
-    /// strictly above `last_seq` and any earlier id on this handle. Texts larger
-    /// than `max_inline_piece_bytes` are stored as a session blob like `itemAs`
-    /// when the session is live on disk. Allocates no returned memory.
-    pub fn recordInputAccepted(self: *Session, text: []const u8) !u64 {
-        return self.recordInputAcceptedWithImages(text, &.{});
-    }
 
     /// As `recordInputAccepted`, also storing snapshot file references (never
     /// image bytes) for each attachment that has a snapshot path and SHA-256.
@@ -4830,24 +4780,6 @@ pub const Session = struct {
     }
 
     // -- an ACP client's settings (D46) ---------------------------------------
-
-    /// The system prompt the ACP client gave this session, or null. Caller
-    /// owns it.
-    pub fn clientPrompt(self: *Session, alloc: Allocator) !?[]u8 {
-        var scratch = std.heap.ArenaAllocator.init(self.alloc);
-        defer scratch.deinit();
-        const sa = scratch.allocator();
-        const raw = (try self.handle.state(sa)).client_prompt orelse return null;
-        return try alloc.dupe(u8, try decodeSavedText(sa, raw));
-    }
-
-    /// Keeps the ACP client's system prompt with the session; the same
-    /// prompt again writes nothing.
-    pub fn setClientPrompt(self: *Session, text: []const u8) !void {
-        var scratch = std.heap.ArenaAllocator.init(self.alloc);
-        defer scratch.deinit();
-        try self.putSetting(scratch.allocator(), .client_prompt, try jsonString(scratch.allocator(), text));
-    }
 
     /// The MCP tool identities this session recorded for replay, as their
     /// JSON object, or null. Caller owns it.
