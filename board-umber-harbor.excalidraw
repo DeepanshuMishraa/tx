@@ -61,9 +61,9 @@
       "id": "e40a3e16e7827080",
       "type": "text",
       "x": 406.3063049316406,
-      "y": 297.5,
+      "y": 235.0,
       "width": 67.38739013671875,
-      "height": 25.0,
+      "height": 150.0,
       "angle": 0.0,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
@@ -71,8 +71,8 @@
       "backgroundColor": "transparent",
       "fillStyle": "solid",
       "groupIds": [],
-      "text": "Setteld",
-      "originalText": "Setteld",
+      "text": "Setteld\n   - x\n   - y\nDone\n  -x \n  -yq",
+      "originalText": "Setteld\n   - x\n   - y\nDone\n  -x \n  -yq",
       "fontSize": 20.0,
       "containerId": "ac057328103aeeee"
     }

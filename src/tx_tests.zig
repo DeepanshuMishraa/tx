@@ -14,6 +14,7 @@ const rex_plan = @import("core/rex_rename/plan.zig");
 const rex_workspace = @import("core/rex_workspace/rex_workspace.zig");
 const rex_plugin = @import("core/rex_workspace/rex_plugin.zig");
 const thread_group = @import("core/t3/thread_group.zig");
+const threads_command = @import("core/t3/threads_command.zig");
 const program_resume = @import("ui/terminal/program_resume.zig");
 
 fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
@@ -266,6 +267,38 @@ test "/errors takes on or off" {
     try testing.expectEqual(@as(?t3.preference.ErrorNotices, null), t3.preference.ErrorNotices.parseName("maybe"));
 }
 
+test "tx threads lists every project's threads by group, newest first, without subagents or archived ones" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const snapshot = try parse(a,
+        \\{"projects":[{"id":"p1","title":"tx","workspaceRoot":"/w/tx"},{"id":"p2","title":"rec","workspaceRoot":"/w/rec"}],
+        \\ "threads":[
+        \\  {"id":"old","title":"Old","projectId":"p1","status":"completed","settledAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z","archivedAt":null,"deletedAt":null},
+        \\  {"id":"new","title":"New","projectId":"p2","status":"completed","settledAt":"2026-02-01T00:00:00.000Z","updatedAt":"2026-02-01T00:00:00.000Z","archivedAt":null,"deletedAt":null},
+        \\  {"id":"ask","title":"","projectId":"p2","status":"running","pendingRuntimeRequest":{"kind":"approval"},"archivedAt":null,"deletedAt":null},
+        \\  {"id":"sub","title":"Sub","projectId":"p1","status":"running","lineage":{"parentThreadId":"ask"},"archivedAt":null,"deletedAt":null},
+        \\  {"id":"gone","title":"Gone","projectId":"p1","status":"completed","archivedAt":"2026-01-02T00:00:00.000Z","deletedAt":null}
+        \\ ]}
+    );
+    const rows = try threads_command.rows(a, snapshot);
+    try testing.expectEqual(@as(usize, 3), rows.len);
+    try testing.expectEqualStrings("ask", rows[0].threadId);
+    try testing.expectEqualStrings("needs_input", rows[0].group);
+    try testing.expectEqualStrings("Untitled thread", rows[0].title);
+    try testing.expectEqualStrings("new", rows[1].threadId);
+    try testing.expectEqualStrings("/w/rec", rows[1].projectRoot);
+    try testing.expectEqualStrings("old", rows[2].threadId);
+}
+
+test "settledOverride wins over the settled fields" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqual(thread_group.Group.done, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settledAt\":\"2026-01-01T00:00:00.000Z\",\"settledOverride\":\"active\"}")));
+    try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settledOverride\":\"settled\"}")));
+}
+
 // --- Rex plugin install ---
 
 test "Rex's config path follows REX_CONFIG, then XDG, then HOME" {
@@ -287,14 +320,14 @@ test "install adds Tx's block once, reinstall replaces it, uninstall removes onl
     defer arena.deinit();
     const a = arena.allocator();
     const user = "rex.bind(\"cmd+b\", \"client.sidebar.toggle\")\n";
-    const block = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/bin/t\"x", "/h/.fx/t3/last-project");
-    try testing.expect(std.mem.indexOf(u8, block, "setup({ tx = \"/bin/t\\\"x\", last_project = \"/h/.fx/t3/last-project\" })") != null);
+    const block = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/bin/t\"x");
+    try testing.expect(std.mem.indexOf(u8, block, "setup({ tx = \"/bin/t\\\"x\" })") != null);
 
     const installed = try rex_plugin.withBlock(a, user, block);
     try testing.expect(std.mem.startsWith(u8, installed, user));
     try testing.expect(std.mem.endsWith(u8, installed, block));
 
-    const newer = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/opt/tx", "/h/.fx/t3/last-project");
+    const newer = try rex_plugin.managedBlock(a, "/h/plugins/tx/init.lua", "/opt/tx");
     const reinstalled = try rex_plugin.withBlock(a, installed, newer);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, reinstalled, "-- >>> tx >>>"));
     try testing.expect(std.mem.indexOf(u8, reinstalled, "/opt/tx") != null);

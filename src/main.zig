@@ -153,6 +153,7 @@ const terminal_client_runtime = @import("core/terminal/client.zig");
 const terminal_native_session = @import("core/terminal/native_session.zig");
 const mcp_owner = mcp_host.owner;
 const rex_plugin = @import("core/rex_workspace/rex_plugin.zig");
+const threads_command = @import("core/t3/threads_command.zig");
 const session_runtime = @import("core/session/session.zig");
 const session_codec = @import("core/session/session_codec.zig");
 const session_child_store = @import("core/session/session_child_store.zig");
@@ -4717,6 +4718,17 @@ fn mainC(c_argc: c_int, c_argv: [*][*:0]c_char, c_envp: [*:null]?[*:0]c_char) !v
         return;
     }
 
+    if (isThreadsCommandRaw(raw_args)) {
+        io_mod.setRawEnviron(raw_env);
+        const process_args = argsFromRaw(raw_args);
+        var threaded = std.Io.Threaded.init(processAllocator(), processIoOptions(process_args, environBlockFromRaw(raw_env)));
+        defer threaded.deinit();
+        io_mod.setIo(threaded.io());
+        // `run` has already said what went wrong on stderr.
+        threads_command.run(processAllocator(), threaded.io()) catch std.process.exit(1);
+        return;
+    }
+
     if (mcp_owner.isModeRaw(raw_args)) {
         io_mod.setRawEnviron(raw_env);
         const process_args = argsFromRaw(raw_args);
@@ -4844,6 +4856,12 @@ fn writeTopLevelHelpFast(raw_env: RawEnviron) !void {
 }
 
 /// `tx rex install` or `tx rex uninstall`; null for any other command line.
+/// `tx threads --json`, which Rex's "Tx: Threads…" runs.
+fn isThreadsCommandRaw(raw_args: []const [*:0]const u8) bool {
+    return raw_args.len == 3 and std.mem.eql(u8, std.mem.span(raw_args[1]), "threads") and
+        std.mem.eql(u8, std.mem.span(raw_args[2]), "--json");
+}
+
 fn rexPluginActionRaw(raw_args: []const [*:0]const u8) ?rex_plugin.Action {
     if (raw_args.len != 3 or !std.mem.eql(u8, std.mem.span(raw_args[1]), "rex")) return null;
     return std.meta.stringToEnum(rex_plugin.Action, std.mem.span(raw_args[2]));

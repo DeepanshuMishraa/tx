@@ -68,7 +68,7 @@ In a Rex terminal, Tx sets up the workspace:
 - `/new` opens a new thread in a new tab.
 - Each running subagent opens a read-only pane beside the thread. The pane closes when the subagent finishes.
 
-Run `tx rex install`, then `rex config reload`, to add **Tx: Threads…** to Rex's command palette. It lists the project's threads under a header per group; choose a header to see only that group. The project is the focused Tx tab's, another Tx tab's in the session, or else the one Tx last ran in. Choose a thread to switch to its tab, or to open it in a new tab when no tab shows it. `tx rex uninstall` removes it.
+Run `tx rex install`, then `rex config reload`, to add **Tx: Threads…** to Rex's command palette. It lists every T3 thread, from every project, under a header per group; choose a header to see only that group. It reads them with `tx threads --json`. Choose a thread to switch to its tab, or to open it in a new tab when no tab shows it. `tx rex uninstall` removes it.
 
 ## Documentation
 

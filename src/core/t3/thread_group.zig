@@ -32,7 +32,11 @@ pub fn of(thread: Value) Group {
     const pending = field(thread, "pendingRuntimeRequest");
     const pending_count = field(thread, "pendingRequestCount");
     if (pending == .object or (pending_count == .integer and pending_count.integer > 0)) return .needs_input;
-    if (flag(thread, "settled") or string(field(thread, "settledAt")).len != 0) return .settled;
+    // `settledOverride` wins over the settled fields, as T3's sidebar has it.
+    const override = string(field(thread, "settledOverride"));
+    const settled = std.mem.eql(u8, override, "settled") or
+        (!std.mem.eql(u8, override, "active") and (flag(thread, "settled") or string(field(thread, "settledAt")).len != 0));
+    if (settled) return .settled;
     const status = string(field(thread, "status"));
     for ([_][]const u8{ "queued", "preparing", "starting", "running", "waiting" }) |busy| {
         if (std.mem.eql(u8, status, busy)) return .working;

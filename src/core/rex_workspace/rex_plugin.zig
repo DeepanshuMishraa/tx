@@ -4,7 +4,6 @@
 
 const std = @import("std");
 const io_mod = @import("../shared/io.zig");
-const t3_preference = @import("../t3/preference.zig");
 
 pub const source = @embedFile("rex_plugin.lua");
 
@@ -40,9 +39,8 @@ fn nonEmpty(value: ?[]const u8) ?[]const u8 {
     return if (text.len == 0) null else text;
 }
 
-/// The block that loads the plugin. `last_project_file` is where Tx saves
-/// the project it last ran in. Owned by `alloc`.
-pub fn managedBlock(alloc: std.mem.Allocator, plugin_file: []const u8, tx_path: []const u8, last_project_file: []const u8) ![]u8 {
+/// The block that loads the plugin. Owned by `alloc`.
+pub fn managedBlock(alloc: std.mem.Allocator, plugin_file: []const u8, tx_path: []const u8) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
     const w = &out.writer;
@@ -51,8 +49,6 @@ pub fn managedBlock(alloc: std.mem.Allocator, plugin_file: []const u8, tx_path: 
     try writeLuaString(w, plugin_file);
     try w.writeAll(").setup({ tx = ");
     try writeLuaString(w, tx_path);
-    try w.writeAll(", last_project = ");
-    try writeLuaString(w, last_project_file);
     try w.writeAll(" })\n" ++ end_marker ++ "\n");
     return out.toOwnedSlice();
 }
@@ -109,7 +105,7 @@ pub fn run(alloc: std.mem.Allocator, action: Action, tx_path: []const u8) !void 
         else => return err,
     };
     const block: ?[]const u8 = switch (action) {
-        .install => try managedBlock(arena, paths.plugin_file, tx_path, try t3_preference.lastProjectPath(arena)),
+        .install => try managedBlock(arena, paths.plugin_file, tx_path),
         .uninstall => null,
     };
     const updated = try withBlock(arena, current, block);
