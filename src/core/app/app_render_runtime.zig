@@ -976,7 +976,10 @@ pub fn Runtime(comptime App: type) type {
                 agent.worker.ultrafastMode()
             else
                 false;
-            if (t3_footer != null) statusline.ultrafast_indicator_active = false;
+            if (t3_footer) |footer| {
+                statusline.ultrafast_indicator_active = false;
+                statusline.usage_meter = footer.usage_meter;
+            }
 
             const waiting_note: []const u8 = if (comptime @hasDecl(App, "hiddenAgentWaitingNote"))
                 app.hiddenAgentWaitingNote(waiting_note_buf)

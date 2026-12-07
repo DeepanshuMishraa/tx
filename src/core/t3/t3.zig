@@ -25,5 +25,6 @@ pub const activity = @import("activity.zig");
 pub const requests = @import("requests.zig");
 pub const thread_group = @import("thread_group.zig");
 pub const failure = @import("failure.zig");
+pub const usage_limits = @import("usage_limits.zig");
 
 pub const Outgoing = session.Outgoing;

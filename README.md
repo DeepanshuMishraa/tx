@@ -59,6 +59,8 @@ The first message gives T3 a title seed, so T3 names the thread as T3 Code does.
 
 `/errors off` hides the errors and warnings T3 reports, such as an MCP server that failed to start; `/errors on` shows them again. Tx remembers the choice. Tx's own connection errors always show and say what to do, for example when the T3 server isn't running.
 
+`/usage` shows the usage limits T3 reports for the selected model's provider, such as Claude's 5-hour session and weekly windows, as the share left and when each resets. `/widget on` adds a meter per window to the footer after the model and thinking level, refreshed every minute; `/widget off` hides it. Tx remembers the choice.
+
 ### Rex
 
 In a Rex terminal, Tx sets up the workspace:

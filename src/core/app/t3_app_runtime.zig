@@ -26,12 +26,19 @@ const max_follow_up_previews = 4;
 const max_follow_up_preview_bytes = 512;
 const FollowUp = t3.preference.FollowUp;
 const ErrorNotices = t3.preference.ErrorNotices;
+const UsageWidget = t3.preference.UsageWidget;
+const ui_render = @import("../../ui/render.zig");
+/// How often `/widget` reads the limits again. T3 checks them itself every
+/// few minutes, so a faster poll shows nothing newer.
+const usage_poll_interval: std.Io.Duration = .fromSeconds(60);
 
 pub const Footer = struct {
     model: []const u8 = "T3",
     effort: ?ReasoningEffort = null,
     connection_note: []const u8 = "",
     stream: types.StreamState = .{},
+    /// The selected provider's limits while `/widget` is on.
+    usage_meter: t3.usage_limits.Windows = .{},
 };
 
 const Config = struct {
@@ -135,7 +142,7 @@ const Action = union(enum) {
 const Settlement = enum { fresh_chat, exit };
 
 pub const Picker = struct {
-    pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up, error_notices, modes, approval, question };
+    pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up, error_notices, usage_widget, modes, approval, question };
 
     kind: Kind,
     prefix: []const u8,
@@ -200,6 +207,18 @@ pub const State = struct {
     pending_threads: ?Snapshot = null,
     discovery_error: ?anyerror = null,
     connection_failure: ?anyerror = null,
+    usage_failure: ?anyerror = null,
+    /// A one-time usage read has posted its result.
+    usage_read_done: bool = false,
+
+    /// Reads the provider catalog for its usage limits: once for `/usage`, or
+    /// every `usage_poll_interval` while `/widget` is on.
+    usage_poll: ?std.Io.Future(void) = null,
+    usage_poll_repeats: bool = false,
+    /// `/usage` waits for the next catalog to print.
+    usage_report_pending: bool = false,
+    /// The /widget choice; null until first read from the profile.
+    usage_widget: ?UsageWidget = null,
 
     refresh: ?std.Io.Future(void) = null,
     discovery: ?std.Io.Future(void) = null,
@@ -292,6 +311,7 @@ pub const State = struct {
             }
             if (self.defaultModel(cwd)) |model| {
                 view.model = model.model;
+                view.usage_meter = self.usageMeter(model.instanceId);
                 const catalog: t3.Catalog = .{ .config = self.catalog.?.value, .project_id = string(field(self.workspaceProject(cwd), "id")), .cwd = cwd };
                 const descriptor = reasoningDescriptor(catalog, model.instanceId, model.model);
                 const option_id = reasoningOptionId(descriptor);
@@ -321,6 +341,7 @@ pub const State = struct {
         const model = string(field(selection, "model"));
         if (model.len == 0) return view;
         view.model = model;
+        view.usage_meter = self.usageMeter(string(field(selection, "instanceId")));
         const descriptor = if (self.catalog) |snapshot|
             reasoningDescriptor(.{ .config = snapshot.value, .project_id = string(field(thread, "projectId")), .cwd = cwd }, string(field(selection, "instanceId")), model)
         else
@@ -344,6 +365,7 @@ pub const State = struct {
         const io = io_mod.getIo();
         if (self.refresh) |*future| future.cancel(io);
         if (self.discovery) |*future| future.cancel(io);
+        if (self.usage_poll) |*future| future.cancel(io);
         if (self.attached_thread) |id| alloc.free(id);
         if (self.pending_threads) |*snapshot| snapshot.deinit();
         if (self.threads) |*snapshot| snapshot.deinit();
@@ -407,7 +429,22 @@ pub const State = struct {
         self.pending_threads = null;
         const discovery_error = self.discovery_error;
         self.discovery_error = null;
+        const usage_failure = self.usage_failure;
+        self.usage_failure = null;
+        const usage_read_done = self.usage_read_done;
+        self.usage_read_done = false;
         self.mutex.unlock(io);
+
+        if (usage_read_done) {
+            if (self.usage_poll) |*future| future.await(io);
+            self.usage_poll = null;
+        }
+        const live_usage = self.usageWidget() == .on and !self.config.?.watch;
+        if (!live_usage and self.usage_poll != null and self.usage_poll_repeats) {
+            self.usage_poll.?.cancel(io);
+            self.usage_poll = null;
+        }
+        if (live_usage and self.usage_poll == null) try self.startUsagePoll(app.alloc, true);
 
         if (threads != null or discovery_error != null) {
             if (self.discovery) |*future| future.await(io);
@@ -432,6 +469,15 @@ pub const State = struct {
             self.catalog = value;
             if (self.follow_up == null) self.follow_up = value.follow_up;
             app.shell.render_requests.request(.footer);
+        }
+        if (self.usage_report_pending) {
+            if (catalog != null) {
+                self.usage_report_pending = false;
+                try self.writeUsage(app);
+            } else if (usage_failure) |err| {
+                self.usage_report_pending = false;
+                try report(app, "Couldn't read usage limits from T3", err);
+            }
         }
         if (projection) |value| {
             var previous = self.projection;
@@ -671,7 +717,7 @@ pub const State = struct {
             if (input.len == 0 or input[0] != '/') return null;
             var view: Picker = .{ .kind = .commands, .prefix = "" };
             const attached = self.config.?.thread_id.len != 0;
-            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/sound", "/help", "/quit" }) |command| {
+            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/sound", "/help", "/quit" }) |command| {
                 if (equal(command, "/threads") and attached) continue;
                 const thread_only = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
                 if (!attached and for (thread_only) |only| {
@@ -699,6 +745,15 @@ pub const State = struct {
             const current = self.errorNotices();
             view.add(@tagName(current), if (current == .on) "Show T3 errors (current)" else "Hide T3 errors (current)", argument);
             view.add(if (current == .on) "off" else "on", if (current == .on) "Hide T3 errors" else "Show T3 errors", argument);
+            if (view.count == 0) return null;
+            view.index = self.picker_index % view.count;
+            return view;
+        }
+        if (equal(name, "/widget")) {
+            var view: Picker = .{ .kind = .usage_widget, .prefix = input[0 .. command_end + 1] };
+            const current = self.usageWidget();
+            view.add(@tagName(current), if (current == .on) "Show usage in the footer (current)" else "Hide usage in the footer (current)", argument);
+            view.add(if (current == .on) "off" else "on", if (current == .on) "Hide usage in the footer" else "Show usage in the footer", argument);
             if (view.count == 0) return null;
             view.index = self.picker_index % view.count;
             return view;
@@ -756,7 +811,7 @@ pub const State = struct {
             const provider = catalog.provider(entry) orelse continue;
             if (!provider.available) continue;
             switch (kind) {
-                .threads, .commands, .follow_up, .error_notices, .modes, .approval, .question => unreachable,
+                .threads, .commands, .follow_up, .error_notices, .usage_widget, .modes, .approval, .question => unreachable,
                 .providers, .model_providers => view.add(provider.id, provider.label, query),
                 .models => {
                     if (!equal(provider.id, argument[0..model_group_end.?])) continue;
@@ -800,7 +855,7 @@ pub const State = struct {
 
     fn hasArguments(command: []const u8) bool {
         return equal(command, "/threads") or equal(command, "/provider") or
-            equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup") or equal(command, "/errors") or
+            equal(command, "/providers") or equal(command, "/model") or equal(command, "/new") or equal(command, "/effort") or equal(command, "/followup") or equal(command, "/errors") or equal(command, "/widget") or
             equal(command, "/mode") or equal(command, "/rename");
     }
 
@@ -896,6 +951,12 @@ pub const State = struct {
         if (trimmed.len == 0) return true;
         if (equal(trimmed, "/stop")) {
             if (!try self.stopActive(app)) try notice(app, "No active T3 turn.", false);
+            clearComposer(app);
+            return true;
+        }
+        // Local to Tx, so it works while T3 runs a turn.
+        if (equal(trimmed, "/usage")) {
+            try self.requestUsage(app);
             clearComposer(app);
             return true;
         }
@@ -1046,6 +1107,83 @@ pub const State = struct {
         return choice;
     }
 
+    /// The /widget choice, read from the profile the first time it's needed.
+    fn usageWidget(self: *State) UsageWidget {
+        if (self.usage_widget) |choice| return choice;
+        // An unreadable choice hides the meter, the default.
+        var buffer: [3 * std.Io.Dir.max_path_bytes]u8 = undefined;
+        var fixed = std.heap.FixedBufferAllocator.init(&buffer);
+        const choice = t3.preference.loadUsageWidget(fixed.allocator()) catch .off;
+        self.usage_widget = choice;
+        return choice;
+    }
+
+    /// The catalog entry for provider `instance_id`, if loaded.
+    fn providerEntry(self: *const State, instance_id: []const u8) ?Value {
+        const snapshot = self.catalog orelse return null;
+        for (array(field(snapshot.value, "providers"))) |entry| {
+            if (equal(string(field(entry, "instanceId")), instance_id)) return entry;
+        }
+        return null;
+    }
+
+    /// The footer's meters for `instance_id`: none while /widget is off or
+    /// T3 reports no limits for it.
+    fn usageMeter(self: *const State, instance_id: []const u8) t3.usage_limits.Windows {
+        if ((self.usage_widget orelse .off) == .off) return .{};
+        const entry = self.providerEntry(instance_id) orelse return .{};
+        const parsed = t3.usage_limits.parse(entry) orelse return .{};
+        return switch (parsed.limits) {
+            .windows => |windows| windows,
+            .unavailable => .{},
+        };
+    }
+
+    /// The provider of the thread's model, or of the model a fresh composer
+    /// would use.
+    fn selectedInstance(self: *const State, cwd: []const u8) ?[]const u8 {
+        if (self.config.?.thread_id.len != 0) {
+            const thread = field(if (self.projection) |snapshot| snapshot.value else .null, "thread");
+            const instance = string(field(field(thread, "modelSelection"), "instanceId"));
+            return if (instance.len != 0) instance else null;
+        }
+        return if (self.defaultModel(cwd)) |model| model.instanceId else null;
+    }
+
+    fn startUsagePoll(self: *State, alloc: Allocator, repeat: bool) !void {
+        self.usage_poll = try io_mod.getIo().concurrent(pollUsage, .{ self, alloc, io_mod.getIo(), self.config.?, repeat });
+        self.usage_poll_repeats = repeat;
+    }
+
+    /// `/usage`: reads the limits fresh unless the /widget poll keeps them
+    /// current, then prints them.
+    fn requestUsage(self: *State, app: anytype) !void {
+        if (self.usage_poll != null and self.usage_poll_repeats and self.catalog != null) return self.writeUsage(app);
+        self.usage_report_pending = true;
+        if (self.usage_poll == null) try self.startUsagePoll(app.alloc, false);
+    }
+
+    fn writeUsage(self: *State, app: anytype) !void {
+        const instance = self.selectedInstance(app.workspace_root) orelse {
+            try notice(app, "Pick a model with /model to see its provider's usage.", false);
+            return;
+        };
+        const entry = self.providerEntry(instance) orelse {
+            try notice(app, "T3 didn't list the selected provider. Try /usage again.", false);
+            return;
+        };
+        const name = string(field(entry, "displayName"));
+        const text = try ui_render.formatUsagePanel(
+            app.alloc,
+            if (name.len != 0) name else instance,
+            string(field(field(entry, "auth"), "label")),
+            t3.usage_limits.parse(entry),
+            io_mod.milliTimestamp(),
+        );
+        defer app.alloc.free(text);
+        try app.writeTranscript(text, true);
+    }
+
     /// Whether to draw a T3 `error` item or `system_notice`. With /errors off
     /// only `info` notices show; T3 treats a notice with no level as a warning.
     fn showsServerNotice(self: *State, kind: []const u8, item: Value) bool {
@@ -1188,6 +1326,20 @@ pub const State = struct {
                 try report(app, "Couldn't save the /errors choice (it applies until Tx exits)", err);
             };
             try notice(app, if (choice == .on) "T3 errors and warnings show in the transcript." else "T3 errors and warnings are hidden. Use /errors on to show them.", false);
+            clearComposer(app);
+            return;
+        }
+        if (equal(name, "/widget")) {
+            const choice = UsageWidget.parseName(argument) orelse {
+                try notice(app, "Use /widget on or /widget off.", false);
+                return;
+            };
+            self.usage_widget = choice;
+            t3.preference.saveUsageWidget(app.alloc, choice) catch |err| {
+                try report(app, "Couldn't save the /widget choice (it applies until Tx exits)", err);
+            };
+            if (choice == .off) try notice(app, "Usage meters are hidden. Use /widget on to show them.", false);
+            app.shell.render_requests.request(.footer);
             clearComposer(app);
             return;
         }
@@ -1811,6 +1963,38 @@ fn followThread(self: *State, alloc: Allocator, io: std.Io, config: Config) !voi
         }
     }
     if (!received_projection) return error.MissingT3ThreadSnapshot;
+}
+
+fn pollUsage(self: *State, alloc: Allocator, io: std.Io, config: Config, repeat: bool) void {
+    while (true) {
+        const result = fetchCatalog(alloc, io, config);
+        self.mutex.lockUncancelable(io);
+        if (result) |catalog| {
+            if (self.pending_catalog) |*previous| previous.deinit();
+            self.pending_catalog = catalog;
+        } else |err| {
+            if (err == error.Canceled) {
+                self.mutex.unlock(io);
+                return;
+            }
+            self.usage_failure = err;
+        }
+        if (!repeat) self.usage_read_done = true;
+        self.mutex.unlock(io);
+        shell_runtime.wakeLoop();
+        if (!repeat) return;
+        io.sleep(usage_poll_interval, .awake) catch return;
+    }
+}
+
+fn fetchCatalog(alloc: Allocator, io: std.Io, config: Config) !Snapshot {
+    var scratch = std.heap.ArenaAllocator.init(alloc);
+    defer scratch.deinit();
+    var client: std.http.Client = .{ .allocator = alloc, .io = io };
+    defer client.deinit();
+    const endpoint = try connection.read(scratch.allocator(), &client, config.origin, config.token_file);
+    defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
+    return readCatalog(alloc, &client, endpoint);
 }
 
 fn copySelection(alloc: Allocator, selection: t3.ModelSelection) !t3.ModelSelection {

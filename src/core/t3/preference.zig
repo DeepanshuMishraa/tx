@@ -111,3 +111,40 @@ pub fn saveErrorNotices(alloc: Allocator, choice: ErrorNotices) !void {
     try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
     try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
 }
+
+/// Whether the footer shows the selected provider's usage limits as meters
+/// beside the model and thinking level. Off until `/widget on`.
+pub const UsageWidget = enum {
+    on,
+    off,
+
+    pub fn parseName(name: []const u8) ?UsageWidget {
+        return std.meta.stringToEnum(UsageWidget, std.mem.trim(u8, name, " \t\r\n"));
+    }
+};
+
+fn usageWidgetPath(alloc: Allocator) ![]const u8 {
+    const profile = (try profiles.activeRoot(alloc, io_mod.homeDir())) orelse return error.T3ProfileUnavailable;
+    defer alloc.free(profile);
+    return std.Io.Dir.path.join(alloc, &.{ profile, "t3", "usage-widget" });
+}
+
+/// The saved choice, or `off` when none is saved.
+pub fn loadUsageWidget(alloc: Allocator) !UsageWidget {
+    const file = try usageWidgetPath(alloc);
+    defer alloc.free(file);
+    const bytes = switch (io_mod.readRegularFile(alloc, file, 32)) {
+        .bytes => |bytes| bytes,
+        .missing => return .off,
+        .too_large, .unreadable => return error.InvalidT3UsageWidgetPreference,
+    };
+    defer alloc.free(bytes);
+    return UsageWidget.parseName(bytes) orelse error.InvalidT3UsageWidgetPreference;
+}
+
+pub fn saveUsageWidget(alloc: Allocator, choice: UsageWidget) !void {
+    const file = try usageWidgetPath(alloc);
+    defer alloc.free(file);
+    try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
+    try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
+}

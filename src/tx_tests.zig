@@ -321,6 +321,64 @@ test "settledOverride wins over the settled fields" {
     try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settledOverride\":\"settled\"}")));
 }
 
+// --- /usage and /widget ---
+
+const usage_limits = t3.usage_limits;
+
+test "usage limits list the session window before the weekly one, as % left" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const provider = try parse(arena.allocator(),
+        \\{"instanceId":"claudeAgent","usageLimits":{"checkedAt":"2026-12-07T14:58:12.955Z","windows":[
+        \\{"id":"seven_day","kind":"weekly","label":"Weekly","usedPercent":65,"resetsAt":"2026-12-09T01:00:00.245Z","windowDurationMins":10080},
+        \\{"id":"five_hour","kind":"session","label":"Session","usedPercent":4.4,"resetsAt":"2026-12-07T15:40:00.245Z","windowDurationMins":300}]}}
+    );
+    const report = usage_limits.parse(provider) orelse return error.TestExpectedLimits;
+    const windows = switch (report.limits) {
+        .windows => |*windows| windows.slice(),
+        .unavailable => return error.TestExpectedWindows,
+    };
+    try testing.expectEqual(@as(usize, 2), windows.len);
+    try testing.expectEqual(usage_limits.Kind.session, windows[0].kind);
+    try testing.expectEqual(@as(u8, 96), windows[0].remainingPercent());
+    try testing.expectEqual(@as(u8, 35), windows[1].remainingPercent());
+    var label: [16]u8 = undefined;
+    try testing.expectEqualStrings("5h", windows[0].shortLabel(&label));
+    try testing.expectEqualStrings("week", windows[1].shortLabel(&label));
+    try testing.expectEqual(@as(?i64, 1796658000245), windows[0].resets_at_ms);
+}
+
+test "usage limits say why a provider has none" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqual(@as(?usage_limits.Report, null), usage_limits.parse(try parse(a, "{\"instanceId\":\"cursor\"}")));
+    const unsupported = usage_limits.parse(try parse(a, "{\"usageLimits\":{\"windows\":[],\"unavailable\":{\"reason\":\"unsupported\"}}}")) orelse return error.TestExpectedLimits;
+    try testing.expectEqualStrings("This account has no subscription limits.", unsupported.limits.unavailable);
+}
+
+test "T3 timestamps parse to Unix milliseconds" {
+    try testing.expectEqual(@as(?i64, 0), usage_limits.parseTimestamp("1970-01-01T00:00:00Z"));
+    try testing.expectEqual(@as(?i64, 951782400500), usage_limits.parseTimestamp("2000-02-29T00:00:00.5Z"));
+    try testing.expectEqual(@as(?i64, null), usage_limits.parseTimestamp("2026-12-07 15:40:00"));
+    try testing.expectEqual(@as(?i64, null), usage_limits.parseTimestamp("2026-13-07T15:40:00Z"));
+}
+
+test "reset times read as minutes, hours or days" {
+    var out: [32]u8 = undefined;
+    const minute = std.time.ms_per_min;
+    try testing.expectEqualStrings("42m", usage_limits.formatDuration(&out, 0, 42 * minute));
+    try testing.expectEqualStrings("3h 5m", usage_limits.formatDuration(&out, 0, 185 * minute));
+    try testing.expectEqualStrings("1d 10h", usage_limits.formatDuration(&out, 0, (34 * 60 + 20) * minute));
+    try testing.expectEqualStrings("now", usage_limits.formatDuration(&out, 10, 5));
+}
+
+test "/widget takes on or off" {
+    try testing.expectEqual(t3.preference.UsageWidget.on, t3.preference.UsageWidget.parseName(" on\n").?);
+    try testing.expectEqual(t3.preference.UsageWidget.off, t3.preference.UsageWidget.parseName("off").?);
+    try testing.expectEqual(@as(?t3.preference.UsageWidget, null), t3.preference.UsageWidget.parseName("maybe"));
+}
+
 // --- Rex plugin install ---
 
 test "Rex's config path follows REX_CONFIG, then XDG, then HOME" {

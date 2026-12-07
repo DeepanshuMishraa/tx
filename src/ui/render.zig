@@ -3,6 +3,7 @@ const build_options = @import("build_options");
 const display_width = @import("../core/shared/display_width.zig");
 const text_utils = @import("../core/shared/text_utils.zig");
 const types = @import("../core/shared/types.zig");
+const usage_limits = @import("../core/t3/usage_limits.zig");
 const assistant_presentation = @import("../core/agent/assistant_presentation.zig");
 const theme_detection = @import("terminal/theme_detection.zig");
 const theme_protocol = @import("terminal/theme_protocol.zig");
@@ -251,7 +252,96 @@ pub const StatuslineItems = struct {
     session_title: ?[]const u8 = null,
     /// The main agent's running monitors, shown as "1 monitor" or "2 monitors".
     monitor_count: usize = 0,
+    /// The selected provider's limits, shown after the thinking level while
+    /// `/widget` is on. Labels belong to the T3 catalog.
+    usage_meter: usage_limits.Windows = .{},
 };
+
+const meter_cells = 6;
+const panel_cells = 24;
+
+/// Green while plenty is left, amber under 30%, red under 10%.
+fn usageStyle(remaining: u8) []const u8 {
+    if (remaining < 10) return if (truecolor_enabled) "\x1b[38;2;229;72;77m" else "\x1b[38;5;167m";
+    if (remaining < 30) return if (truecolor_enabled) "\x1b[38;2;245;165;36m" else "\x1b[38;5;214m";
+    return if (truecolor_enabled) "\x1b[38;2;48;164;108m" else "\x1b[38;5;35m";
+}
+
+/// A bar of `cells` cells filled for the share left, then `resume_style`.
+fn writeUsageBar(writer: *std.Io.Writer, remaining: u8, cells: usize, resume_style: []const u8) !void {
+    const filled = (@as(usize, remaining) * cells + 50) / 100;
+    try writer.writeAll(usageStyle(remaining));
+    for (0..filled) |_| try writer.writeAll("━");
+    try writer.writeAll(dim_style);
+    for (filled..cells) |_| try writer.writeAll("━");
+    try writer.writeAll(resume_style);
+}
+
+/// One footer meter, such as "5h ━━━━━━ 96%": the share left.
+fn usageMeterSegment(window: usage_limits.Window, out: []u8) []const u8 {
+    var writer: std.Io.Writer = .fixed(out);
+    var label_buf: [32]u8 = undefined;
+    var safe_label_buf: [64]u8 = undefined;
+    const label = text_utils.writeTerminalSafePrefix(&safe_label_buf, window.shortLabel(&label_buf));
+    const remaining = window.remainingPercent();
+    writer.print("{s} ", .{label}) catch return "";
+    writeUsageBar(&writer, remaining, meter_cells, statusline_style) catch return "";
+    writer.print(" {s}{d}%{s}", .{ usageStyle(remaining), remaining, statusline_style }) catch return "";
+    return writer.buffered();
+}
+
+/// `/usage`: the limits T3 reports for `provider` (its name and plan) as one
+/// bar per window, with what is left and when it resets.
+pub fn formatUsagePanel(
+    alloc: std.mem.Allocator,
+    provider: []const u8,
+    plan: []const u8,
+    report: ?usage_limits.Report,
+    now_ms: i64,
+) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(alloc);
+    errdefer out.deinit();
+    const writer = &out.writer;
+    var safe_buf: [256]u8 = undefined;
+    try writer.print("{s}{s}{s}", .{ bold_style, text_utils.writeTerminalSafePrefix(&safe_buf, provider), reset_style });
+    if (plan.len != 0) try writer.print("{s} · {s}{s}", .{ dim_style, text_utils.writeTerminalSafePrefix(&safe_buf, plan), reset_style });
+    try writer.writeAll("\n");
+    const shown = report orelse {
+        try writer.print("{s}T3 reports no usage limits for this provider.{s}\n\n", .{ dim_style, reset_style });
+        return out.toOwnedSlice();
+    };
+    switch (shown.limits) {
+        .unavailable => |message| try writer.print("{s}{s}{s}\n", .{ dim_style, text_utils.writeTerminalSafePrefix(&safe_buf, message), reset_style }),
+        .windows => |*windows| {
+            var label_width: usize = 0;
+            for (windows.slice()) |window| label_width = @max(label_width, display_width.visibleWidth(window.label));
+            for (windows.slice()) |window| {
+                const label = text_utils.writeTerminalSafePrefix(&safe_buf, if (window.label.len != 0) window.label else @tagName(window.kind));
+                try writer.writeAll("  ");
+                try writer.writeAll(label);
+                for (display_width.visibleWidth(label)..label_width + 2) |_| try writer.writeAll(" ");
+                const remaining = window.remainingPercent();
+                try writeUsageBar(writer, remaining, panel_cells, reset_style);
+                try writer.print("  {s}{d:>3}% left{s}", .{ usageStyle(remaining), remaining, reset_style });
+                if (window.resets_at_ms) |at| {
+                    var duration_buf: [32]u8 = undefined;
+                    try writer.print("{s}  resets in {s}{s}", .{ dim_style, usage_limits.formatDuration(&duration_buf, now_ms, at), reset_style });
+                }
+                try writer.writeAll("\n");
+            }
+        },
+    }
+    if (shown.checked_at_ms) |checked| {
+        var duration_buf: [32]u8 = undefined;
+        if (now_ms - checked < std.time.ms_per_min) {
+            try writer.print("{s}  checked just now{s}\n", .{ dim_style, reset_style });
+        } else {
+            try writer.print("{s}  checked {s} ago{s}\n", .{ dim_style, usage_limits.formatDuration(&duration_buf, checked, now_ms), reset_style });
+        }
+    }
+    try writer.writeAll("\n");
+    return out.toOwnedSlice();
+}
 
 /// Cell budget for the session title segment. The title is capped at 8 words
 /// upstream, so this only bounds pathological single-word titles.
@@ -453,6 +543,10 @@ fn appendSessionStatusSegments(
     appendStatusSegment(out, end, statusModelLabel(model, &model_buf, &safe_model_buf));
     if (model_supports_effort and !effort.isDefault()) {
         appendStatusSegment(out, end, effort.displayLabel());
+    }
+    for (statusline.usage_meter.slice()) |window| {
+        var meter_buf: [192]u8 = undefined;
+        appendStatusSegment(out, end, usageMeterSegment(window, &meter_buf));
     }
     if (statusline.ultrafast_indicator_active) {
         const marker_style = if (truecolor_enabled) "\x1b[38;2;255;204;0m" else "\x1b[38;5;220m";
