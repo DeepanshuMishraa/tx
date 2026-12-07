@@ -41,7 +41,10 @@ end
 -- The group a header row's id names, or nil for a thread's id.
 function M.header_group(id)
   if type(id) ~= "string" then return nil end
-  return tonumber(id:match("^group:(%d+)$"))
+  -- Rex's Lua rejects tonumber(nil), so a thread's id returns here.
+  local digits = id:match("^group:(%d+)$")
+  if digits == nil then return nil end
+  return tonumber(digits)
 end
 
 -- The picker rows for `threads` (`tx threads --json`, already ordered by
