@@ -47,7 +47,20 @@ fn typedLoginServer(arena: Allocator, args: []const []const u8) Allocator.Error!
 /// the user approved or rejected, read the way `loadNativeConfigs` in
 /// `src/builtins/mcp.zig` reads them. A file fx can't read hashes as its
 /// error, so a lasting problem changes the stamp once, not at every check.
-fn configStamp(alloc: Allocator, home: ?[]const u8, workspace_root: []const u8) u64 {
+fn configStamp(alloc: Allocator, home: ?[]const u8, workspace_root: []const u8) ConfigStamp {
+    // The low bit is always set so no hash reads as `unread`.
+    return @fromBackingInt(@intCast(configHash(alloc, home, workspace_root) | 1));
+}
+
+/// A `configStamp`, or `unread` before the first load. One word with no
+/// padding: an optional's padding can hold stale stack bytes, which the
+/// debug check `checkNoPointerIntoInitLocal` takes for a dangling pointer.
+const ConfigStamp = enum(u64) {
+    unread = 0,
+    _,
+};
+
+fn configHash(alloc: Allocator, home: ?[]const u8, workspace_root: []const u8) u64 {
     var h: std.hash.Wyhash = .init(0);
     if (home) |dir| stampFile(alloc, &h, readProfileConfig(alloc, dir));
     stampFile(alloc, &h, workspace_config.readFile(alloc, workspace_root));
@@ -119,7 +132,7 @@ pub const State = struct {
     host_reload_requested: std.atomic.Value(bool) = .init(false),
     /// The config files as of the last load (`configStamp`), so a change made
     /// outside this session is noticed the next time it uses MCP.
-    host_config_stamp: ?u64 = null,
+    host_config_stamp: ConfigStamp = .unread,
     /// The `/mcp` menu; what it shows of the servers,
     /// rebuilt on the UI thread while it's open; and the open server's tools.
     host_menu: mcp_menu.State = .{},
@@ -209,7 +222,7 @@ pub const State = struct {
         if (!requested and check == .requested) return false;
         // Read before the load, as in `loadHost`.
         const stamp = configStamp(alloc, home, workspace_root);
-        if (!requested) if (self.host_config_stamp) |last| if (last == stamp) return false;
+        if (!requested and self.host_config_stamp == stamp) return false;
         self.host_config_stamp = stamp;
         debug_trace.logf("mcp", "MCP config loaded again reason={s}", .{if (requested) "mcp_command" else "config_files_changed"});
         self.reloadHost(alloc, workspace_root, registry) catch |err| {

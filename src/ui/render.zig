@@ -255,6 +255,22 @@ pub const StatuslineItems = struct {
     /// The selected provider's limits, shown after the thinking level while
     /// `/widget` is on. Labels belong to the T3 catalog.
     usage_meter: usage_limits.Windows = .{},
+    /// The T3 permission mode, shown before the meters while `/widget` is on.
+    mode_badge: ?ModeBadge = null,
+};
+
+pub const ModeBadge = struct {
+    label: []const u8,
+    /// How much runs without asking: green, amber, or red for never asking.
+    risk: enum { asks, partly, never_asks },
+
+    fn style(self: ModeBadge) []const u8 {
+        return switch (self.risk) {
+            .asks => usageStyle(100),
+            .partly => usageStyle(20),
+            .never_asks => usageStyle(0),
+        };
+    }
 };
 
 const meter_cells = 6;
@@ -543,6 +559,10 @@ fn appendSessionStatusSegments(
     appendStatusSegment(out, end, statusModelLabel(model, &model_buf, &safe_model_buf));
     if (model_supports_effort and !effort.isDefault()) {
         appendStatusSegment(out, end, effort.displayLabel());
+    }
+    if (statusline.mode_badge) |badge| {
+        var badge_buf: [96]u8 = undefined;
+        appendStatusSegment(out, end, std.fmt.bufPrint(&badge_buf, "{s}{s}{s}", .{ badge.style(), badge.label, statusline_style }) catch "");
     }
     for (statusline.usage_meter.slice()) |window| {
         var meter_buf: [192]u8 = undefined;

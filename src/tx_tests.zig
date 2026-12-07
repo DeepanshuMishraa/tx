@@ -321,6 +321,43 @@ test "settledOverride wins over the settled fields" {
     try testing.expectEqual(thread_group.Group.settled, thread_group.of(try parse(a, "{\"status\":\"completed\",\"settledOverride\":\"settled\"}")));
 }
 
+// --- effort ---
+
+test "Claude's `effort` option is the model's thinking level, as Codex's `reasoningEffort` is" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const options = try parse(arena.allocator(),
+        \\[{"id":"effort","label":"Reasoning","type":"select","options":[{"id":"low"},{"id":"medium","isDefault":true},{"id":"high"}]},
+        \\{"id":"fastMode","label":"Fast Mode","type":"boolean"}]
+    );
+    const model: t3.Model = .{ .id = "claude-opus-5-5", .label = "Claude Opus 5.5", .options = options.array.items };
+    const descriptor = model.reasoning() orelse return error.TestExpectedEffort;
+    try testing.expectEqualStrings("medium", t3.reasoningDefault(descriptor));
+}
+
+test "any provider's thinking level is found by its id or its label" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{
+        // Cursor
+        \\[{"id":"fastMode","type":"boolean"},{"id":"reasoning","label":"Reasoning","type":"select","options":[{"id":"high","isDefault":true}]}]
+        ,
+        // Pi
+        \\[{"id":"thinking","label":"Thinking","type":"select","options":[{"id":"off"},{"id":"high","isDefault":true}]}]
+        ,
+        // A provider Tx doesn't know, labeled for people
+        \\[{"id":"speed","label":"Speed","type":"select","options":[{"id":"fast"}]},{"id":"depth","label":"Effort","type":"select","options":[{"id":"high","isDefault":true}]}]
+        ,
+    }) |json| {
+        const model: t3.Model = .{ .id = "m", .label = "m", .options = (try parse(a, json)).array.items };
+        const descriptor = model.reasoning() orelse return error.TestExpectedEffort;
+        try testing.expectEqualStrings("high", t3.reasoningDefault(descriptor));
+    }
+    const plain: t3.Model = .{ .id = "m", .label = "m", .options = (try parse(a, "[{\"id\":\"serviceTier\",\"label\":\"Speed\",\"type\":\"select\"}]")).array.items };
+    try testing.expectEqual(@as(?Value, null), plain.reasoning());
+}
+
 // --- /usage and /widget ---
 
 const usage_limits = t3.usage_limits;

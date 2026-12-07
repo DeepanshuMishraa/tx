@@ -67,14 +67,29 @@ pub const Model = struct {
     label: []const u8,
     options: []const Value,
 
+    /// The model's thinking-level choice, whatever its provider calls it.
     pub fn reasoning(self: Model) ?Value {
         for (self.options) |option| {
             if (!matches(field(option, "type"), "select")) continue;
-            if (matches(field(option, "role"), "reasoning") or matches(field(option, "id"), "reasoningEffort")) return option;
+            if (matches(field(option, "role"), "reasoning")) return option;
+            const id = text(field(option, "id")) orelse continue;
+            for (reasoning_ids) |known| if (std.mem.eql(u8, id, known)) return option;
+        }
+        // A provider with its own id still labels the choice for people.
+        for (self.options) |option| {
+            if (!matches(field(option, "type"), "select")) continue;
+            const label = text(field(option, "label")) orelse continue;
+            for (reasoning_labels) |known| if (std.ascii.eqlIgnoreCase(label, known)) return option;
         }
         return null;
     }
 };
+
+/// The ids T3's own client treats as the thinking level (`reasoningEffort`
+/// for Codex and Grok, `effort` for Claude, `reasoning` for Cursor), plus
+/// `thinking` for Pi.
+const reasoning_ids = [_][]const u8{ "reasoningEffort", "effort", "reasoning", "variant", "reasoning_effort", "thinking_level", "thinking" };
+const reasoning_labels = [_][]const u8{ "Reasoning", "Effort", "Thinking", "Reasoning Effort", "Thinking Level" };
 
 pub fn reasoningDefault(descriptor: Value) []const u8 {
     const current = text(field(descriptor, "currentValue"));

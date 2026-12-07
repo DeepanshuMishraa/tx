@@ -39,7 +39,18 @@ pub const Footer = struct {
     stream: types.StreamState = .{},
     /// The selected provider's limits while `/widget` is on.
     usage_meter: t3.usage_limits.Windows = .{},
+    /// The permission mode while `/widget` is on.
+    mode_badge: ?ui_render.ModeBadge = null,
 };
+
+fn modeBadge(mode: t3.RuntimeMode) ui_render.ModeBadge {
+    return switch (mode) {
+        .@"approval-required" => .{ .label = "ask", .risk = .asks },
+        .@"auto-accept-edits" => .{ .label = "accept edits", .risk = .partly },
+        .auto => .{ .label = "auto", .risk = .partly },
+        .@"full-access" => .{ .label = "never ask", .risk = .never_asks },
+    };
+}
 
 const Config = struct {
     origin: []const u8,
@@ -312,6 +323,7 @@ pub const State = struct {
             if (self.defaultModel(cwd)) |model| {
                 view.model = model.model;
                 view.usage_meter = self.usageMeter(model.instanceId);
+                if (self.usage_widget == .on) view.mode_badge = modeBadge(self.runtime_mode);
                 const catalog: t3.Catalog = .{ .config = self.catalog.?.value, .project_id = string(field(self.workspaceProject(cwd), "id")), .cwd = cwd };
                 const descriptor = reasoningDescriptor(catalog, model.instanceId, model.model);
                 const option_id = reasoningOptionId(descriptor);
@@ -342,6 +354,7 @@ pub const State = struct {
         if (model.len == 0) return view;
         view.model = model;
         view.usage_meter = self.usageMeter(string(field(selection, "instanceId")));
+        if (self.usage_widget == .on) view.mode_badge = modeBadge(t3.RuntimeMode.parse(string(field(thread, "runtimeMode"))) orelse self.runtime_mode);
         const descriptor = if (self.catalog) |snapshot|
             reasoningDescriptor(.{ .config = snapshot.value, .project_id = string(field(thread, "projectId")), .cwd = cwd }, string(field(selection, "instanceId")), model)
         else

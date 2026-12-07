@@ -979,6 +979,7 @@ pub fn Runtime(comptime App: type) type {
             if (t3_footer) |footer| {
                 statusline.ultrafast_indicator_active = false;
                 statusline.usage_meter = footer.usage_meter;
+                statusline.mode_badge = footer.mode_badge;
             }
 
             const waiting_note: []const u8 = if (comptime @hasDecl(App, "hiddenAgentWaitingNote"))
