@@ -73,12 +73,16 @@ pub fn enableForTerminal(colors: bool) void {
 }
 
 /// kitty and Ghostty, and terminals built on libghostty, draw Unicode
-/// placeholders. A multiplexer would need each sequence wrapped for
-/// passthrough and keeps no images in its own scrollback, so it gets badges.
+/// placeholders. Rex runs libghostty in its server and names itself with
+/// TERM_PROGRAM=rex and a plain TERM. tmux, screen, and zellij would need
+/// each sequence wrapped for passthrough and keep no images in their own
+/// scrollback, so they get badges.
 pub fn supportedFor(env: Environment) bool {
     if (nonEmpty(env.tmux) or nonEmpty(env.sty) or nonEmpty(env.zellij)) return false;
     if (eql(env.term, "xterm-kitty") or eql(env.term, "xterm-ghostty")) return true;
-    if (eql(env.term_program, "kitty") or eql(env.term_program, "ghostty")) return true;
+    for ([_][]const u8{ "kitty", "ghostty", "rex" }) |name| {
+        if (eql(env.term_program, name)) return true;
+    }
     return nonEmpty(env.kitty_window_id) or nonEmpty(env.ghostty_resources_dir);
 }
 
@@ -242,6 +246,7 @@ test "supportedFor names kitty, Ghostty, and libghostty terminals outside multip
     try std.testing.expect(supportedFor(.{ .term = "xterm-kitty" }));
     try std.testing.expect(supportedFor(.{ .term = "xterm-ghostty" }));
     try std.testing.expect(supportedFor(.{ .term_program = "ghostty" }));
+    try std.testing.expect(supportedFor(.{ .term = "xterm-256color", .term_program = "rex" }));
     try std.testing.expect(supportedFor(.{ .ghostty_resources_dir = "/Applications/Ghostty.app/Contents/Resources/ghostty" }));
     try std.testing.expect(!supportedFor(.{ .term = "xterm-256color", .term_program = "Apple_Terminal" }));
     try std.testing.expect(!supportedFor(.{ .term = "xterm-ghostty", .tmux = "/tmp/tmux-501/default,1,0" }));
