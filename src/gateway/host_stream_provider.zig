@@ -280,21 +280,6 @@ pub fn readErrorBody(
     return readBody(alloc, transport, handle, max_error_body_bytes, request.cancel_flag, request.deadline, request.cooperative_pulse);
 }
 
-/// The failure for a request the provider refused, from the `body` that
-/// `readErrorBody` read, which this takes over. The body can quote the
-/// credential the request sent, so the detail masks it as the direct paths'
-/// details do, and the raw body goes back wiped. The result owns the detail.
-pub fn refusedFailure(alloc: Allocator, opened: OpenedPost, request: stream_provider.ModelRequest, body: []u8) Allocator.Error!stream_provider.Result {
-    const kind = gateway_client.httpFailureKind(alloc, .fromHttpStatus(opened.status), body);
-    return .{ .failed = .{
-        .kind = kind,
-        .http_status = opened.status,
-        .detail = try chat_completions_protocol.redactOwnedErrorBody(alloc, body, request.credential.secret()),
-        .retry_after_seconds = opened.retry_after_seconds,
-        .ownership = .owned,
-    } };
-}
-
 pub const ReadFailure = error{ Timeout, Cancelled, HostStreamFailed };
 
 /// Names why a `HostStreamReader` stopped with `error.ReadFailed`.

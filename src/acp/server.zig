@@ -1251,15 +1251,6 @@ pub fn run(alloc: Allocator, cfg: Config) !void {
     return serve(alloc, cfg, jsonrpc.Reader.init(), jsonrpc.Writer.init(), true);
 }
 
-pub fn runWithTransport(
-    alloc: Allocator,
-    cfg: Config,
-    reader_value: jsonrpc.Reader,
-    writer_value: jsonrpc.Writer,
-) !void {
-    return serve(alloc, cfg, reader_value, writer_value, false);
-}
-
 fn serve(
     alloc: Allocator,
     cfg: Config,

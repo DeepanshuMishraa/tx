@@ -494,17 +494,6 @@ pub fn setRawEnviron(raw: RawEnviron) void {
     global_libc_environ = false;
 }
 
-/// Reads the environment from libc at each use, for a library loaded into a
-/// process whose host can change the environment at any time. Growing the
-/// environment lets libc move its array and free the old one, so no pointer
-/// to it is kept between uses.
-pub fn setLibcEnviron() void {
-    global_environ = null;
-    global_environ_block = null;
-    global_raw_environ = null;
-    global_libc_environ = true;
-}
-
 /// Test-only: removes the installed environment, returning to the state a
 /// test binary starts in. `getenv` then finds nothing, as with an empty map,
 /// but child processes inherit the test runner's environment instead of none.

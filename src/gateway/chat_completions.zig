@@ -54,14 +54,6 @@ fn model_catalog_provider(definition: *const definitions.Definition) catalog.Pro
     };
 }
 
-/// The models the definition declares, with no request of its own: for a
-/// host that owns the network and refuses `fetch_models`. Borrows the
-/// definition, which must outlive the provider.
-pub fn declared_model_catalog_provider(definition: *const definitions.Definition) catalog.Provider {
-    const context: *anyopaque = @ptrCast(@constCast(definition));
-    return .{ .context = context, .fetch_fn = fetch_declared_catalog, .lookup_capabilities_fn = lookup_capabilities, .provider_id = bound_identity(definition) };
-}
-
 fn definition_at(raw: ?*anyopaque) *const definitions.Definition {
     return @ptrCast(@alignCast(raw.?));
 }
@@ -223,11 +215,6 @@ fn fetch_catalog(raw: ?*anyopaque, alloc: Allocator, input: catalog.FetchInput) 
         return .{ .failure = .{ .category = .cancellation } };
     }
     return .{ .catalog = loaded.entries };
-}
-
-fn fetch_declared_catalog(raw: ?*anyopaque, alloc: Allocator, input: catalog.FetchInput) Allocator.Error!catalog.ProviderResult {
-    if (input.cancel_flag) |flag| if (flag.load(.seq_cst)) return .{ .failure = .{ .category = .cancellation } };
-    return .{ .catalog = try declared_entries(definition_at(raw), alloc) };
 }
 
 const LoadedModels = struct {

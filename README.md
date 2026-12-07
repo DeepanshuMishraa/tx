@@ -4,8 +4,6 @@ Tx is a T3 Code terminal client forked from [Vercel Labs FX](https://github.com/
 
 Tx is a minimal terminal application that still comes with batteries included. It's one native binary written in Zig, so there is no runtime to install, and it runs the same on your laptop, in CI, or inside an agent sandbox. Its output is closer to a Unix shell than an IDE, because the conversation prints into your terminal's scrollback instead of filling the screen.
 
-Tx inherits FX’s scripting and embedding surfaces. Scripts call it with `tx ask`, editors connect over the Agent Client Protocol (ACP), and JavaScript apps run the same agent core through [libfx](sdk/README.md) with their own tools. Skills, MCP servers, and your project's `AGENTS.md` add to what the agent knows and can do.
-
 ## Features inherited from FX
 
 - **Small and fast**: a single native Zig binary with no runtime to install. Stable releases for Apple silicon must fit under a fixed size limit.
@@ -70,22 +68,6 @@ In a Rex terminal, Tx sets up the workspace:
 
 Run `tx rex install`, then `rex config reload`, to add **Tx: Threads…** to Rex's command palette. It lists the project's threads in the same three groups. Choose one to switch to its tab, or to open it in a new tab when no tab shows it. `tx rex uninstall` removes it.
 
-## Embed and extend
-
-| Surface | Use it for |
-| --- | --- |
-| <code>tx&nbsp;ask</code> | One request from a script or CI job. `--json` returns structured output, and `--resume` continues a saved session. |
-| <code>tx&nbsp;acp</code> | Editors and other [Agent Client Protocol](https://fx.sh/docs/using-fx/acp) clients, over stdio. |
-| [libfx](https://www.npmjs.com/package/libfx) | The agent core as a JavaScript library, built as a native Node.js addon and as WebAssembly. `createFxAgent()` runs an agent with your own tools, MCP clients, and skills, and `createFxTerminal()` embeds the fx terminal. |
-
-The [libfx README](sdk/README.md) and the [libfx docs](https://fx.sh/docs/lib) cover the API. The WebAssembly build is experimental.
-
-The CLI also picks up these extensions:
-
-- **Skills**: fx loads skills from `.fx/skills` and `~/.fx/skills`, and from the folders other agents use, such as `.claude/skills` and `.agents/skills`. The model sees each skill's name and description and reads the full instructions only when it needs them, so installed skills take little room in the context ([skills](https://fx.sh/docs/capabilities/skills)).
-- **MCP servers**: `/mcp add slack` sets up Slack, and `tx mcp` manages servers from your terminal. A server's tool schemas load when the model looks for them ([MCP](https://fx.sh/docs/capabilities/mcp)).
-- **Project instructions**: fx follows the `AGENTS.md` in your project, nested `AGENTS.md` files for the directories they cover, and `~/.fx/AGENTS.md` for your own instructions across projects ([project instructions](https://fx.sh/docs/configure-fx/project-instructions)).
-
 ## Documentation
 
 The manual at [fx.sh/docs](https://fx.sh/docs) covers models, permissions, configuration, skills, MCP, sessions, and every CLI and slash command.
@@ -134,7 +116,6 @@ fx/
 │   ├── gateway/     model provider transport
 │   ├── mcp/         MCP engine
 │   └── acp/         Agent Client Protocol server
-└── sdk/             libfx, the JavaScript library
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. It covers verification, CI, and PR labels. If a coding agent is helping you, point it at [For coding agents](#for-coding-agents).
