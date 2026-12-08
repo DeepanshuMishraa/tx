@@ -108,19 +108,17 @@ pub const SummaryStyle = struct {
     kind_colors: bool = false,
 };
 
-/// The marker color of `row`, or "" when the style colors no kinds.
-fn rowKindStyle(row: *const StoryRow, style: SummaryStyle) []const u8 {
-    if (!style.kind_colors) return "";
-    const record = row.detail orelse return "";
-    return ui_render.toolKindStyle(record.activity_kind, storyCallFailed(row.detail));
-}
-
-/// `glyph` in the row's kind color, then the text style again; "<glyph> " as
-/// is when the row has no color.
-fn kindLead(scratch: std.mem.Allocator, row: *const StoryRow, glyph: []const u8, style: SummaryStyle) ![]const u8 {
-    const color = rowKindStyle(row, style);
-    if (color.len == 0) return std.mem.concat(scratch, u8, &.{ glyph, " " });
-    return std.mem.concat(scratch, u8, &.{ color, glyph, style.reset_style, style.text_style, " " });
+/// `style` with the row's marker and text in its kind color
+/// (`ui_render.toolKindStyle`), or `style` as is when it colors no kinds.
+fn kindRowStyle(row: *const StoryRow, style: SummaryStyle) SummaryStyle {
+    if (!style.kind_colors) return style;
+    const record = row.detail orelse return style;
+    const color = ui_render.toolKindStyle(record.activity_kind, storyCallFailed(row.detail));
+    if (color.len == 0) return style;
+    var colored = style;
+    colored.marker_style = color;
+    colored.text_style = color;
+    return colored;
 }
 
 const BuildStats = struct {
@@ -5497,7 +5495,7 @@ fn writeGroupBlock(
         if (!focused_in_group and (!collapse_tool_calls or (row.identity.kind != .commands and !rowListsNames(row)))) row else null
     else
         null;
-    const single_text: ?StoryRowText = if (single_row) |row| try storyRowText(scratch, row, style, cols) else null;
+    const single_text: ?StoryRowText = if (single_row) |row| try storyRowText(scratch, row, kindRowStyle(row, style), cols) else null;
 
     const header = if (single_row) |row| blk: {
         const text = single_text.?;
@@ -5528,10 +5526,8 @@ fn writeGroupBlock(
         }
         const base_mark = if (succeeded_command) " ✓" else if (unnamed_failure) try std.mem.concat(scratch, u8, &.{ " ", try inFailureStyle(scratch, "✗", style) }) else "";
         const mark = if (runner_note.len > 0) try std.mem.concat(scratch, u8, &.{ runner_note, base_mark }) else base_mark;
-        var row_style = style;
-        const kind_color = rowKindStyle(row, style);
-        if (kind_color.len > 0) row_style.marker_style = kind_color;
-        break :blk try applySummaryStyle(scratch, try clipStoryRow(scratch, "● ", row, &single_text_value, mark, cols, style), row_style);
+        const row_style = kindRowStyle(row, style);
+        break :blk try applySummaryStyle(scratch, try clipStoryRow(scratch, "● ", row, &single_text_value, mark, cols, row_style), row_style);
     } else if (try formatStoryHeader(scratch, tally, summary, style, collapse_tool_calls)) |story|
         try applySummaryStyle(scratch, try clipStoryHeader(scratch, story, cols), style)
     else
@@ -5546,10 +5542,11 @@ fn writeGroupBlock(
         try writeRowDetails(alloc, scratch, out, lines, row, "  ", cols, style);
     } else for (rows.items, 0..) |*row, row_index| {
         row.web_search_form = search_form;
-        const text = try storyRowText(scratch, row, style, cols);
+        const row_style = kindRowStyle(row, style);
+        const text = try storyRowText(scratch, row, row_style, cols);
         const last_static_row = !focused_in_group and row_index + 1 == rows.items.len;
-        const clipped = try clipStoryRow(scratch, try kindLead(scratch, row, if (last_static_row) "└" else "├", style), row, &text, "", cols, style);
-        try writeChildLine(alloc, out, lines, row.entry_id, style.text_style, clipped, childLineClose(style));
+        const clipped = try clipStoryRow(scratch, if (last_static_row) "└ " else "├ ", row, &text, "", cols, row_style);
+        try writeChildLine(alloc, out, lines, row.entry_id, row_style.text_style, clipped, childLineClose(row_style));
         try writeRowDetails(alloc, scratch, out, lines, row, if (last_static_row) "  " else "│ ", cols, style);
     }
 
