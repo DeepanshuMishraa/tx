@@ -33,8 +33,7 @@ pub var warning_style: []const u8 = shared_theme.fx_dark.warning_style;
 pub var green_style: []const u8 = shared_theme.fx_dark.green_style;
 pub var red_style: []const u8 = shared_theme.fx_dark.red_style;
 /// A failed tool call's ✗ and the words that say it failed: the red of a
-/// named theme that sets its own, and dim under fx's themes, where a failure
-/// the model works past stays quiet.
+/// named theme that sets its own, and the diff red under fx's themes.
 pub var failure_style: []const u8 = shared_theme.fx_dark.dim_style;
 pub var diff_added_style: []const u8 = shared_theme.fx_dark.diff_added_style;
 pub var diff_removed_style: []const u8 = shared_theme.fx_dark.diff_removed_style;
@@ -68,11 +67,38 @@ pub fn truecolorIsEnabled() bool {
 }
 
 /// The failure style under `theme`: its own red when it is a named theme
-/// that sets one, and its dim otherwise, since fx's themes have no red.
+/// that sets one, and the diff red otherwise, since fx's themes have no red.
 fn failureStyle(theme: shared_theme.Theme, named: bool) []const u8 {
     const base = shared_theme.builtin(theme.light);
     if (named and !std.mem.eql(u8, theme.red_style, base.red_style)) return theme.red_style;
-    return theme.dim_style;
+    if (theme.palette_only) return "\x1b[31m";
+    return if (truecolor_enabled) theme.diff_removed_marker_truecolor else theme.diff_removed_marker_fallback;
+}
+
+/// The marker color of a tool row: one hue per kind of call, and the failure
+/// red for a call that failed.
+pub fn toolKindStyle(kind: ?types.ToolActivityKind, failed: bool) []const u8 {
+    if (failed) return failure_style;
+    const k = kind orelse return "";
+    if (shared_theme.current().palette_only) return switch (k) {
+        .read, .list, .open => "\x1b[34m",
+        .edit, .write => "\x1b[32m",
+        .command => "\x1b[35m",
+        .subagent => "\x1b[36m",
+        .ask => "\x1b[33m",
+        .mcp => "\x1b[33m",
+    };
+    return switch (k) {
+        .read => "\x1b[38;5;75m",
+        .list => "\x1b[38;5;110m",
+        .open => "\x1b[38;5;117m",
+        .edit => "\x1b[38;5;114m",
+        .write => "\x1b[38;5;78m",
+        .command => "\x1b[38;5;176m",
+        .subagent => "\x1b[38;5;80m",
+        .ask => "\x1b[38;5;221m",
+        .mcp => "\x1b[38;5;215m",
+    };
 }
 
 pub fn initTheme(light: bool, terminal_bg: ?TerminalRgb) void {

@@ -165,10 +165,11 @@ pub const Key = struct {
     }
 };
 
-const sound_children = [_][]const u8{ "attention_required", "max", "turn_end" };
+const sound_children = [_][]const u8{ "attention_required", "max", "tools", "turn_end" };
 const sound_child_descriptions = [_][]const u8{
     "Play a sound when fx needs your attention",
     "Play extra interaction sounds when sound is on",
+    "Play a cue as each tool call starts and ends",
     "Play a sound when a turn finishes",
 };
 const status_line_children = [_][]const u8{ "context", "session", "workspace" };

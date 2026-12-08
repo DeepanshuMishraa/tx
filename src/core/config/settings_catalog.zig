@@ -3,6 +3,7 @@ const fuzzy_match = @import("../shared/fuzzy_match.zig");
 const list_window = @import("../shared/list_window.zig");
 const model_capabilities = @import("model_capabilities.zig");
 const packed_words = @import("../shared/packed_words.zig");
+const notification_contract = @import("../notifications/notification_contract.zig");
 
 pub const Category = enum {
     all,
@@ -335,14 +336,14 @@ const specs_src = [_]Spec{
     .{ .id = .ultrafast_mode, .category = .agent, .label = "Ultrafast mode", .description = "Request the highest-speed mode when the model supports it" },
     .{ .id = .permission_mode, .category = .agent, .label = "Permission mode", .description = "Choose when fx asks before taking actions" },
     .{ .id = .session_titles, .category = .agent, .label = "Session titles", .description = "Generate a short session title from the first prompt" },
-    .{ .id = .sound_level, .category = .notifications, .label = "Sound level", .description = "Choose off, on, or max sounds and terminal bells" },
+    .{ .id = .sound_level, .category = .notifications, .label = "Sound level", .description = "Choose off, on, max, tools, or all sounds and terminal bells" },
     .{ .id = .prompt_history, .category = .advanced, .label = "Prompt history", .description = "Save accepted prompts and slash commands for composer history" },
     .{ .id = .rex_session_rename, .category = .advanced, .label = "Rex session names", .description = "In a Rex tab, name the Rex session after the project folder once, at launch" },
 };
 
 const on_off_options = packed_words.pack(.{ "off", "on" });
 const permission_options = packed_words.pack(.{ "ask", "auto", "full access" });
-const sound_level_options = packed_words.pack(.{ "off", "on", "max" });
+const sound_level_options = packed_words.pack(.{ "off", "on", "max", "tools", "all" });
 
 pub fn filteredCount(snapshot: Snapshot, category: Category, query: []const u8) usize {
     return settingsFilter(snapshot, category, query).count();
@@ -457,8 +458,11 @@ fn onOff(value: bool) []const u8 {
     return if (value) "on" else "off";
 }
 
-pub fn notificationLevel(turn_end: bool, attention_required: bool, max: bool) []const u8 {
-    if (!turn_end and !attention_required) return "off";
-    if (turn_end and attention_required) return if (max) "max" else "on";
+pub fn notificationLevel(prefs: notification_contract.Preferences) []const u8 {
+    if (!prefs.turn_end and !prefs.attention_required) return if (prefs.tools) "tools" else "off";
+    if (prefs.turn_end and prefs.attention_required) {
+        if (!prefs.max) return "on";
+        return if (prefs.tools) "all" else "max";
+    }
     return "custom";
 }

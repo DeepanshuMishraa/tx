@@ -653,11 +653,12 @@ pub fn Runtime(comptime App: type) type {
                 else
                     false;
                 const sound_default = t3_mode or @import("../notifications/sound.zig").default_enabled;
-                app.setNotificationPreferences(
-                    startup.notification_turn_end orelse sound_default,
-                    startup.notification_attention_required orelse sound_default,
-                    startup.notification_max,
-                );
+                app.setNotificationPreferences(.{
+                    .turn_end = startup.notification_turn_end orelse sound_default,
+                    .attention_required = startup.notification_attention_required orelse sound_default,
+                    .max = startup.notification_max,
+                    .tools = startup.notification_tools,
+                });
             }
             if (comptime @hasField(App, "user_hooks") and !host_target.is_wasm) {
                 app.user_hooks = hooks_host.Runtime.init(std.heap.c_allocator, .{

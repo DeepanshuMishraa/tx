@@ -136,6 +136,7 @@ pub const StartupState = struct {
     sandbox_project: []u8 = &.{},
     notification_attention_required: ?bool = null,
     notification_max: bool = false,
+    notification_tools: bool = false,
     experimental_hooks: bool = false,
     theme_monitor_enabled: bool = false,
     theme: ?[]const u8 = null,
@@ -864,6 +865,7 @@ pub fn resolveSettings(alloc: Allocator, state: *StartupState, detailed: *const 
     state.sandbox_project = try alloc.dupe(u8, settings.sandbox_project orelse "");
     state.notification_attention_required = sound_on_override orelse settings.notification_attention_required;
     state.notification_max = max_override orelse settings.notification_max orelse false;
+    state.notification_tools = settings.notification_tools orelse false;
     state.experimental_hooks = settings.experimental_hooks orelse false;
 }
 

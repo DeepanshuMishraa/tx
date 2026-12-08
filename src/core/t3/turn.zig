@@ -98,7 +98,10 @@ pub fn orderedMessages(alloc: std.mem.Allocator, projection: Value) ![]Message {
         } else if (equal(u8, status, "queued")) {
             view.visibility = if (steer) .steering else .queued;
         } else if (steer) {
-            view.visibility = if (running(status) or equal(u8, item_status, "pending")) .steering else .steered;
+            // T3 records a steer's turn item once the provider took it, so a
+            // running run shows it then, not after the reply.
+            const waiting = equal(u8, item_status, "pending") or (item == .null and running(status));
+            view.visibility = if (waiting) .steering else .steered;
         }
     }
     std.mem.sort(Message, result, {}, messageBefore);

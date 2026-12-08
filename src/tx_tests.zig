@@ -100,6 +100,18 @@ test "queued, steering and rolled-back prompts get their own visibility" {
     try testing.expectEqual(turn.Visibility.hidden, messages[2].visibility);
 }
 
+test "a steer T3 delivered into the running run shows at once" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const projection = try parse(arena.allocator(),
+        \\{"runs":[{"id":"r1","status":"running"}],
+        \\"messages":[{"id":"m1","role":"user","runId":"r1","inputIntent":"steer"}],
+        \\"turnItems":[{"type":"user_message","messageId":"m1","runId":"r1","status":"completed","inputIntent":"steer"}]}
+    );
+    const messages = try turn.orderedMessages(arena.allocator(), projection);
+    try testing.expectEqual(turn.Visibility.steered, messages[0].visibility);
+}
+
 test "a completed run is not done while its reply still streams" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

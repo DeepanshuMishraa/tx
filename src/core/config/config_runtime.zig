@@ -114,6 +114,7 @@ pub const Settings = struct {
     notification_turn_end: ?bool = null,
     notification_attention_required: ?bool = null,
     notification_max: ?bool = null,
+    notification_tools: ?bool = null,
     /// `experimental.workspace_capture`, profile-only.
     experimental_workspace_capture: ?bool = null,
     /// `experimental.sandbox_execution`, profile-only.
@@ -2306,6 +2307,10 @@ fn parseProfileOnlyFields(
                 if (value != .bool) return error.InvalidNotificationMaxType;
                 settings.notification_max = value.bool;
             }
+            if (sound_value.object.get("tools")) |value| {
+                if (value != .bool) return error.InvalidNotificationMaxType;
+                settings.notification_tools = value.bool;
+            }
         }
     }
 
@@ -2539,6 +2544,7 @@ fn mergeSettings(target: *Settings, incoming: *Settings, alloc: Allocator) !void
     if (incoming.notification_turn_end) |value| target.notification_turn_end = value;
     if (incoming.notification_attention_required) |value| target.notification_attention_required = value;
     if (incoming.notification_max) |value| target.notification_max = value;
+    if (incoming.notification_tools) |value| target.notification_tools = value;
     if (incoming.experimental_workspace_capture) |value| target.experimental_workspace_capture = value;
     if (incoming.experimental_sandbox_execution) |value| target.experimental_sandbox_execution = value;
     if (incoming.experimental_monitor) |value| target.experimental_monitor = value;

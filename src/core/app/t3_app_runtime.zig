@@ -258,6 +258,9 @@ pub const State = struct {
     stop_after_ack: bool = false,
     settlement: ?Settlement = null,
     thread_settled: bool = false,
+    /// A message sent to a settled thread waits in the composer while the
+    /// thread unsettles, then goes out.
+    send_after_unsettle: bool = false,
     remote_stream: types.StreamState = .{},
     live_reply: std.ArrayList(u8) = .empty,
     last_reported_failure: ?anyerror = null,
@@ -345,7 +348,9 @@ pub const State = struct {
             view.connection_note = "Connecting to the T3 thread…";
         }
         if (cancelling) view.connection_note = "Cancelling…";
-        if (self.thread_settled and view.connection_note.len == 0) view.connection_note = "Settled · /unsettle to continue";
+        if (self.send_after_unsettle and view.connection_note.len == 0) {
+            view.connection_note = "Reopening the thread…";
+        } else if (self.thread_settled and view.connection_note.len == 0) view.connection_note = "Settled · send a message to continue";
         if (self.settlement != null and !cancelling) {
             view.connection_note = if (self.stream().active) "Will settle after the turn" else "Settling in T3…";
         }
@@ -502,9 +507,9 @@ pub const State = struct {
             const settled = isSettled(field(value.value, "thread"));
             if (settled and !self.thread_settled and self.settlement == null) {
                 try notice(app, if (self.rex.available())
-                    "This thread is settled. Use /unsettle to continue, or /settle to close this tab."
+                    "This thread is settled. Send a message to continue it, or /settle to close this tab."
                 else
-                    "This thread is settled. Use /unsettle to continue, or /settle to open a fresh chat.", false);
+                    "This thread is settled. Send a message to continue it, or /settle to open a fresh chat.", false);
             }
             self.thread_settled = settled;
             app.shell.render_requests.request(.footer);
@@ -552,6 +557,12 @@ pub const State = struct {
                 if (job.action.create.prompt == null) self.pending_prompt = null;
             }
             if (job.failure) |err| {
+                if (job.action == .unsettle) {
+                    self.send_after_unsettle = false;
+                    try report(app, "Could not unsettle the thread. Your message is still in the composer", err);
+                    app.shell.render_requests.request(.footer);
+                    return;
+                }
                 if (job.action == .settle) {
                     self.settlement = null;
                     try report(app, "Could not settle the thread", err);
@@ -601,7 +612,13 @@ pub const State = struct {
             }
             if (job.action == .unsettle) {
                 self.thread_settled = false;
-                try notice(app, "Thread unsettled. You can continue the conversation.", false);
+                if (self.send_after_unsettle) {
+                    self.send_after_unsettle = false;
+                    // The draft is still in the composer; send it now.
+                    _ = try self.submit(app);
+                } else {
+                    try notice(app, "Thread unsettled. You can continue the conversation.", false);
+                }
             }
             if (job.action == .settle) {
                 try self.finishSettlement(app);
@@ -630,6 +647,7 @@ pub const State = struct {
         self.projection = null;
         self.remote_stream = .{};
         self.thread_settled = false;
+        self.send_after_unsettle = false;
         self.mutex.lockUncancelable(io);
         if (self.pending_projection) |*previous| previous.deinit();
         self.pending_projection = null;
@@ -1050,7 +1068,15 @@ pub const State = struct {
             return true;
         }
         if (self.thread_settled) {
-            try notice(app, "This thread is settled. Use /unsettle to continue. Your message is still in the composer.", false);
+            // Sending reopens the thread: unsettle first, then send the
+            // composer once T3 confirms (see `send_after_unsettle`).
+            if (self.job != null) {
+                try notice(app, "Waiting for T3 to acknowledge the previous command.", true);
+                return true;
+            }
+            self.send_after_unsettle = true;
+            try self.startAction(app.alloc, .unsettle);
+            app.shell.render_requests.request(.footer);
             return true;
         }
         try self.startAction(app.alloc, .{ .send = .{

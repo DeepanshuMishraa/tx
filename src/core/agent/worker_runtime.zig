@@ -202,6 +202,7 @@ const outside_turn_settings = [_]OutsideSetting{
     .{ .field = "sandbox_project", .reason = "read only by the terminal's sandbox setup command" },
     .{ .field = "notification_attention_required", .reason = "a terminal preference" },
     .{ .field = "notification_max", .reason = "a terminal preference" },
+    .{ .field = "notification_tools", .reason = "a terminal preference" },
     .{ .field = "experimental_hooks", .reason = "a host service: the user hooks runtime" },
     .{ .field = "theme_monitor_enabled", .reason = "a terminal preference" },
     .{ .field = "theme", .reason = "a terminal preference" },

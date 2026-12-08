@@ -1033,17 +1033,8 @@ const App = struct {
         return "(padding)";
     }
 
-    pub fn setNotificationPreferences(
-        self: *App,
-        turn_end: bool,
-        attention_required: bool,
-        max: bool,
-    ) void {
-        NotificationAppRuntime.setPreferences(self, .{
-            .turn_end = turn_end,
-            .attention_required = attention_required,
-            .max = max,
-        });
+    pub fn setNotificationPreferences(self: *App, next: app_notification_runtime.Preferences) void {
+        NotificationAppRuntime.setPreferences(self, next);
     }
 
     /// Applies a `theme` setting value now; see `applyThemeSetting` in
@@ -1094,6 +1085,20 @@ const App = struct {
 
     pub fn playSlashMenuSound(self: *App) void {
         NotificationAppRuntime.playMaxCue(self, .toggle);
+    }
+
+    /// A soft tick as a tool call starts, and a tone for how it ended.
+    pub fn playToolLifecycleSound(self: *App, event: types.ToolLifecycleEvent) void {
+        const cue: app_notification_runtime.Cue = switch (event) {
+            .authoritative_started => .tool_start,
+            .terminal => |terminal| switch (terminal.outcome.kind) {
+                .completed => .tool_done,
+                .failed, .denied => .tool_error,
+                .cancelled, .deferred => return,
+            },
+            .provisional, .progress, .turn_finished => return,
+        };
+        NotificationAppRuntime.playToolCue(self, cue);
     }
 
     /// What the busiest open agent is doing, for herdr's pane state.
@@ -3867,6 +3872,7 @@ const App = struct {
     /// Draws a T3 tool call as the transcript's own tool row.
     pub fn applyT3ToolLifecycle(self: *App, event: types.ToolLifecycleEvent) !void {
         _ = try shell_runtime.applyToolLifecycle(self.alloc, &self.shell, event);
+        self.playToolLifecycleSound(event);
         // A running command row reads its command, as native rows do.
         if (event == .authoritative_started) self.shell.nameStartedCommand(self.alloc, self.toolRegistry(self.screenAgent()), self.workspace_root, null, event.authoritative_started);
         self.shell.render_requests.request(.transcript);

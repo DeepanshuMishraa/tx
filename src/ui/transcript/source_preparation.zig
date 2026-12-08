@@ -1444,6 +1444,7 @@ fn buildCompactTranscriptProjectionInterruptible(
             .text_style = ui_render.statusline_style,
             .reset_style = "\x1b[0m",
             .failure_style = ui_render.failure_style,
+            .kind_colors = true,
         },
         self.command_output_render.styles,
         checkpoint,

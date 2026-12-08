@@ -104,7 +104,24 @@ pub const SummaryStyle = struct {
     reset_style: []const u8 = "",
     /// A failed call's ✗ and the words that say it failed.
     failure_style: []const u8 = "",
+    /// Colors each row's marker by its kind of call (`ui_render.toolKindStyle`).
+    kind_colors: bool = false,
 };
+
+/// The marker color of `row`, or "" when the style colors no kinds.
+fn rowKindStyle(row: *const StoryRow, style: SummaryStyle) []const u8 {
+    if (!style.kind_colors) return "";
+    const record = row.detail orelse return "";
+    return ui_render.toolKindStyle(record.activity_kind, storyCallFailed(row.detail));
+}
+
+/// `glyph` in the row's kind color, then the text style again; "<glyph> " as
+/// is when the row has no color.
+fn kindLead(scratch: std.mem.Allocator, row: *const StoryRow, glyph: []const u8, style: SummaryStyle) ![]const u8 {
+    const color = rowKindStyle(row, style);
+    if (color.len == 0) return std.mem.concat(scratch, u8, &.{ glyph, " " });
+    return std.mem.concat(scratch, u8, &.{ color, glyph, style.reset_style, style.text_style, " " });
+}
 
 const BuildStats = struct {
     detail_lookups: usize = 0,
@@ -5511,7 +5528,10 @@ fn writeGroupBlock(
         }
         const base_mark = if (succeeded_command) " ✓" else if (unnamed_failure) try std.mem.concat(scratch, u8, &.{ " ", try inFailureStyle(scratch, "✗", style) }) else "";
         const mark = if (runner_note.len > 0) try std.mem.concat(scratch, u8, &.{ runner_note, base_mark }) else base_mark;
-        break :blk try applySummaryStyle(scratch, try clipStoryRow(scratch, "● ", row, &single_text_value, mark, cols, style), style);
+        var row_style = style;
+        const kind_color = rowKindStyle(row, style);
+        if (kind_color.len > 0) row_style.marker_style = kind_color;
+        break :blk try applySummaryStyle(scratch, try clipStoryRow(scratch, "● ", row, &single_text_value, mark, cols, style), row_style);
     } else if (try formatStoryHeader(scratch, tally, summary, style, collapse_tool_calls)) |story|
         try applySummaryStyle(scratch, try clipStoryHeader(scratch, story, cols), style)
     else
@@ -5528,7 +5548,7 @@ fn writeGroupBlock(
         row.web_search_form = search_form;
         const text = try storyRowText(scratch, row, style, cols);
         const last_static_row = !focused_in_group and row_index + 1 == rows.items.len;
-        const clipped = try clipStoryRow(scratch, if (last_static_row) "└ " else "├ ", row, &text, "", cols, style);
+        const clipped = try clipStoryRow(scratch, try kindLead(scratch, row, if (last_static_row) "└" else "├", style), row, &text, "", cols, style);
         try writeChildLine(alloc, out, lines, row.entry_id, style.text_style, clipped, childLineClose(style));
         try writeRowDetails(alloc, scratch, out, lines, row, if (last_static_row) "  " else "│ ", cols, style);
     }

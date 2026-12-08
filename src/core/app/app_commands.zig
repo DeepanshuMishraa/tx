@@ -27,6 +27,7 @@ const themes = @import("../themes/themes.zig");
 const copy_targets = @import("copy_targets.zig");
 const picker_state = @import("../input/picker_state.zig");
 const config_runtime = @import("../config/config_runtime.zig");
+const notification_contract = @import("../notifications/notification_contract.zig");
 const runner = @import("../runner/runner.zig");
 const host_target = @import("../hosts/target.zig");
 const model_capabilities = @import("../config/model_capabilities.zig");
@@ -2114,13 +2115,36 @@ fn handleStatuslineCommand(app: anytype, rest: []const u8) !void {
     try applyStatuslineItem(app, item, !statuslineItemEnabled(app, item), .announce);
 }
 
+/// `/sound` levels. `tools` plays only the tool-call cues; `all` is `max`
+/// with them.
 const SoundLevel = enum {
     off,
     on,
     max,
+    tools,
+    all,
 
     fn label(self: SoundLevel) []const u8 {
         return @tagName(self);
+    }
+
+    fn preferences(self: SoundLevel) notification_contract.Preferences {
+        const sound_on = switch (self) {
+            .on, .max, .all => true,
+            .off, .tools => false,
+        };
+        return .{
+            .turn_end = sound_on,
+            .attention_required = sound_on,
+            .max = self == .max or self == .all,
+            .tools = self == .tools or self == .all,
+        };
+    }
+
+    fn fromPreferences(prefs: notification_contract.Preferences) SoundLevel {
+        if (!prefs.turn_end) return if (prefs.tools) .tools else .off;
+        if (!prefs.max) return .on;
+        return if (prefs.tools) .all else .max;
     }
 };
 
@@ -2139,35 +2163,33 @@ noinline fn parseSoundCommand(rest: []const u8) ParsedSoundCommand {
 }
 
 fn parseSoundLevel(value: []const u8) ?SoundLevel {
-    if (std.mem.eql(u8, value, "off")) return .off;
+    if (std.mem.eql(u8, value, "off") or std.mem.eql(u8, value, "none")) return .off;
     if (std.mem.eql(u8, value, "on")) return .on;
     if (std.mem.eql(u8, value, "max")) return .max;
+    if (std.mem.eql(u8, value, "tools")) return .tools;
+    if (std.mem.eql(u8, value, "all")) return .all;
     return null;
 }
 
 fn handleNotificationsCommand(app: anytype, rest: []const u8) !void {
     const current = app.notificationPreferences();
+    const previous = SoundLevel.fromPreferences(current);
     const level: SoundLevel = switch (parseSoundCommand(rest)) {
-        // Bare /sound toggles sound on/off; max is only ever explicit.
-        .toggle => if (current.turn_end) .off else .on,
+        // Bare /sound toggles sound on/off; the other levels are only ever explicit.
+        .toggle => if (previous == .off) .on else .off,
         .set => |value| value,
         .invalid => {
             try app.writeDomainNotice(.{
                 .topic = "",
                 .tone = .@"error",
-                .body = "usage: /sound [on|off|max]",
+                .body = "usage: /sound [all|on|max|tools|none]",
             }, true);
             return;
         },
     };
 
-    const sound_on = level != .off;
-    const max = level == .max;
-    const runtime_changed = sound_on != current.turn_end or
-        sound_on != current.attention_required or
-        max != current.max;
     // Only a change to the sound levels asks the hooks. The old level is the one the preferences show.
-    const previous: SoundLevel = if (!current.turn_end) .off else if (current.max) .max else .on;
+    const runtime_changed = !std.meta.eql(level.preferences(), current);
     if (runtime_changed and try app_agent_runtime.holdScreenConfigChange(app, .{
         .setting = .sound_level,
         .source = "settings",
@@ -2180,16 +2202,15 @@ fn handleNotificationsCommand(app: anytype, rest: []const u8) !void {
 
 /// The sound level itself, once no hook holds it: sets the notification preferences, saves them, and names the level.
 fn applySoundLevelNow(app: anytype, level: SoundLevel) !void {
-    const sound_on = level != .off;
-    const max = level == .max;
-    const current = app.notificationPreferences();
-    const runtime_changed = sound_on != current.turn_end or sound_on != current.attention_required or max != current.max;
-    app.setNotificationPreferences(sound_on, sound_on, max);
+    const next = level.preferences();
+    const runtime_changed = !std.meta.eql(next, app.notificationPreferences());
+    app.setNotificationPreferences(next);
 
     const patch: config_runtime.UserSettingsPatch = .{
-        .notification_turn_end = sound_on,
-        .notification_attention_required = sound_on,
-        .notification_max = max,
+        .notification_turn_end = next.turn_end,
+        .notification_attention_required = next.attention_required,
+        .notification_max = next.max,
+        .notification_tools = next.tools,
     };
     var attempt = config_runtime.attemptUserPreferences(app.alloc, patch);
     defer attempt.deinit(app.alloc);
@@ -2363,11 +2384,7 @@ pub fn settingsCatalogSnapshotFrom(app: anytype, screen_capabilities: ?model_cap
     if (comptime @hasField(App, "prompt_history")) snapshot.prompt_history = app.prompt_history.enabled;
     if (comptime @hasDecl(App, "notificationPreferences")) {
         const notifications = app.notificationPreferences();
-        snapshot.sound_level = settings_catalog.notificationLevel(
-            notifications.turn_end,
-            notifications.attention_required,
-            notifications.max,
-        );
+        snapshot.sound_level = settings_catalog.notificationLevel(notifications);
     }
     return snapshot;
 }

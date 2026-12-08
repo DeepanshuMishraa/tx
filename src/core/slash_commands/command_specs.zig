@@ -1586,9 +1586,12 @@ const statusline_arg_completions = packWords(.{
 });
 
 const notifications_arg_completions = packWords(.{
+    "/sound all",
     "/sound on",
-    "/sound off",
     "/sound max",
+    "/sound tools",
+    "/sound none",
+    "/sound off",
 });
 
 const permissions_arg_completions = packWords(.{

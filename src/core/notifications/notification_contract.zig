@@ -8,6 +8,8 @@ pub const Preferences = struct {
     attention_required: bool = false,
     // Max retains the ordinary sound gates and enables additional direct cues.
     max: bool = false,
+    /// A cue as each tool call starts and ends, apart from the other sounds.
+    tools: bool = false,
 };
 
 pub const Cue = enum {
@@ -18,6 +20,10 @@ pub const Cue = enum {
     click,
     release,
     toggle,
+    /// Tool-call cues: short, quiet sine ticks unlike the chimes above.
+    tool_start,
+    tool_done,
+    tool_error,
 };
 
 pub const Kind = enum {
@@ -40,6 +46,7 @@ pub const Provider = struct {
     flush: *const fn (*anyopaque) void,
     play_cue: *const fn (*anyopaque, Cue) void,
     play_max_cue: *const fn (*anyopaque, Cue) void,
+    play_tool_cue: *const fn (*anyopaque, Cue) void,
     /// The session id names the agent whose turn needs attention.
     dispatch_attention_required: *const fn (*anyopaque, ?[]const u8, u64, hooks.AttentionKind) void,
 };

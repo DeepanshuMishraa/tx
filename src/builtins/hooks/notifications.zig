@@ -21,6 +21,7 @@ pub const State = struct {
     turn_end_enabled: std.atomic.Value(bool) = .init(false),
     attention_required_enabled: std.atomic.Value(bool) = .init(false),
     max_enabled: std.atomic.Value(bool) = .init(false),
+    tools_enabled: std.atomic.Value(bool) = .init(false),
     pending_turn_end_success: usize = 0,
     pending_turn_end_error: usize = 0,
     pending_attention_required: usize = 0,
@@ -34,6 +35,7 @@ pub const State = struct {
         self.turn_end_enabled.store(next.turn_end, .release);
         self.attention_required_enabled.store(next.attention_required, .release);
         self.max_enabled.store(next.max, .release);
+        self.tools_enabled.store(next.tools, .release);
     }
 
     fn preferences(self: *const State) Preferences {
@@ -41,6 +43,7 @@ pub const State = struct {
             .turn_end = self.turn_end_enabled.load(.acquire),
             .attention_required = self.attention_required_enabled.load(.acquire),
             .max = self.max_enabled.load(.acquire),
+            .tools = self.tools_enabled.load(.acquire),
         };
     }
 
@@ -186,6 +189,15 @@ fn Runtime(comptime App: type) type {
             player.play(cue);
         }
 
+        // Plays a cue for a tool call starting or ending: silent unless the
+        // level is tools or all.
+        pub fn playToolCue(app: *App, cue: Cue) void {
+            if (!app.notifications.tools_enabled.load(.acquire)) return;
+            const player = if (app.notifications.player) |*configured| configured else return;
+            debug_trace.logf("notifications", "sound play cue={s} trigger=tool", .{@tagName(cue)});
+            player.play(cue);
+        }
+
         pub fn presentationFinished(app: *App) void {
             if (app.notifications.presentationFinished() and !turnEndHeld(app)) {
                 app.shell.render_requests.request(.notification);
@@ -317,6 +329,7 @@ pub fn provider(comptime App: type) notification_contract.Provider {
         .flush = Adapter.flush,
         .play_cue = Adapter.playCue,
         .play_max_cue = Adapter.playMaxCue,
+        .play_tool_cue = Adapter.playToolCue,
         .dispatch_attention_required = Adapter.dispatchAttentionRequired,
     };
 }
@@ -368,6 +381,11 @@ fn ProviderAdapter(comptime App: type) type {
         fn playMaxCue(raw: *anyopaque, cue: Cue) void {
             const app: *App = @ptrCast(@alignCast(raw));
             Concrete.playMaxCue(app, cue);
+        }
+
+        fn playToolCue(raw: *anyopaque, cue: Cue) void {
+            const app: *App = @ptrCast(@alignCast(raw));
+            Concrete.playToolCue(app, cue);
         }
 
         fn dispatchAttentionRequired(

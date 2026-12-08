@@ -3,7 +3,7 @@ const notification_contract = @import("../notifications/notification_contract.zi
 
 pub const Preferences = notification_contract.Preferences;
 pub const Notification = notification_contract.Notification;
-const Cue = notification_contract.Cue;
+pub const Cue = notification_contract.Cue;
 const Provider = notification_contract.Provider;
 
 pub fn Runtime(
@@ -45,6 +45,10 @@ pub fn Runtime(
 
         pub fn playMaxCue(app: *App, cue: Cue) void {
             provider.play_max_cue(app, cue);
+        }
+
+        pub fn playToolCue(app: *App, cue: Cue) void {
+            provider.play_tool_cue(app, cue);
         }
 
         pub fn dispatchAttentionRequired(

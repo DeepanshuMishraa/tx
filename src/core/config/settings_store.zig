@@ -122,6 +122,7 @@ pub const UserSettingsPatch = struct {
     notification_turn_end: ?bool = null,
     notification_attention_required: ?bool = null,
     notification_max: ?bool = null,
+    notification_tools: ?bool = null,
     experimental_hooks: ?bool = null,
     /// `light`, `dark`, or a theme file name under ~/.fx/themes.
     theme: ?[]const u8 = null,
@@ -174,6 +175,7 @@ pub const UserSettingsPatch = struct {
             self.notification_turn_end == null and
             self.notification_attention_required == null and
             self.notification_max == null and
+            self.notification_tools == null and
             self.experimental_hooks == null and
             self.theme == null and
             self.sandbox_team == null and
@@ -1269,7 +1271,8 @@ fn applyUserPatchToRoot(
 
     if (patch.notification_turn_end != null or
         patch.notification_attention_required != null or
-        patch.notification_max != null)
+        patch.notification_max != null or
+        patch.notification_tools != null)
     {
         const notifications = try ensureGroup(arena, &root.object, "sound", &application.changed);
         if (patch.notification_turn_end) |enabled| {
@@ -1280,6 +1283,9 @@ fn applyUserPatchToRoot(
         }
         if (patch.notification_max) |enabled| {
             application.changed = try putBool(arena, notifications, "max", enabled) or application.changed;
+        }
+        if (patch.notification_tools) |enabled| {
+            application.changed = try putBool(arena, notifications, "tools", enabled) or application.changed;
         }
     }
     if (patch.theme) |value| application.changed = try putString(arena, &root.object, "theme", value) or application.changed;
