@@ -29,6 +29,9 @@ const FollowUp = t3.preference.FollowUp;
 const ErrorNotices = t3.preference.ErrorNotices;
 const UsageWidget = t3.preference.UsageWidget;
 const ui_render = @import("../../ui/render.zig");
+const skill_contract = @import("../skills/skill_contract.zig");
+const registered_entities = @import("../input/registered_entities.zig");
+const Skill = skill_contract.Skill;
 /// How often `/widget` reads the limits again. T3 checks them itself every
 /// few minutes, so a faster poll shows nothing newer.
 const usage_poll_interval: std.Io.Duration = .fromSeconds(60);
@@ -153,17 +156,47 @@ const Action = union(enum) {
 
 const Settlement = enum { fresh_chat, exit };
 
+/// The `/usage` panel: none at the tail, the limits shown, or a check
+/// running with a spinner in the panel's place.
+const UsagePanel = enum { none, shown, refreshing };
+
+/// Wakes the loop each spinner frame until `spinning` clears.
+fn tickUsageSpinner(spinning: *const std.atomic.Value(bool), io: std.Io) void {
+    while (spinning.load(.acquire)) {
+        shell_runtime.wakeLoop();
+        io.sleep(.fromMilliseconds(80), .awake) catch return;
+    }
+}
+
 pub const Picker = struct {
     pub const Kind = enum { commands, providers, model_providers, models, model_effort, effort, threads, follow_up, error_notices, usage_widget, modes, approval, question };
 
+    pub const capacity = 512;
+
     kind: Kind,
     prefix: []const u8,
-    ids: [128][]const u8 = undefined,
-    labels: [128][]const u8 = undefined,
+    ids: [capacity][]const u8 = undefined,
+    labels: [capacity][]const u8 = undefined,
     count: usize = 0,
     index: usize = 0,
     /// First visible row when the list is taller than the footer allows.
     window_start: usize = 0,
+    /// Rows from here on are skills; `ids` holds each skill's name.
+    skill_start: usize = capacity,
+
+    pub fn isSkill(self: *const Picker, index: usize) bool {
+        return index >= self.skill_start and index < self.count;
+    }
+
+    /// Adds a skill row labeled `/name`, the label written into `text`,
+    /// which outlives the picker.
+    fn addSkill(self: *Picker, skill: Skill, text: *SkillLabelText) void {
+        if (self.count == self.ids.len or skill.name.len == 0) return;
+        const label = text.put(skill.name) orelse return;
+        self.ids[self.count] = skill.name;
+        self.labels[self.count] = label;
+        self.count += 1;
+    }
 
     fn add(self: *Picker, id: []const u8, label: []const u8, query: []const u8) void {
         if (self.count == self.ids.len or id.len == 0 or id.len > 256) return;
@@ -179,6 +212,23 @@ pub const Picker = struct {
         self.ids[self.count] = id;
         self.labels[self.count] = label;
         self.count += 1;
+    }
+};
+
+/// The `/name` labels of the picker's skill rows. The state owns it so the
+/// labels stay valid while a copied picker is drawn; each build rewrites it.
+const SkillLabelText = struct {
+    bytes: [16384]u8 = undefined,
+    len: usize = 0,
+
+    fn put(self: *SkillLabelText, name: []const u8) ?[]const u8 {
+        const label_len = name.len + 1;
+        if (self.bytes.len - self.len < label_len) return null;
+        const label = self.bytes[self.len..][0..label_len];
+        label[0] = '/';
+        @memcpy(label[1..], name);
+        self.len += label_len;
+        return label;
     }
 };
 
@@ -200,6 +250,7 @@ pub const State = struct {
     initialized: bool = false,
     picker_index: usize = 0,
     picker_window_start: usize = 0,
+    skill_label_text: SkillLabelText = .{},
     rex: rex_workspace.Workspace = .{},
     rex_started: bool = false,
     /// The tab label last sent to Rex.
@@ -227,8 +278,17 @@ pub const State = struct {
     /// every `usage_poll_interval` while `/widget` is on.
     usage_poll: ?std.Io.Future(void) = null,
     usage_poll_repeats: bool = false,
+    /// `/usage`'s own read, after T3 checks the limits again.
+    usage_check: ?std.Io.Future(void) = null,
     /// `/usage` waits for the next catalog to print.
     usage_report_pending: bool = false,
+    /// The `/usage` panel at the transcript's tail, redrawn in place.
+    usage_panel: UsagePanel = .none,
+    usage_panel_entry: ?u32 = null,
+    /// Wakes the loop to turn the spinner while a check runs.
+    usage_spinner: ?std.Io.Future(void) = null,
+    usage_spinning: std.atomic.Value(bool) = .init(false),
+    usage_spinner_shown: usize = std.math.maxInt(usize),
     /// The /widget choice; null until first read from the profile.
     usage_widget: ?UsageWidget = null,
 
@@ -385,6 +445,9 @@ pub const State = struct {
         if (self.refresh) |*future| future.cancel(io);
         if (self.discovery) |*future| future.cancel(io);
         if (self.usage_poll) |*future| future.cancel(io);
+        if (self.usage_check) |*future| future.cancel(io);
+        self.usage_spinning.store(false, .release);
+        if (self.usage_spinner) |*future| future.cancel(io);
         if (self.attached_thread) |id| alloc.free(id);
         if (self.pending_threads) |*snapshot| snapshot.deinit();
         if (self.threads) |*snapshot| snapshot.deinit();
@@ -455,9 +518,10 @@ pub const State = struct {
         self.mutex.unlock(io);
 
         if (usage_read_done) {
-            if (self.usage_poll) |*future| future.await(io);
-            self.usage_poll = null;
+            if (self.usage_check) |*future| future.await(io);
+            self.usage_check = null;
         }
+        try self.turnUsageSpinner(app);
         const live_usage = self.usageWidget() == .on and !self.config.?.watch;
         if (!live_usage and self.usage_poll != null and self.usage_poll_repeats) {
             self.usage_poll.?.cancel(io);
@@ -489,12 +553,14 @@ pub const State = struct {
             if (self.follow_up == null) self.follow_up = value.follow_up;
             app.shell.render_requests.request(.footer);
         }
-        if (self.usage_report_pending) {
+        // Only `/usage`'s own fresh read prints; a /widget poll may land first.
+        if (self.usage_report_pending and usage_read_done) {
+            self.usage_report_pending = false;
+            self.stopUsageSpinner();
             if (catalog != null) {
-                self.usage_report_pending = false;
                 try self.writeUsage(app);
             } else if (usage_failure) |err| {
-                self.usage_report_pending = false;
+                try self.dropUsagePanel(app);
                 try report(app, "Couldn't read usage limits from T3", err);
             }
         }
@@ -698,8 +764,8 @@ pub const State = struct {
         try app.clearT3Transcript();
     }
 
-    pub fn picker(self: *State, input: []const u8, cwd: []const u8) ?Picker {
-        var view = self.buildPicker(input, cwd) orelse return null;
+    pub fn picker(self: *State, input: []const u8, cwd: []const u8, skills: []const Skill) ?Picker {
+        var view = self.buildPicker(input, cwd, skills) orelse return null;
         view.window_start = list_window.updateEdgeStart(self.picker_window_start, view.count, view.index, list_window.default_max_picker_rows);
         return view;
     }
@@ -737,7 +803,7 @@ pub const State = struct {
         }
     }
 
-    fn buildPicker(self: *State, input: []const u8, cwd: []const u8) ?Picker {
+    fn buildPicker(self: *State, input: []const u8, cwd: []const u8, skills: []const Skill) ?Picker {
         if (!self.active()) return null;
         if (input.len == 0) {
             const request = self.pendingRequest() orelse return null;
@@ -756,6 +822,19 @@ pub const State = struct {
                     if (equal(command, only)) break true;
                 } else false) continue;
                 if (std.mem.startsWith(u8, command, input)) view.add(command, command, "");
+            }
+            // Skills follow the commands: names that start with the query,
+            // then names that only contain it.
+            view.skill_start = view.count;
+            self.skill_label_text.len = 0;
+            const query = input[1..];
+            for ([_]bool{ true, false }) |prefix_pass| {
+                for (skills) |skill| {
+                    const starts = std.ascii.startsWithIgnoreCase(skill.name, query);
+                    if (starts != prefix_pass) continue;
+                    if (!starts and std.ascii.findIgnoreCase(skill.name, query) == null) continue;
+                    view.addSkill(skill, &self.skill_label_text);
+                }
             }
             if (view.count == 0) return null;
             view.index = self.picker_index % view.count;
@@ -878,7 +957,7 @@ pub const State = struct {
     }
 
     pub fn movePicker(self: *State, app: anytype, delta: i32) bool {
-        const view = self.picker(app.input_runtime.edit_state.input.items, app.workspace_root) orelse return false;
+        const view = self.picker(app.input_runtime.edit_state.input.items, app.workspace_root, appSkills(app)) orelse return false;
         self.picker_index = @intCast(@mod(@as(i64, @intCast(view.index)) + delta, @as(i64, @intCast(view.count))));
         self.picker_window_start = list_window.updateEdgeStart(view.window_start, view.count, self.picker_index, list_window.default_max_picker_rows);
         app.shell.render_requests.request(.footer);
@@ -903,6 +982,18 @@ pub const State = struct {
         }
     }
 
+    /// Replaces the composer with a chip for skill `name`, which goes out as
+    /// `/name` when sent.
+    fn chooseSkill(self: *State, app: anytype, name: []const u8) !void {
+        const skill = for (appSkills(app)) |skill| {
+            if (equal(skill.name, name)) break skill;
+        } else return;
+        clearComposer(app);
+        try app.input_runtime.skillBindingState().bindSkillToken(app.alloc, 0, 0, skill.name, skill.path, null);
+        self.picker_index = 0;
+        app.shell.render_requests.request(.footer);
+    }
+
     pub fn openPicker(self: *State, app: anytype) !bool {
         if (!self.active()) return false;
         const text = app.input_runtime.edit_state.input.items;
@@ -910,8 +1001,12 @@ pub const State = struct {
             try self.expandCommand(app, text);
             return true;
         }
-        const view = self.picker(text, app.workspace_root) orelse return false;
+        const view = self.picker(text, app.workspace_root, appSkills(app)) orelse return false;
         if (view.kind != .commands) return false;
+        if (view.isSkill(view.index)) {
+            try self.chooseSkill(app, view.ids[view.index]);
+            return true;
+        }
         try self.expandCommand(app, view.ids[view.index]);
         return true;
     }
@@ -938,7 +1033,10 @@ pub const State = struct {
         // Collapsed paste placeholders expand back to the text the user pasted.
         const expanded = try pasted_blocks.expand(app.alloc, draft, app.input_runtime.entities.pasted_blocks.items);
         defer if (expanded.owned) app.alloc.free(expanded.text);
-        const text = expanded.text;
+        // A skill chip leading the draft goes out as the provider's `/name`.
+        const chip_text = try leadingSkillAsSlash(app, draft, expanded.text);
+        defer if (chip_text) |owned| app.alloc.free(owned);
+        const text = chip_text orelse expanded.text;
         const images = try composerImages(app.alloc, app.t3PendingImages());
         defer app.alloc.free(images);
         const trimmed = std.mem.trim(u8, text, " \t\r\n");
@@ -970,7 +1068,7 @@ pub const State = struct {
         }
         if (self.pendingRequest()) |request| {
             if (trimmed.len == 0) {
-                const view = self.picker(text, app.workspace_root) orelse return true;
+                const view = self.picker(text, app.workspace_root, appSkills(app)) orelse return true;
                 try self.respond(app, request, view.ids[view.index], view.labels[view.index]);
                 return true;
             }
@@ -1005,17 +1103,25 @@ pub const State = struct {
             job.action == .send or (job.action == .create and job.action.create.prompt != null)
         else
             false;
-        if (self.stop_job != null or (self.job != null and (trimmed[0] == '/' or !busy))) {
+        // `/name …` naming a skill is a message for the provider. A bare
+        // `/name` still goes through the picker, which turns it into a chip.
+        const runs_skill = chip_text != null or (invokedSkill(appSkills(app), trimmed) != null and
+            std.mem.indexOfAny(u8, text, " \t\r\n") != null);
+        const slash_command = trimmed[0] == '/' and !runs_skill;
+        if (self.stop_job != null or (self.job != null and (slash_command or !busy))) {
             try notice(app, "Waiting for T3 to acknowledge the previous command.", true);
             return true;
         }
-        if (trimmed[0] == '/') {
+        if (slash_command) {
             if (std.mem.indexOfAny(u8, text, " \t") == null and hasArguments(trimmed)) {
                 try self.expandCommand(app, trimmed);
                 return true;
             }
-            if (self.picker(text, app.workspace_root)) |view| {
-                if (view.kind == .commands) {
+            if (self.picker(text, app.workspace_root, appSkills(app))) |view| {
+                if (view.kind == .commands and view.isSkill(view.index)) {
+                    try self.chooseSkill(app, view.ids[view.index]);
+                    return true;
+                } else if (view.kind == .commands) {
                     const command = view.ids[view.index];
                     if (hasArguments(command) or !equal(command, trimmed)) {
                         try self.expandCommand(app, command);
@@ -1200,12 +1306,72 @@ pub const State = struct {
         self.usage_poll_repeats = repeat;
     }
 
-    /// `/usage`: reads the limits fresh unless the /widget poll keeps them
-    /// current, then prints them.
+    /// `/usage`: has T3 check the limits again, shows a spinner panel
+    /// meanwhile, then draws the limits in its place.
     fn requestUsage(self: *State, app: anytype) !void {
-        if (self.usage_poll != null and self.usage_poll_repeats and self.catalog != null) return self.writeUsage(app);
         self.usage_report_pending = true;
-        if (self.usage_poll == null) try self.startUsagePoll(app.alloc, false);
+        // A refresh redraws the panel at the tail; a new /usage starts one.
+        if (self.usage_panel != .refreshing) self.usage_panel = .none;
+        try self.startUsageSpinner(app);
+        if (self.usage_check == null) {
+            self.usage_check = try io_mod.getIo().concurrent(pollUsage, .{ self, app.alloc, io_mod.getIo(), self.config.?, false });
+        }
+    }
+
+    /// `r` with nothing typed: checks again while the `/usage` panel is
+    /// still the last thing in the transcript.
+    pub fn refreshUsagePanel(self: *State, app: anytype) !bool {
+        if (!self.active() or self.usage_panel != .shown) return false;
+        if (!self.panelAtTail(app)) {
+            self.usage_panel = .none;
+            return false;
+        }
+        self.usage_panel = .refreshing;
+        try self.requestUsage(app);
+        return true;
+    }
+
+    fn panelAtTail(self: *const State, app: anytype) bool {
+        const entry = self.usage_panel_entry orelse return false;
+        return app.shell.replaceableEntryId() == entry;
+    }
+
+    const spinner_frames = [_][]const u8{ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" };
+    const spinner_frame_ms = 80;
+
+    fn startUsageSpinner(self: *State, app: anytype) !void {
+        self.usage_spinner_shown = std.math.maxInt(usize);
+        try self.turnUsageSpinner(app);
+        if (self.usage_spinner != null) return;
+        self.usage_spinning.store(true, .release);
+        self.usage_spinner = try io_mod.getIo().concurrent(tickUsageSpinner, .{ &self.usage_spinning, io_mod.getIo() });
+    }
+
+    fn stopUsageSpinner(self: *State) void {
+        self.usage_spinning.store(false, .release);
+        if (self.usage_spinner) |*future| future.cancel(io_mod.getIo());
+        self.usage_spinner = null;
+    }
+
+    /// Draws the spinner's current frame into the panel at the tail.
+    fn turnUsageSpinner(self: *State, app: anytype) !void {
+        if (!self.usage_report_pending) return;
+        const now: u64 = @intCast(@max(io_mod.milliTimestamp(), 0));
+        const frame = (now / spinner_frame_ms) % spinner_frames.len;
+        if (frame == self.usage_spinner_shown) return;
+        self.usage_spinner_shown = frame;
+        const text = try app.alloc.print("{s}{s} Checking usage with T3…{s}\n\n", .{ ui_render.skillStyle(), spinner_frames[frame], ui_render.reset_style });
+        defer app.alloc.free(text);
+        try self.drawUsagePanel(app, text);
+    }
+
+    /// Redraws the panel in place while it is the transcript's tail, and
+    /// appends a new one otherwise.
+    fn drawUsagePanel(self: *State, app: anytype, text: []const u8) !void {
+        if (self.usage_panel != .none and self.panelAtTail(app) and
+            try app.replaceTrailingTranscriptLine(text)) return;
+        self.usage_panel_entry = try app.appendReplaceableTranscriptLine(text);
+        if (self.usage_panel == .none) self.usage_panel = .refreshing;
     }
 
     /// `/clear`: wipes the screen and draws the thread again from T3, so
@@ -1227,10 +1393,12 @@ pub const State = struct {
 
     fn writeUsage(self: *State, app: anytype) !void {
         const instance = self.selectedInstance(app.workspace_root) orelse {
+            try self.dropUsagePanel(app);
             try notice(app, "Pick a model with /model to see its provider's usage.", false);
             return;
         };
         const entry = self.providerEntry(instance) orelse {
+            try self.dropUsagePanel(app);
             try notice(app, "T3 didn't list the selected provider. Try /usage again.", false);
             return;
         };
@@ -1243,7 +1411,21 @@ pub const State = struct {
             io_mod.milliTimestamp(),
         );
         defer app.alloc.free(text);
-        try app.writeTranscript(text, true);
+        const body = std.mem.trimEnd(u8, text, "\n");
+        const panel = try app.alloc.print("{s}\n{s}  r to refresh{s}\n\n", .{ body, ui_render.dim_style, ui_render.reset_style });
+        defer app.alloc.free(panel);
+        try self.drawUsagePanel(app, panel);
+        self.usage_panel = .shown;
+    }
+
+    /// Clears the spinner panel when no limits come to fill it.
+    fn dropUsagePanel(self: *State, app: anytype) !void {
+        if (self.usage_panel != .none and self.panelAtTail(app)) {
+            const text = try app.alloc.print("{s}  usage unavailable{s}\n\n", .{ ui_render.dim_style, ui_render.reset_style });
+            defer app.alloc.free(text);
+            _ = try app.replaceTrailingTranscriptLine(text);
+        }
+        self.usage_panel = .none;
     }
 
     /// Whether to draw a T3 `error` item or `system_notice`. With /errors off
@@ -1765,7 +1947,21 @@ pub const State = struct {
         const safe = try text_utils.dupeTerminalSafeText(app.alloc, text);
         defer app.alloc.free(safe);
         if (equal(role, "user")) {
-            try app.writeUserPromptCardWithSpacing(.{ .text = safe, .images = images }, self.displayed.count() != 0);
+            const prior = self.displayed.count() != 0;
+            if (invokedSkill(appSkills(app), safe)) |skill| {
+                // A prompt that runs a skill says so above its card, and its
+                // `/name` draws in the skill purple.
+                try app.writeDomainNotice(.{ .topic = "Invoked skill", .body = skill.name, .tone = .skill }, true);
+                const tokens = [_]registered_entities.SkillTokenSpan{.{
+                    .raw_start = 0,
+                    .raw_end = skill.name.len + 1,
+                    .name = safe[0 .. skill.name.len + 1],
+                    .path = skill.path,
+                }};
+                try app.writeUserPromptCardWithSpacingAndSkillTokens(.{ .text = safe, .images = images }, prior, &tokens);
+            } else {
+                try app.writeUserPromptCardWithSpacing(.{ .text = safe, .images = images }, prior);
+            }
         } else {
             try app.writeT3AssistantText(safe);
         }
@@ -2046,9 +2242,11 @@ fn followThread(self: *State, alloc: Allocator, io: std.Io, config: Config) !voi
     if (!received_projection) return error.MissingT3ThreadSnapshot;
 }
 
+/// Reads the catalog: once, after T3 checks its providers again, or every
+/// `usage_poll_interval` from T3's cache for `/widget`.
 fn pollUsage(self: *State, alloc: Allocator, io: std.Io, config: Config, repeat: bool) void {
     while (true) {
-        const result = fetchCatalog(alloc, io, config);
+        const result = fetchCatalog(alloc, io, config, !repeat);
         self.mutex.lockUncancelable(io);
         if (result) |catalog| {
             if (self.pending_catalog) |*previous| previous.deinit();
@@ -2068,13 +2266,18 @@ fn pollUsage(self: *State, alloc: Allocator, io: std.Io, config: Config, repeat:
     }
 }
 
-fn fetchCatalog(alloc: Allocator, io: std.Io, config: Config) !Snapshot {
+/// `fresh` has T3 check its providers' usage limits first; otherwise the
+/// catalog carries whatever T3 last checked.
+fn fetchCatalog(alloc: Allocator, io: std.Io, config: Config, fresh: bool) !Snapshot {
     var scratch = std.heap.ArenaAllocator.init(alloc);
     defer scratch.deinit();
     var client: std.http.Client = .{ .allocator = alloc, .io = io };
     defer client.deinit();
     const endpoint = try connection.read(scratch.allocator(), &client, config.origin, config.token_file);
     defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
+    if (fresh) {
+        _ = try t3.call(&client, endpoint, scratch.allocator(), .refresh_providers, @as(struct { omitProviders: bool }, .{ .omitProviders = true }));
+    }
     return readCatalog(alloc, &client, endpoint);
 }
 
@@ -2424,6 +2627,35 @@ fn appendFollowUpPreview(alloc: Allocator, rows: *std.ArrayList([]u8), mode: Fol
     while (boundary != 0 and boundary < text.len and text[boundary] & 0xc0 == 0x80) boundary -= 1;
     try rows.ensureUnusedCapacity(alloc, 1);
     rows.appendAssumeCapacity(try alloc.print("{s} · {s}{s}", .{ prefix, text[0..boundary], if (boundary < text.len) "…" else "" }));
+}
+
+/// The skills Tx found, for the `/` picker; none in an app without them.
+fn appSkills(app: anytype) []const Skill {
+    if (comptime @hasField(@TypeOf(app.*), "skills")) return app.skills.items;
+    return &.{};
+}
+
+/// The skill a message runs when it starts with `/name`.
+fn invokedSkill(skills: []const Skill, text: []const u8) ?Skill {
+    if (text.len < 2 or text[0] != '/') return null;
+    const end = std.mem.indexOfAny(u8, text, " \t\r\n") orelse text.len;
+    const name = text[1..end];
+    for (skills) |skill| if (equal(skill.name, name)) return skill;
+    return null;
+}
+
+/// `text` with the skill chip that starts `draft` written as `/name`, the
+/// way providers run a skill; null when the draft does not start with one.
+/// The chip comes before any paste, so it sits at the same offset in both.
+fn leadingSkillAsSlash(app: anytype, draft: []const u8, text: []const u8) !?[]u8 {
+    const tokens = app.input_runtime.entities.skill_tokens.items;
+    if (tokens.len == 0) return null;
+    const start = tokens[0].raw_start;
+    if (std.mem.trim(u8, draft[0..start], " \t\r\n").len != 0) return null;
+    if (start >= text.len or text[start] != '$') return null;
+    const owned = try app.alloc.dupe(u8, text);
+    owned[start] = '/';
+    return owned;
 }
 
 fn clearComposer(app: anytype) void {

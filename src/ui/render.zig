@@ -75,6 +75,13 @@ fn failureStyle(theme: shared_theme.Theme, named: bool) []const u8 {
     return if (truecolor_enabled) theme.diff_removed_marker_truecolor else theme.diff_removed_marker_fallback;
 }
 
+/// A skill's purple: the composer's skill chip, a prompt's skill token, and
+/// the "Invoked skill" line above a prompt that runs one.
+pub fn skillStyle() []const u8 {
+    if (shared_theme.current().palette_only) return "\x1b[1;35m";
+    return "\x1b[1;38;5;141m";
+}
+
 /// The marker color of a tool row: one hue per kind of call, and the failure
 /// red for a call that failed.
 pub fn toolKindStyle(kind: ?types.ToolActivityKind, failed: bool) []const u8 {

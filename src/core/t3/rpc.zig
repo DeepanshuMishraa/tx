@@ -12,6 +12,8 @@ const rpc_path = "/ws?orchestrationProtocol=2&clientSurface=cli&clientCapabiliti
 
 pub const Method = enum {
     providers,
+    /// Has T3 check its providers again, usage limits included.
+    refresh_providers,
     thread,
     threads,
     thread_updates,
@@ -22,6 +24,7 @@ pub const Method = enum {
     fn wireName(self: Method) []const u8 {
         return switch (self) {
             .providers => "server.getConfig",
+            .refresh_providers => "server.refreshProviders",
             .thread => "orchestration.getThreadProjection",
             .threads => "orchestration.subscribeShell",
             .thread_updates => "orchestration.subscribeThread",

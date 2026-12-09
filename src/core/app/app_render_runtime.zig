@@ -3,6 +3,7 @@ const agents = @import("../agents/agents.zig");
 const question_prompt = @import("../agent/question_prompt.zig");
 const wait_card = @import("../agent/wait_card.zig");
 const input_completion_runtime = @import("input_completion_runtime.zig");
+const t3_app_runtime = @import("t3_app_runtime.zig");
 const app_commands = @import("app_commands.zig");
 const app_lifecycle = @import("app_lifecycle.zig");
 const app_permission_runtime = @import("app_permission_runtime.zig");
@@ -744,7 +745,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         var model_completions_buf: [32][]const u8 = undefined;
-        var t3_picker_labels: [128][]const u8 = undefined;
+        var t3_picker_labels: [t3_app_runtime.Picker.capacity][]const u8 = undefined;
         var effort_picker_values_buf: [types.ReasoningEffort.max_options + 1]types.ReasoningEffort = undefined;
         var effort_picker_labels_buf: [types.ReasoningEffort.max_options + 1][]const u8 = undefined;
         var fast_picker_labels_buf: [3][]const u8 = undefined;

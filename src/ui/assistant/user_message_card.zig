@@ -13,6 +13,7 @@ const vt_emulator = @import("../../core/terminal/engine.zig");
 pub const Rgb = struct { r: u8, g: u8, b: u8 };
 
 const shared_theme = @import("../../core/shared/theme.zig");
+const ui_render = @import("../render.zig");
 
 const reset_style = "\x1b[0m";
 const prompt_text_style = "\x1b[1m";
@@ -481,7 +482,7 @@ fn renderSkillTokensForCard(
         if (token.name.len == 0) continue;
 
         try out.writer.writeAll(text[pos..token.raw_start]);
-        try out.writer.writeAll(styles.accent);
+        try out.writer.writeAll(ui_render.skillStyle());
         try out.writer.writeAll(token.name);
         try out.writer.writeAll(reset_style);
         try out.writer.writeAll(styles.fill());

@@ -34,6 +34,8 @@ pub const NoticeTone = enum {
     cancelled,
     // Renders in the neutral body color so the line reads like a normal response.
     neutral,
+    /// A prompt that runs a skill: its label draws in the skill purple.
+    skill,
 };
 
 pub const NoticeVisibility = enum {
@@ -73,6 +75,7 @@ pub fn noticeGlyph(tone: NoticeTone) []const u8 {
         .@"error" => "✗",
         .cancelled => "⊘",
         .neutral => "*",
+        .skill => "✦",
     };
 }
 

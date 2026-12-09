@@ -1063,7 +1063,7 @@ fn appendLayoutUnitContent(
                 omitted_positive_unit.* = unit.cell_width > 0;
                 return;
             }
-            try row.appendSlice(alloc, ui_render.tag_style);
+            try row.appendSlice(alloc, ui_render.skillStyle());
             try row_text.appendClipped(alloc, row, token.name, @intCast(@min(emit_cells, std.math.maxInt(u16))));
             try row.appendSlice(alloc, ui_render.reset_style);
             remaining_cells.* -= emit_cells;

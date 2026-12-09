@@ -1880,7 +1880,7 @@ const App = struct {
         try self.writeUserPromptCardWithSpacingAndSkillTokens(user, has_prior_turns, &.{});
     }
 
-    fn writeUserPromptCardWithSpacingAndSkillTokens(
+    pub fn writeUserPromptCardWithSpacingAndSkillTokens(
         self: *App,
         user: types.UserTurn,
         has_prior_turns: bool,
@@ -3906,7 +3906,13 @@ const App = struct {
 
     pub fn t3Picker(self: *App) ?t3_app_runtime.Picker {
         if (comptime host_target.is_wasm) return null;
-        return self.t3_session.picker(self.input_runtime.edit_state.input.items, self.workspace_root);
+        return self.t3_session.picker(self.input_runtime.edit_state.input.items, self.workspace_root, self.skills.items);
+    }
+
+    /// Checks usage again when T3's `/usage` panel is the transcript's tail.
+    pub fn refreshT3UsagePanel(self: *App) !bool {
+        if (comptime host_target.is_wasm) return false;
+        return self.t3_session.refreshUsagePanel(self);
     }
 
     pub fn moveT3Picker(self: *App, delta: i32) bool {

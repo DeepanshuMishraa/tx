@@ -267,7 +267,7 @@ pub fn blockKindForRawClass(class: RawEntryClass) TranscriptBlockKind {
 
 pub fn blockKindForNoticeTone(tone: types.NoticeTone) TranscriptBlockKind {
     return switch (tone) {
-        .information, .success, .warning, .neutral => .system_notice,
+        .information, .success, .warning, .neutral, .skill => .system_notice,
         .@"error" => .error_notice,
         .cancelled => .cancel_notice,
     };
@@ -306,7 +306,7 @@ pub fn entryClassForEntry(entry: TranscriptEntry) TranscriptEntryClass {
         .assistant_thematic_rule => .assistant_thematic_rule,
         .question_answers => .unknown_raw,
         .semantic_notice => |notice| switch (notice.tone) {
-            .information, .success, .warning, .neutral => if (std.ascii.eqlIgnoreCase(notice.topic, "context"))
+            .information, .success, .warning, .neutral, .skill => if (std.ascii.eqlIgnoreCase(notice.topic, "context"))
                 .context_notice
             else
                 .system_notice,
@@ -2173,6 +2173,7 @@ fn noticeLabelStyle(styles: Styles, tone: types.NoticeTone) []const u8 {
         .@"error" => styles.notice_error_style,
         .cancelled => styles.notice_cancelled_style,
         .neutral => styles.system_notice_text_style,
+        .skill => ui_render.skillStyle(),
     };
 }
 

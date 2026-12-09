@@ -29,6 +29,7 @@ pub fn read(alloc: Allocator, client: *std.http.Client, origin_override: []const
         std.mem.trim(u8, saved, " \t\r\n")
     else
         try localOrigin(alloc, io, home);
+    if (automatic) try ensureLocalServer(alloc, io, home, origin);
     if (origin_override.len != 0 and token_override.len == 0) return error.T3SignInRequired;
     const token_path = if (token_override.len != 0)
         token_override
@@ -60,6 +61,62 @@ fn localOrigin(alloc: Allocator, io: std.Io, home: ?[]const u8) ![]const u8 {
     const runtime = try std.json.parseFromSliceLeaky(Runtime, alloc, bytes, .{ .ignore_unknown_fields = true });
     if (runtime.port == 0) return error.InvalidT3Port;
     return alloc.print("http://127.0.0.1:{d}", .{runtime.port});
+}
+
+var server_start_mutex: std.Io.Mutex = .init;
+const server_ready_timeout_ms = 30_000;
+const server_ready_poll_ms = 250;
+
+/// Starts `t3 serve` when nothing answers at the local `origin`, so Tx works
+/// without the desktop app open. The server runs in its own process group
+/// and outlives Tx, so other Tx tabs and the app can share it.
+fn ensureLocalServer(alloc: Allocator, io: std.Io, home: ?[]const u8, origin: []const u8) !void {
+    const uri = std.Uri.parse(origin) catch return error.InvalidT3Origin;
+    const port = uri.port orelse return error.InvalidT3Origin;
+    if (answers(io, port)) return;
+
+    // Concurrent reads start one server; the rest wait for it.
+    server_start_mutex.lockUncancelable(io);
+    defer server_start_mutex.unlock(io);
+    if (answers(io, port)) return;
+
+    const port_text = try std.fmt.allocPrint(alloc, "{d}", .{port});
+    var child = std.process.spawn(io, .{
+        .argv = &.{ "nohup", "t3", "serve", "--no-browser", "--mode", "desktop", "--port", port_text, home orelse "/" },
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .ignore,
+        .pgid = 0,
+    }) catch |err| return switch (err) {
+        error.FileNotFound => error.T3CliUnavailable,
+        else => err,
+    };
+    // Reaps the server whenever it exits, so it never lingers as a zombie.
+    const reaper = std.Thread.spawn(.{}, reapServer, .{ child, io }) catch {
+        child.kill(io);
+        return error.T3ServerStartFailed;
+    };
+    reaper.detach();
+
+    var waited: u64 = 0;
+    while (waited < server_ready_timeout_ms) : (waited += server_ready_poll_ms) {
+        io.sleep(.fromMilliseconds(server_ready_poll_ms), .awake) catch |err| return err;
+        if (answers(io, port)) return;
+    }
+    return error.T3ServerStartFailed;
+}
+
+fn reapServer(child: std.process.Child, io: std.Io) void {
+    var owned = child;
+    _ = owned.wait(io) catch {};
+}
+
+/// Whether something accepts connections on the loopback `port`.
+fn answers(io: std.Io, port: u16) bool {
+    const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+    const stream = address.connect(io, .{ .mode = .stream }) catch return false;
+    stream.close(io);
+    return true;
 }
 
 fn pairLocal(alloc: Allocator, io: std.Io, store: []const u8, token_path: []const u8) ![]u8 {

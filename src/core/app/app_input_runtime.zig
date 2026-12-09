@@ -1216,6 +1216,11 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }
             if (try routeUpgradeShortcut(app, agent, byte)) return;
+            // `r` under T3's `/usage` panel, with nothing typed, checks again.
+            if (comptime @hasDecl(App, "refreshT3UsagePanel")) {
+                if ((byte == 'r' or byte == 'R') and app.input_runtime.edit_state.input.items.len == 0 and
+                    try app.refreshT3UsagePanel()) return;
+            }
             // A byte the wait card lets through moves no picker and closes no
             // menu behind it; `routeComposerShortcutAction` drops the edit.
             const card_holds_keys = waitCardHoldsKeys(app, agent);
