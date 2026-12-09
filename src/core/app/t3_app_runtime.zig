@@ -32,8 +32,8 @@ const ui_render = @import("../../ui/render.zig");
 const skill_contract = @import("../skills/skill_contract.zig");
 const registered_entities = @import("../input/registered_entities.zig");
 const Skill = skill_contract.Skill;
-/// How often `/widget` reads the limits again. T3 checks them itself every
-/// few minutes, so a faster poll shows nothing newer.
+/// How often `/widget` has T3 check the limits again. T3 doesn't re-check
+/// them on its own while a provider works, so reading its cache stays stale.
 const usage_poll_interval: std.Io.Duration = .fromSeconds(60);
 
 pub const Footer = struct {
@@ -2242,11 +2242,11 @@ fn followThread(self: *State, alloc: Allocator, io: std.Io, config: Config) !voi
     if (!received_projection) return error.MissingT3ThreadSnapshot;
 }
 
-/// Reads the catalog: once, after T3 checks its providers again, or every
-/// `usage_poll_interval` from T3's cache for `/widget`.
+/// Has T3 check its providers' usage limits, then reads the catalog: once
+/// for `/usage`, or every `usage_poll_interval` for `/widget`.
 fn pollUsage(self: *State, alloc: Allocator, io: std.Io, config: Config, repeat: bool) void {
     while (true) {
-        const result = fetchCatalog(alloc, io, config, !repeat);
+        const result = fetchCatalog(alloc, io, config);
         self.mutex.lockUncancelable(io);
         if (result) |catalog| {
             if (self.pending_catalog) |*previous| previous.deinit();
@@ -2266,18 +2266,15 @@ fn pollUsage(self: *State, alloc: Allocator, io: std.Io, config: Config, repeat:
     }
 }
 
-/// `fresh` has T3 check its providers' usage limits first; otherwise the
-/// catalog carries whatever T3 last checked.
-fn fetchCatalog(alloc: Allocator, io: std.Io, config: Config, fresh: bool) !Snapshot {
+/// Has T3 check its providers' usage limits, then reads the catalog.
+fn fetchCatalog(alloc: Allocator, io: std.Io, config: Config) !Snapshot {
     var scratch = std.heap.ArenaAllocator.init(alloc);
     defer scratch.deinit();
     var client: std.http.Client = .{ .allocator = alloc, .io = io };
     defer client.deinit();
     const endpoint = try connection.read(scratch.allocator(), &client, config.origin, config.token_file);
     defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
-    if (fresh) {
-        _ = try t3.call(&client, endpoint, scratch.allocator(), .refresh_providers, @as(struct { omitProviders: bool }, .{ .omitProviders = true }));
-    }
+    _ = try t3.call(&client, endpoint, scratch.allocator(), .refresh_providers, @as(struct { omitProviders: bool }, .{ .omitProviders = true }));
     return readCatalog(alloc, &client, endpoint);
 }
 
