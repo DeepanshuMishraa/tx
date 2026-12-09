@@ -74,7 +74,7 @@ Removed. `tx mcp --profile` fails with exit 2 and names `--global`. `/allowlist 
 | Concept | Name |
 |---|---|
 | Shell completion | `tx completion bash\|zsh\|fish` |
-| Settings JSON Schema | `tx config schema [--project]`, served at `https://fx.sh/schemas/settings.json` and `https://fx.sh/schemas/fx.json` |
+| Settings JSON Schema | `tx config schema [--project]`. Save the output locally for use in an editor. |
 | MCP servers | `tx mcp` (stays the command) |
 | Usage and spend | `tx usage`, `/usage` |
 | Terminal rendering counters | `/stats` |

@@ -2469,6 +2469,10 @@ fn runNonInteractiveWithDeps(
                 // that was sent ran to its end, and tx exits quietly.
                 if (hangup_watch.hungUp()) return error.TerminalHungUp;
                 if (isTerminalOrOutputGone(err)) return err;
+                if (err == error.SlackBridgeUnavailable and opts.format == .text) {
+                    try writeStderr(deps, "tx slack: " ++ slack_bridge_unavailable_message ++ ".\n");
+                    return .handled_failure;
+                }
                 try writeCommandFailure(alloc, deps, "slack", err, opts.format);
                 return .handled_failure;
             };
@@ -2867,7 +2871,6 @@ fn runNonInteractiveWithDeps(
             return if (snapshot.status == .ready) .handled_success else .handled_failure;
         },
         .upgrade => {
-            // The inherited release channel ships upstream builds that would replace Tx.
             try writeStderr(deps, "tx upgrade: Tx doesn't update itself. Pull the Tx repository and run `zig build -Doptimize=ReleaseFast`, then copy zig-out/bin/tx over the installed binary.\n");
             return .handled_failure;
         },
@@ -4876,6 +4879,8 @@ fn writeSessionReasonLine(alloc: Allocator, deps: RunDeps, message: []const u8) 
     try writeStderr(deps, line);
 }
 
+const slack_bridge_unavailable_message = "tx has no hosted Slack bot authorization service";
+
 fn commandFailureMessage(err: anyerror) ?[]const u8 {
     if (lookupFailureMessage(err)) |message| return message;
     return switch (err) {
@@ -4892,6 +4897,7 @@ fn commandFailureMessage(err: anyerror) ?[]const u8 {
         => "invalid arguments",
         error.UnknownConfigSetting => "unknown setting",
         error.WorkspaceConfigWrite => workspace_write_message,
+        error.SlackBridgeUnavailable => slack_bridge_unavailable_message,
         else => null,
     };
 }

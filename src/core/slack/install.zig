@@ -15,7 +15,7 @@ const json_decode = @import("../shared/json_decode.zig");
 const cli_flags = @import("../cli/cli_flags.zig");
 const command_specs = @import("../slash_commands/command_specs.zig");
 const Allocator = std.mem.Allocator;
-const callback_url = "https://fx.sh/api/slack/oauth/callback";
+const callback_path = "/api/slack/oauth/callback";
 const bot_scope = "app_mentions:read";
 const authorization_lifetime: std.Io.Clock.Duration = .{ .raw = .fromSeconds(300), .clock = .boot };
 
@@ -55,8 +55,7 @@ const Installation = struct {
 // The caller supplies an arena; the returned snapshot borrows its allocations.
 pub fn run(alloc: Allocator, action: Action, transport: transport_mod.Provider, opener: host.UrlOpener) !output.SlackSnapshot {
     if (comptime builtin.target.os.tag == .windows or builtin.target.os.tag == .wasi) return error.SlackInstallationUnsupported;
-    const origin = io.getenv("TX_TEST_SLACK_ORIGIN") orelse "https://fx.sh";
-    if (!std.mem.eql(u8, origin, "https://fx.sh") and !test_origin(origin)) return error.InvalidSlackTestOrigin;
+    const test_bridge = if (action == .status) null else try testBridgeOrigin();
     const home = io.homeDir() orelse return error.HomeNotSet;
     var home_dir = io.VerifiedDir{ .dir = try std.Io.Dir.openDirAbsolute(io.getIo(), profile_paths.rootParent(home), .{ .iterate = true }) };
     defer home_dir.close();
@@ -67,7 +66,7 @@ pub fn run(alloc: Allocator, action: Action, transport: transport_mod.Provider, 
     var lock = try io.acquireTimedAdvisoryLock(&dir, "installation.lock", 2_000);
     defer lock.release();
     const previous = try load(alloc, &dir);
-    if (action == .status) return snapshot(action, previous);
+    const origin = test_bridge orelse return snapshot(action, previous);
     if (previous) |value| {
         if (!std.mem.eql(u8, value.bridge_origin, origin)) return error.SlackInstallationOriginMismatch;
     }
@@ -75,12 +74,13 @@ pub fn run(alloc: Allocator, action: Action, transport: transport_mod.Provider, 
     // Checked before the config request, so a hung-up terminal ends the install with no request.
     if (action == .install) try failIfTerminalsHungUp();
     const config_url = try fmt_rt.allocPrint(alloc, "{s}/api/slack/install/config", .{origin});
-    // fx.sh answers with JSON strings, which `validate_config` then checks,
+    // The bridge answers with JSON strings, which `validate_config` then checks,
     // so a field as an array of numbers is refused.
     const config = (try json_decode.text_only.parseFromSlice(Config, alloc, try request(alloc, transport, .get, config_url, null, null, .stops_at_cancel), .{ .allocate = .alloc_always })).value;
-    try validate_config(config);
-    const token_url = if (test_origin(origin)) try fmt_rt.allocPrint(alloc, "{s}/api/oauth.v2.access", .{origin}) else "https://slack.com/api/oauth.v2.access";
-    const identity_url = if (test_origin(origin)) try fmt_rt.allocPrint(alloc, "{s}/api/auth.test", .{origin}) else "https://slack.com/api/auth.test";
+    const callback_url = try fmt_rt.allocPrint(alloc, "{s}{s}", .{ origin, callback_path });
+    try validate_config(config, callback_url);
+    const token_url = try fmt_rt.allocPrint(alloc, "{s}/api/oauth.v2.access", .{origin});
+    const identity_url = try fmt_rt.allocPrint(alloc, "{s}/api/auth.test", .{origin});
     var form: std.Io.Writer.Allocating = .init(alloc);
     try append(&form.writer, "client_id", config.client_id, true);
     var accepted: ?browser.Accepted(oauth.FormCallback) = null;
@@ -185,12 +185,15 @@ fn respond_completion(stream: std.Io.net.Stream, origin: []const u8, saved: bool
     try writer.interface.flush();
 }
 
-fn test_origin(value: []const u8) bool {
-    if (!std.mem.startsWith(u8, value, "http://127.0.0.1:")) return false;
-    const digits = value[17..];
-    for (digits) |byte| if (!std.ascii.isDigit(byte)) return false;
-    const port = std.fmt.parseInt(u16, digits, 10) catch return false;
-    return port >= 1024;
+fn testBridgeOrigin() ![]const u8 {
+    const origin = io.getenv("TX_TEST_SLACK_ORIGIN") orelse return error.SlackBridgeUnavailable;
+    const prefix = "http://127.0.0.1:";
+    if (!std.mem.startsWith(u8, origin, prefix)) return error.InvalidSlackTestOrigin;
+    const digits = origin[prefix.len..];
+    for (digits) |byte| if (!std.ascii.isDigit(byte)) return error.InvalidSlackTestOrigin;
+    const port = std.fmt.parseInt(u16, digits, 10) catch return error.InvalidSlackTestOrigin;
+    if (port < 1024) return error.InvalidSlackTestOrigin;
+    return origin;
 }
 
 /// How a cancel from the caller's transport ends a request.
@@ -225,7 +228,7 @@ fn valid_id(value: []const u8, prefixes: []const u8) bool {
     return true;
 }
 
-fn validate_config(value: Config) !void {
+fn validate_config(value: Config, callback_url: []const u8) !void {
     var digits = std.mem.splitScalar(u8, value.client_id, '.');
     var count: usize = 0;
     while (digits.next()) |part| {

@@ -29,8 +29,7 @@ pub const Pkce = struct {
     }
 };
 
-/// The state: 32 random bytes in base64url, as long as the PKCE verifier;
-/// a bridge such as fx.sh's Slack sign-in takes no shorter one.
+/// The state: 32 random bytes in base64url, as long as the PKCE verifier.
 pub fn state(random: [32]u8) [43]u8 {
     var out: [43]u8 = undefined;
     _ = b64.encode(&out, &random);

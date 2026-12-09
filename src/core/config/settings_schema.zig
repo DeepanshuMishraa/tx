@@ -1,6 +1,6 @@
 //! `tx config schema`: a JSON Schema for the profile `settings.json` or a
 //! project `.tx.json`, built from the settings list so editors can complete
-//! and check those files. fx.sh serves a copy at each file's `$id`.
+//! and check those files.
 
 const std = @import("std");
 const settings_keys = @import("settings_keys.zig");
@@ -13,11 +13,11 @@ pub const File = enum {
     /// A project `.tx.json`.
     project,
 
-    /// Where fx.sh serves this schema, for a file's `$schema`.
-    pub fn url(self: File) []const u8 {
+    /// The schema identifier. Editors load the generated schema from disk.
+    fn id(self: File) []const u8 {
         return switch (self) {
-            .profile => "https://fx.sh/schemas/settings.json",
-            .project => "https://fx.sh/schemas/fx.json",
+            .profile => "https://github.com/DeepanshuMishraa/tx/schemas/settings.json",
+            .project => "https://github.com/DeepanshuMishraa/tx/schemas/project.json",
         };
     }
 };
@@ -30,7 +30,7 @@ pub fn write(writer: *std.Io.Writer, file: File) !void {
     var jw: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2 } };
     try jw.beginObject();
     try field(&jw, "$schema", "https://json-schema.org/draft/2020-12/schema");
-    try field(&jw, "$id", file.url());
+    try field(&jw, "$id", file.id());
     switch (file) {
         .profile => {
             try field(&jw, "title", "tx settings");

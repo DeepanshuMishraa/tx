@@ -1,1 +1,1 @@
-pub const url = "https://fx.sh/feedback";
+pub const url = "https://github.com/DeepanshuMishraa/tx/issues/new/choose";

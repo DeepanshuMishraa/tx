@@ -77,13 +77,11 @@ const IdleWatch = struct {
     }
 };
 
-pub const cdn_base = "https://releases.fx.sh";
-
-pub fn resolveCdnBase() []const u8 {
+pub fn resolveCdnBase() ?[]const u8 {
     if (io_mod.getenv("TX_TEST_UPGRADE_BASE_URL")) |url| {
         if (isLoopbackE2eUpgradeBase(url)) return url;
     }
-    return cdn_base;
+    return null;
 }
 
 fn isLoopbackE2eUpgradeBase(url: []const u8) bool {

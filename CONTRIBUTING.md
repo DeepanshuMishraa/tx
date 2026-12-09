@@ -6,7 +6,7 @@ Code conventions live in [AGENTS.md](AGENTS.md): which module owns which behavio
 
 ## Report a problem
 
-Run `/feedback` inside tx to open the feedback form, or [open an issue](https://github.com/DeepanshuMishraa/tx/issues/new/choose) with the bug report template. Describe what you did, what you expected, and what happened instead. If something looks wrong in your terminal, run `/trace` to create a private diagnostic trace. Zip the trace file and attach the `.zip`; GitHub does not accept `.jsonl` files. Issues are public, so review the trace and remove secrets before you post it.
+Run `/feedback` in a standalone tx session or [open an issue on GitHub](https://github.com/DeepanshuMishraa/tx/issues/new/choose). Describe what you did, what you expected, and what happened instead. If something looks wrong in your terminal, run `/trace` in a standalone session to create a private diagnostic trace. Review it and remove secrets before you zip it and attach it to the issue.
 
 Report security vulnerabilities privately through [GitHub security advisories](https://github.com/DeepanshuMishraa/tx/security/advisories/new), not in a public issue.
 

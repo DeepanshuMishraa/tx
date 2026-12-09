@@ -32,9 +32,8 @@ pub const Options = struct {
     /// securely; its tokens are used again.
     saved: ?[]const u8 = null,
     /// The resource to ask tokens for, when a bridge already asked the
-    /// authorization server for it spelled another way (fx.sh asks Slack for
-    /// `https://mcp.slack.com/`). Used only when it names the server's own
-    /// resource, give or take a trailing slash.
+    /// authorization server for a URL with different trailing slash usage.
+    /// Used only when it names the server's own resource.
     resource: ?[]const u8 = null,
     /// The scopes to ask for, space-separated, in place of those the
     /// resource metadata lists; a challenge's scopes still win.

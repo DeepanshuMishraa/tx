@@ -3449,7 +3449,7 @@ const TestSelectedTeam = struct {
 const TestTeamSelection = struct {
     /// The rows `teams.items` shows; `TestAuth.loadedTeamSelection` points
     /// it here, so a test can change a row's state.
-    rows: [1]login_flow.Team = .{testTeam("team_labs", "vercel-labs", "Vercel Labs", .unchecked)},
+    rows: [1]login_flow.Team = .{testTeam("team_labs", "example-labs", "Example Labs", .unchecked)},
     teams: struct {
         items: []login_flow.Team = &.{},
     } = .{},

@@ -2,6 +2,14 @@
 
 tx includes material from the following projects and data sources.
 
+## fx
+
+tx incorporates and modifies code from [fx](https://github.com/vercel-labs/fx) by Vercel Labs and its contributors.
+
+Copyright 2025 Vercel, Inc.
+
+Licensed under the Apache License, Version 2.0. The full license and original copyright notice are in [LICENSE](LICENSE).
+
 ## Agent Client Protocol
 
 `src/protocol/spec/acp/v1/` holds an unchanged copy of the version 1 schema files of the

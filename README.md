@@ -1,6 +1,6 @@
-# Tx
+# tx
 
-Tx is a T3 Code terminal client forked from [Vercel Labs FX](https://github.com/vercel-labs/fx).
+tx is a terminal client for T3 Code.
 
 Tx is a minimal terminal application that still comes with batteries included. It's one native binary written in Zig, so there is no runtime to install, and it runs the same on your laptop, in CI, or inside an agent sandbox. Its output is closer to a Unix shell than an IDE, because the conversation prints into your terminal's scrollback instead of filling the screen.
 
@@ -23,7 +23,7 @@ zig build
 ./zig-out/bin/tx
 ```
 
-Tx doesn't update itself, and `tx upgrade` declines, because the inherited release channel ships upstream builds that would replace Tx. To update, pull this repository, run `zig build -Doptimize=ReleaseFast`, and copy `zig-out/bin/tx` over the installed binary.
+To update tx, pull this repository, run `zig build -Doptimize=ReleaseFast`, and copy `zig-out/bin/tx` over the installed binary.
 
 ## Use the terminal with T3 Code
 
@@ -88,7 +88,7 @@ To change tx itself, read [AGENTS.md](AGENTS.md) first, then build and verify th
 
 ## Feedback
 
-Run `/feedback` inside tx to open the feedback form, or [open an issue](https://github.com/DeepanshuMishraa/tx/issues/new/choose). If something looks wrong in your terminal, `/trace` creates a private diagnostic trace. Review it, remove secrets, zip it, and attach the `.zip` to the issue.
+Run `/feedback` in a standalone tx session or [open an issue on GitHub](https://github.com/DeepanshuMishraa/tx/issues/new/choose). If something looks wrong in your terminal, `/trace` creates a private diagnostic trace. Review it, remove secrets, zip it, and attach the `.zip` to the issue.
 
 ## Contributing
 
@@ -130,5 +130,7 @@ Report vulnerabilities privately through [GitHub security advisories](https://gi
 [Apache-2.0](LICENSE). Third-party licenses and attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Credits
+
+tx is a fork of [fx](https://github.com/vercel-labs/fx), the terminal coding agent created by Vercel Labs. Thanks to the fx contributors for the original code.
 
 Interface sounds by [cuelume](https://github.com/Danilaa1/cuelume).

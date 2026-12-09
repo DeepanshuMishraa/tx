@@ -947,8 +947,7 @@ const App = struct {
                 SessionAppRuntime.queueInterruptedTurnHint(&app);
             }
         }
-        // Tx never updates itself: the inherited release channel ships
-        // upstream builds, and installing one would replace Tx.
+        // tx has no release service for automatic updates.
         app.auto_upgrade_enabled = false;
         try HostConfigAppRuntime.restore(&app, &app.main_agent, builtin_modes.registry);
         SessionAppRuntime.syncTerminalTitle(&app, &app.main_agent);

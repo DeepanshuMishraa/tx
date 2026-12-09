@@ -1,5 +1,4 @@
-//! Tx's own tests: the T3 client and the Rex workspace. Each test checks a
-//! rule Tx depends on, using only pure code (no network, no Rex, no files).
+//! Tx's own tests run without network, Rex, or filesystem dependencies.
 const std = @import("std");
 const testing = std.testing;
 const Value = std.json.Value;
@@ -16,9 +15,30 @@ const rex_plugin = @import("core/rex_workspace/rex_plugin.zig");
 const thread_group = @import("core/t3/thread_group.zig");
 const threads_command = @import("core/t3/threads_command.zig");
 const program_resume = @import("ui/terminal/program_resume.zig");
+const feedback = @import("core/feedback/runtime.zig");
+const settings_schema = @import("core/config/settings_schema.zig");
 
 fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, arena, json, .{});
+}
+
+test "feedback opens the tx issue tracker" {
+    try testing.expectEqualStrings("https://github.com/DeepanshuMishraa/tx/issues/new/choose", feedback.url);
+}
+
+test "config schemas have distinct tx identifiers" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    for ([_]settings_schema.File{ .profile, .project }, [_][]const u8{
+        "https://github.com/DeepanshuMishraa/tx/schemas/settings.json",
+        "https://github.com/DeepanshuMishraa/tx/schemas/project.json",
+    }) |file, expected_id| {
+        var out: std.Io.Writer.Allocating = .init(alloc);
+        try settings_schema.write(&out.writer, file);
+        const schema = try parse(alloc, out.written());
+        try testing.expectEqualStrings(expected_id, schema.object.get("$id").?.string);
+    }
 }
 
 // --- follow-ups and messages ---
