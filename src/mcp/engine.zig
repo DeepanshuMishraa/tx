@@ -69,7 +69,7 @@ pub const Event = struct {
         /// A call ended. `answer` is set when the server answered, valid
         /// until the next `next`.
         /// `oversized`: a lost call's answer was over the message limit.
-        /// `refused_bytes`, `refused_body`: the length of what fx could not read, for a `malformed`
+        /// `refused_bytes`, `refused_body`: the length of what tx could not read, for a `malformed`
         /// call, and whether it was an HTTP body (else a line); see `server.Event.called`.
         /// `lost_why` and `status` are as there. `restarted`: the call's step took the link from ready to idle.
         /// The protocol version the call used, read before a restart clears it.
@@ -96,8 +96,8 @@ pub const Status = struct {
     version: ?[]const u8,
     tools: usize,
     last_error: ?[]const u8,
-    /// Why fx refused the last list the server answered (`Server.listRefusal`), in the words of `tools.Refusal`,
-    /// which may name the HTTP status fx read; null when it did not. It is no failure of the server: `phase` and
+    /// Why tx refused the last list the server answered (`Server.listRefusal`), in the words of `tools.Refusal`,
+    /// which may name the HTTP status tx read; null when it did not. It is no failure of the server: `phase` and
     /// `last_error` do not change. The words are lent from the server's buffer until its next refused page, so a
     /// reader that keeps them copies them.
     list_refusal: ?[]const u8 = null,
@@ -107,7 +107,7 @@ pub const Status = struct {
     /// The first tool list of the server's process is on its way (`Server.listingFirstTools`): `tools` says 0 only
     /// because none came yet.
     tools_pending: bool = false,
-    /// How many tools of the list the server serves fx left out, by reason (`Server.droppedTools`). Plain counts: it
+    /// How many tools of the list the server serves tx left out, by reason (`Server.droppedTools`). Plain counts: it
     /// holds no words and copies like a number.
     dropped: tools.Dropped = .{},
     /// How the last process ended, and the last stdout line that answered
@@ -509,7 +509,7 @@ pub const Engine = struct {
                     .auth_unavailable => "auth_unavailable",
                 };
                 // A request whose trusted roots did not load never reached the
-                // server, so that is why it failed, not what fx made of the silence.
+                // server, so that is why it failed, not what tx made of the silence.
                 if (slot.server.?.rootsError()) |err| slot.last_error = @errorName(err);
                 // One that needs a sign-in is dropped, as the host would,
                 // and what waits ends needs_auth; once signed in, the next

@@ -16,7 +16,7 @@ pub const Feedback = struct {
     err: ?anyerror = null,
     /// `/compact` on a model whose provider writes the compaction block: the
     /// compaction runs right before the next message is sent, the one request
-    /// fx can send to the provider exactly as before.
+    /// tx can send to the provider exactly as before.
     scheduled: bool = false,
     /// A PreCompact hook stopped the compaction, and its own notice already says why,
     /// so the activity shows no text of its own and no row.
@@ -89,7 +89,7 @@ pub const Operation = struct {
     }
 
     /// The number on the row: 0 while it prepares, the estimate of how far
-    /// the summary has come while the model works on it, and 100 while fx
+    /// the summary has come while the model works on it, and 100 while tx
     /// saves it (`tests/tla/compaction_progress/CompactionProgress.tla`
     /// FullOnlyWhenSaving). Null when the row shows no number.
     pub fn percent(self: Operation) ?u8 {

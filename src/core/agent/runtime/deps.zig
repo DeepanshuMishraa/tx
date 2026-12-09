@@ -39,7 +39,7 @@ pub const LiveToolAuthority = tool_contracts.LiveToolAuthority;
 /// Borrowed only for the call; a sink copies or serializes what it keeps.
 pub const TurnProgress = struct {
     user: types.UserTurn,
-    /// The turn as fx's history keeps it: after a compaction inside it,
+    /// The turn as tx's history keeps it: after a compaction inside it,
     /// only the part after the cut. A reload sends the model this again.
     execution: types.ExecutionMemory,
     /// The whole turn, with the steps that compaction summarized, once one
@@ -49,7 +49,7 @@ pub const TurnProgress = struct {
     /// form, so a crash while they run leaves them in the session (D28).
     running_calls: []const types.ToolCall = &.{},
     /// The text of the message that issued `running_calls`, so a crash also
-    /// leaves what fx already showed (D51).
+    /// leaves what tx already showed (D51).
     running_assistant: ?[]const u8 = null,
     /// The recovery module's record for the send this write goes before,
     /// saved in the same write (`tests/tla/recovery/Resume.tla`).
@@ -70,7 +70,7 @@ pub const CompactionActivityEffect = struct {
     begin: *const fn (ctx: *anyopaque, origin: compaction_activity.Origin, turn_id: ?u64) compaction_activity.OperationId,
     running: *const fn (ctx: *anyopaque, id: compaction_activity.OperationId, stage: compaction_activity.Stage) void,
     settle: *const fn (ctx: *anyopaque, id: compaction_activity.OperationId, feedback: compaction_activity.Feedback) void,
-    /// How much of the summary the model has written, from 1 to 100. The row holds it below 100% until fx saves.
+    /// How much of the summary the model has written, from 1 to 100. The row holds it below 100% until tx saves.
     written: ?*const fn (ctx: *anyopaque, id: compaction_activity.OperationId, percent: u8) void = null,
     /// A summary request is about to be sent; the row counts its wait.
     asked: ?*const fn (ctx: *anyopaque, id: compaction_activity.OperationId) void = null,
@@ -192,14 +192,14 @@ pub const TextEmission = union(enum) {
     assistant_source: []const u8,
     assistant_rendered: []const u8,
     assistant_restarted: []const u8,
-    /// fx's own text about the turn, such as a notice that it resends.
+    /// tx's own text about the turn, such as a notice that it resends.
     operational: []const u8,
     /// Operational text that says why the turn failed, sent as the turn
     /// ends. A host shows it as `operational` text; ACP keeps it an agent
     /// message even for a client that shows notices, since a client may
     /// ignore notices (`tests/tla/acp/AcpNotices.tla` FailureReportIsMessage).
     turn_failure: []const u8,
-    /// Operational text fx saves as the assistant's reply, such as "Done."
+    /// Operational text tx saves as the assistant's reply, such as "Done."
     /// for a reply with no text. A host shows it as `operational` text; ACP
     /// keeps it an agent message so the turn matches what session/load
     /// replays (`tests/tla/acp/AcpNotices.tla` ConversationStaysMessages).
@@ -222,7 +222,7 @@ pub const RefreshedGatewayCredential = struct {
     /// team, which is what a host that refuses a team change during a request
     /// returns.
     gateway_team: ?[]u8 = null,
-    /// That team's slug, which fx shows the user.
+    /// That team's slug, which tx shows the user.
     gateway_team_label: ?[]u8 = null,
 };
 
@@ -277,7 +277,7 @@ pub const AgentRuntimeDeps = struct {
     context_registry: ?context_contract.Registry = null,
     context_enabled: bool = false,
     /// True where a turn's images are files the user named by path, as in the
-    /// TUI and `fx ask`. The rules of each image's folder then reach the model
+    /// TUI and `tx ask`. The rules of each image's folder then reach the model
     /// the way a tool call's do: a note on the turn's own message, so the
     /// instructions stay as they were cached. Hosts whose images carry no
     /// workspace path leave it false. Other attached files reach the model the
@@ -363,7 +363,7 @@ pub const AgentRuntimeDeps = struct {
     /// open until its end is written: a failure that ends the turn with no
     /// reply ends it there as failed (`tests/tla/recovery/Resume.tla`
     /// EndFail). False on a host whose store ends such a turn itself, as the
-    /// libfx journal does with `turn_progress_cleared`.
+    /// libtx journal does with `turn_progress_cleared`.
     session_log_turns: bool = false,
     /// Marks the open turn as one that stopped between steps for its host,
     /// after its record was saved clean, so the next launch continues it as
@@ -380,7 +380,7 @@ pub const AgentRuntimeDeps = struct {
     record_usage: ?*const fn (ctx: *anyopaque, usage: types.Usage) anyerror!void = null,
     /// Keeps the conversation's Claude prompt cache warm between requests.
     /// Owned by the conversation's `SessionRuntime`; null where no one waits
-    /// on the conversation, as in `fx ask` and subagents.
+    /// on the conversation, as in `tx ask` and subagents.
     cache_warmer: ?*cache_warmer.Warmer = null,
     /// Saves the turn's prompt images in the session before its first
     /// request is built, so the note naming each saved file is true when
@@ -443,7 +443,7 @@ pub const AgentRuntimeDeps = struct {
     /// keeps no session log.
     save_route_recovery_status: ?*const fn (ctx: *anyopaque, status: types.RouteRecoveryStatus) anyerror!void = null,
     /// A new model request starts. A host that reports the last request's
-    /// recovery, as `fx ask --json` does, forgets the previous request's
+    /// recovery, as `tx ask --json` does, forgets the previous request's
     /// here. Null: the host keeps no per-request report.
     begin_route_recovery_request: ?*const fn (ctx: *anyopaque) void = null,
     /// A turn that can never recover hands the user's prompt back to the
@@ -467,7 +467,7 @@ pub const AgentRuntimeDeps = struct {
     /// from the worker's own copy so the worker thread never touches the
     /// view's strings. Null: the request keeps the job's model.
     continue_selection: ?*const fn (ctx: *anyopaque, alloc: Allocator) anyerror!?CurrentSelection = null,
-    /// A request that waited for a sign-in found the login another fx
+    /// A request that waited for a sign-in found the login another tx
     /// process stored, and sends again with no answer from the host. The TUI
     /// marks the turn as working for Herdr. Null: nothing marks it.
     stored_sign_in_resumed: ?*const fn (ctx: *anyopaque) void = null,

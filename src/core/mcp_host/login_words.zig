@@ -1,12 +1,12 @@
 //! Why an MCP server needs a login, and the words for it. Every surface that
-//! says it, `fx mcp show` and its JSON, the `/mcp` status line, `/trace`,
+//! says it, `tx mcp show` and its JSON, the `/mcp` status line, `/trace`,
 //! the model's `capability_search` answer, and the sign-in's own report, gets
 //! the words from here, so they can't drift apart.
 //!
 //! The reason is the server's own answer, so its text is untrusted: it is
 //! made terminal-safe and cut where it is written, never earlier. Its words
-//! go in double quotes inside fx's sentence, with any quote or backslash in
-//! them escaped, so they can't end the sentence or begin one of fx's own, and
+//! go in double quotes inside tx's sentence, with any quote or backslash in
+//! them escaped, so they can't end the sentence or begin one of tx's own, and
 //! its error shows only when it is a plain token. Pure, and it imports only
 //! the standard library, `text_utils`, and the bounds of the engine's
 //! challenge parser.
@@ -19,14 +19,14 @@ const discovery = @import("../../mcp/auth/discovery.zig");
 
 const Allocator = std.mem.Allocator;
 
-/// The longest `error` the server names that fx keeps, and the longest
+/// The longest `error` the server names that tx keeps, and the longest
 /// `error_description`: the engine's own bounds, so what the engine keeps is
 /// what fits here (`src/mcp/auth/discovery.zig`).
 const max_code_bytes = discovery.max_error_bytes;
 const max_description_bytes = discovery.max_description_bytes;
 
 /// The most bytes of a failed sign-in's text that a surface shows: the
-/// refusal's words, which carry the server's own, with fx's sentence around
+/// refusal's words, which carry the server's own, with tx's sentence around
 /// them.
 pub const max_failure_bytes = 600;
 
@@ -41,7 +41,7 @@ pub const Reason = struct {
     pub const Kind = enum {
         /// No login is held, or nothing more is known: the words say `needs login`.
         none,
-        /// The server refused the login fx sent: a 401 to a request that
+        /// The server refused the login tx sent: a 401 to a request that
         /// carried its token, which no refresh could fix.
         login_refused,
         /// The authorization server refused the refresh that would have
@@ -131,7 +131,7 @@ pub fn attention(reason: Reason) []const u8 {
     };
 }
 
-/// The line `fx mcp show` and its JSON `error` carry for a server that needs
+/// The line `tx mcp show` and its JSON `error` carry for a server that needs
 /// a login: the refusal with a closing period, or null when the reason adds
 /// nothing to `needs login`.
 pub fn errorText(arena: Allocator, name: []const u8, reason: Reason) Allocator.Error!?[]const u8 {

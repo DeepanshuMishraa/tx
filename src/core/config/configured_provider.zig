@@ -11,7 +11,7 @@ pub const max_id_bytes = 64;
 pub const max_model_bytes = durable_model.max_bytes;
 const max_url_bytes = 2048;
 const max_env_bytes = 128;
-/// As many levels as fx offers for any model (`types.ReasoningEffort.max_options`).
+/// As many levels as tx offers for any model (`types.ReasoningEffort.max_options`).
 pub const max_effort_levels = 16;
 const max_effort_name_bytes = 64;
 const max_headers = 16;
@@ -63,12 +63,12 @@ pub const Protocol = enum {
         };
     }
 
-    /// The top-level request fields fx writes itself, plus `instructions`:
-    /// fx sends the system text as the first `input` item instead, so a
+    /// The top-level request fields tx writes itself, plus `instructions`:
+    /// tx sends the system text as the first `input` item instead, so a
     /// fragment cannot add a second copy. A model's `request` fields and its
     /// effort levels cannot name one
     /// (`tests/tla/configured_provider/ConfiguredRequest.tla`
-    /// OwnedKeysKeepFxValue). The reasoning controls are left out on purpose:
+    /// OwnedKeysKeepTxValue). The reasoning controls are left out on purpose:
     /// an effort level is how a connection sets them.
     pub fn owned_request_fields(self: Protocol) []const []const u8 {
         return switch (self) {
@@ -101,7 +101,7 @@ pub const Header = struct {
     env: []const u8,
 };
 
-/// How long one request may wait. Null keeps fx's own bound for that wait
+/// How long one request may wait. Null keeps tx's own bound for that wait
 /// (`tests/tla/configured_provider/ConfiguredDeadlines.tla`).
 pub const Timeouts = struct {
     connect_ms: ?u32 = null,
@@ -125,7 +125,7 @@ pub const ModelMetadata = struct {
     output_limit_field: ?OutputLimitField = null,
     /// Fields sent with every request for the model.
     request: ?request_fragment.Fragment = null,
-    /// The levels fx offers for the model, in the settings' order. Null means
+    /// The levels tx offers for the model, in the settings' order. Null means
     /// the settings do not say; an empty list says the model has none.
     reasoning_efforts: ?[]const EffortLevel = null,
 
@@ -165,7 +165,7 @@ pub const Definition = struct {
     headers: []const Header = &.{},
     timeouts: Timeouts = .{},
     /// Ask the server for its model list (`GET {base_url}/models`). Off unless
-    /// the settings turn it on, so fx never probes a server on its own
+    /// the settings turn it on, so tx never probes a server on its own
     /// (`tests/tla/configured_provider/ConfiguredCatalog.tla` NoRequestWhenOff).
     fetch_models: bool = false,
     /// Metadata for every model on the connection that does not set a field
@@ -222,7 +222,7 @@ pub const Definition = struct {
     /// This does not snapshot model/compatibility policy or authorize a send.
     pub fn binding_identity(self: Definition) [32]u8 {
         var hash = std.crypto.hash.sha2.Sha256.init(.{});
-        hash.update("fx-configured-provider-v1");
+        hash.update("tx-configured-provider-v1");
         hash_part(&hash, self.id);
         hash_part(&hash, @tagName(self.protocol));
         hash_part(&hash, self.base_url);
@@ -307,20 +307,20 @@ fn leave(at: ?*FailurePath) void {
 
 // `model_provider.zig` imports this file, so the advice spells the providers
 // out; a test keeps them in the catalog's order.
-const reserved_provider_advice = "gateway, google, codex, and grok are fx's own providers; give the connection another name";
+const reserved_provider_advice = "gateway, google, codex, and grok are tx's own providers; give the connection another name";
 
-/// What the person does about a setting fx refused with `err`, or null when
+/// What the person does about a setting tx refused with `err`, or null when
 /// `err` is not one the settings parser returns.
 pub fn failure_advice(err: anyerror) ?[]const u8 {
     return switch (err) {
-        error.ReservedRequestField => "fx writes this field itself; remove it",
-        error.ReservedHeader => "fx sets this header itself; remove it",
+        error.ReservedRequestField => "tx writes this field itself; remove it",
+        error.ReservedHeader => "tx sets this header itself; remove it",
         error.InvalidHeader => "a header's value is {\"env\": \"VARIABLE\"}, the environment variable that holds it",
         error.InvalidHeaderName => "a header's name uses letters, digits, and !#$%&'*+-.^_`|~",
         error.DuplicateField => "another key here names the same thing, perhaps in other letter case; keep one",
         error.InvalidTimeout => "a timeout is a whole number of milliseconds from 1 to 86400000",
         error.InvalidEffortLevel => "an effort level's name uses letters, digits, -, _, and ., and is not auto, adaptive, or default",
-        error.UnknownField => "fx doesn't know this field; check its spelling or remove it",
+        error.UnknownField => "tx doesn't know this field; check its spelling or remove it",
         error.MissingField => "this field is required; add it",
         error.InvalidObject => "this must be a JSON object",
         error.InvalidProtocol => "the protocol is openai-chat-completions, openai-responses, or anthropic-messages",
@@ -333,9 +333,9 @@ pub fn failure_advice(err: anyerror) ?[]const u8 {
         error.InvalidToolChoiceMode => "tool_choice_mode is omit or send",
         error.InvalidConnectionOption => "this is true or false",
         error.InvalidModelId => "a model id is text with no control characters and no spaces at either end",
-        error.InvalidModelMetadata => "fx can't use this value; fx.sh/docs/configure-fx/custom-model-connections lists each field",
+        error.InvalidModelMetadata => "tx can't use this value; check each field of the custom model connection",
         error.InvalidRequestFields => "request fields are a JSON object with non-empty keys, nested at most 16 deep",
-        error.LimitExceeded => "this is over fx's limit; make it shorter, or use fewer entries",
+        error.LimitExceeded => "this is over tx's limit; make it shorter, or use fewer entries",
         else => null,
     };
 }
@@ -347,7 +347,7 @@ pub fn mod_failure_advice(err: anyerror) ?[]const u8 {
     };
 }
 
-/// The longest header value fx sends from an environment variable.
+/// The longest header value tx sends from an environment variable.
 pub const max_header_value_bytes = 16 * 1024;
 
 /// Whether an environment variable's value can travel as a header value.
@@ -440,7 +440,7 @@ pub const Registry = struct {
                 if (late_reserved_name(entry.key_ptr.*)) |reserved| {
                     const warning = try fmt_rt.allocPrint(
                         owned,
-                        "providers.{s}: {s} is now fx's own provider; rename this connection to keep using it",
+                        "providers.{s}: {s} is now tx's own provider; rename this connection to keep using it",
                         .{ entry.key_ptr.*, reserved },
                     );
                     try warnings_list.append(owned, warning);
@@ -480,7 +480,7 @@ pub const Registry = struct {
 /// `owned` is the registry's arena: a failure frees nothing here.
 fn parse_definition(owned: Allocator, id: []const u8, value: std.json.Value, at: ?*FailurePath, mod_source: ?ModSource) ParseError!Definition {
     try validate_id(id);
-    // A mod is new, so it has no old connection to keep: fx's later own
+    // A mod is new, so it has no old connection to keep: tx's later own
     // providers are refused like the first ones, not skipped with a warning.
     if (mod_source != null and is_late_reserved_id(id)) return error.ReservedProviderId;
     try check_fields(value, &.{ "protocol", "base_url", "auth", "tool_choice_mode", "reviewer_model", "title_model", "vision_model", "headers", "timeouts", "fetch_models", "model_defaults", "model_metadata" }, at);
@@ -618,7 +618,7 @@ fn environment_name(value: std.json.Value) ParseError![]const u8 {
     return env;
 }
 
-/// Headers fx sets on every request, or that the transport owns. `auth` is
+/// Headers tx sets on every request, or that the transport owns. `auth` is
 /// how a connection sets Authorization.
 const reserved_headers = [_][]const u8{ "authorization", "content-type", "content-length", "host", "accept", "accept-encoding", "user-agent", "connection", "transfer-encoding" };
 
@@ -720,17 +720,17 @@ fn parse_model(owned: Allocator, protocol: Protocol, id: []const u8, metadata: s
         limit_field = std.meta.stringToEnum(OutputLimitField, field.string) orelse return error.InvalidModelMetadata;
         leave(at);
     }
-    const fx_fields = protocol.owned_request_fields();
+    const tx_fields = protocol.owned_request_fields();
     var request: ?request_fragment.Fragment = null;
     if (metadata.object.get("request")) |fields| {
         enter(at, "request");
-        request = try parse_fragment(owned, fields, fx_fields, at);
+        request = try parse_fragment(owned, fields, tx_fields, at);
         leave(at);
     }
     var efforts: ?[]const EffortLevel = null;
     if (metadata.object.get("reasoning_efforts")) |levels| {
         enter(at, "reasoning_efforts");
-        efforts = try parse_efforts(owned, levels, fx_fields, at);
+        efforts = try parse_efforts(owned, levels, tx_fields, at);
         leave(at);
     }
     return .{
@@ -745,7 +745,7 @@ fn parse_model(owned: Allocator, protocol: Protocol, id: []const u8, metadata: s
     };
 }
 
-fn parse_efforts(owned: Allocator, value: std.json.Value, fx_fields: []const []const u8, at: ?*FailurePath) ParseError![]const EffortLevel {
+fn parse_efforts(owned: Allocator, value: std.json.Value, tx_fields: []const []const u8, at: ?*FailurePath) ParseError![]const EffortLevel {
     if (value != .object) return error.InvalidObject;
     if (value.object.count() > max_effort_levels) return error.LimitExceeded;
     const levels = try owned.alloc(EffortLevel, value.object.count());
@@ -756,7 +756,7 @@ fn parse_efforts(owned: Allocator, value: std.json.Value, fx_fields: []const []c
         try validate_effort_name(entry.key_ptr.*);
         levels[index] = .{
             .name = try owned.dupe(u8, entry.key_ptr.*),
-            .fields = try parse_fragment(owned, entry.value_ptr.*, fx_fields, at),
+            .fields = try parse_fragment(owned, entry.value_ptr.*, tx_fields, at),
         };
         leave(at);
     }
@@ -764,15 +764,15 @@ fn parse_efforts(owned: Allocator, value: std.json.Value, fx_fields: []const []c
 }
 
 /// A request fragment; when a key is refused, `at` ends at that key.
-fn parse_fragment(owned: Allocator, value: std.json.Value, fx_fields: []const []const u8, at: ?*FailurePath) ParseError!request_fragment.Fragment {
+fn parse_fragment(owned: Allocator, value: std.json.Value, tx_fields: []const []const u8, at: ?*FailurePath) ParseError!request_fragment.Fragment {
     var refused: ?[]const u8 = null;
-    return request_fragment.parseReporting(owned, value, fx_fields, &refused) catch |err| {
+    return request_fragment.parseReporting(owned, value, tx_fields, &refused) catch |err| {
         if (refused) |key| enter(at, key);
         return err;
     };
 }
 
-/// A level's name follows the rule for an effort anywhere in fx
+/// A level's name follows the rule for an effort anywhere in tx
 /// (`types.ReasoningEffort`), and is never one of the words for "no level".
 fn validate_effort_name(name: []const u8) error{ LimitExceeded, InvalidEffortLevel }!void {
     if (name.len > max_effort_name_bytes) return error.LimitExceeded;

@@ -1,4 +1,4 @@
-//! How fx resends a model request after a transient failure.
+//! How tx resends a model request after a transient failure.
 //!
 //! `src/core/recovery/` decides when to resend. This file decides what the
 //! resent request says, from what the failed attempt already delivered: a
@@ -14,14 +14,14 @@ pub const Delivery = enum {
 
 pub const ToolEvidence = enum {
     none,
-    /// The stream started a local tool call that fx never ran.
+    /// The stream started a local tool call that tx never ran.
     proven_unexecuted,
-    /// The provider ran the tool and fx admitted its result.
+    /// The provider ran the tool and tx admitted its result.
     confirmed,
     /// A provider-run tool may have run, but it only reads, so running it
     /// again is safe, and no other call from the attempt ran.
     repeatable,
-    /// A tool may have run, and fx cannot prove whether it did.
+    /// A tool may have run, and tx cannot prove whether it did.
     uncertain,
 };
 
@@ -33,7 +33,7 @@ pub const Strategy = enum {
     /// search, may have run without a result.
     repeat_read_only_tool,
     /// The resent request asks the model to reconcile the tool evidence, and
-    /// fx sends it with `tool_choice = none` so no tool can run again.
+    /// tx sends it with `tool_choice = none` so no tool can run again.
     reconcile_tool,
 };
 
@@ -49,11 +49,11 @@ pub fn select(delivery: Delivery, tool: ToolEvidence) Strategy {
 }
 
 pub const regenerate_tool_prompt =
-    "The previous response ended during an incomplete tool call. fx did not execute that call. Recreate it only if it is still needed.";
+    "The previous response ended during an incomplete tool call. tx did not execute that call. Recreate it only if it is still needed.";
 pub const continue_after_confirmed_tool_prompt =
     "Continue from the confirmed tool result above without repeating the tool.";
 pub const repeat_read_only_tool_prompt =
-    "The previous response ended while a search was running at the provider, and fx did not run any other call from it. Use a search result shown above, or search again if you still need one.";
+    "The previous response ended while a search was running at the provider, and tx did not run any other call from it. Use a search result shown above, or search again if you still need one.";
 pub const reconcile_tool_prompt =
     "Reconcile the available tool evidence above before continuing. Do not repeat the tool unless the evidence proves it is safe.";
 

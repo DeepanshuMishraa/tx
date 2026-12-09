@@ -1,6 +1,6 @@
 //! The model a custom connection's reply names, checked against the model
 //! the request asked for. Many OpenAI-compatible servers answer with the
-//! model they run, so fx tells the person once per session when that is not
+//! model they run, so tx tells the person once per session when that is not
 //! the model they asked for. The name comes from the server, so it is bounded
 //! and made terminal-safe before any record, notice, or JSON field keeps it.
 
@@ -16,7 +16,7 @@ const Allocator = std.mem.Allocator;
 pub const notice_topic = "served model";
 
 /// The name a reply carries when it is not the requested model (`differs`),
-/// as a copy fx may save and show: terminal-safe and at most
+/// as a copy tx may save and show: terminal-safe and at most
 /// `types.model_call_text_max_bytes` long. A longer name is cut and ends with
 /// `...`. The whole name is compared before the cut, so a long requested ID
 /// that the server echoes is not a different model. Null when the reply

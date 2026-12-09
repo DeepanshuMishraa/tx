@@ -1,5 +1,5 @@
 //! Streamable HTTP I/O: each request runs as its own task on
-//! `std.http.Client`, the client fx already uses, reads a JSON body or an SSE
+//! `std.http.Client`, the client tx already uses, reads a JSON body or an SSE
 //! stream, and posts what it finds to one queue the host reads with `next`.
 //! Cancelling a request cancels its task, which closes the stream.
 //! Redirects aren't followed: a 3xx is an HTTP failure the host reports.
@@ -51,7 +51,7 @@ pub const Ending = enum {
     accepted,
     /// A status with no JSON-RPC message in the body.
     http_failure,
-    /// A 2xx JSON body that is not a JSON-RPC message fx can read: the server answered, but what
+    /// A 2xx JSON body that is not a JSON-RPC message tx can read: the server answered, but what
     /// it sent is not a valid message. The request failed like `http_failure`, with other words.
     unreadable,
     /// The connection or stream broke.
@@ -157,7 +157,7 @@ pub const Client = struct {
     /// What the last `next` returned, freed on the next one.
     held: ?Posted = null,
     /// Bytes of messages posted and not yet taken: at most one largest
-    /// message, so a fast server waits instead of growing fx.
+    /// message, so a fast server waits instead of growing tx.
     budget: Budget,
     /// When a request last started or ended, in the awake clock's
     /// milliseconds; under `used_lock`.
@@ -525,7 +525,7 @@ pub const Client = struct {
     /// whole request, so it is made once more, on a new connection; and the
     /// connection it failed on is closed, where `std.http` would keep it for
     /// the next request to fail on too. Null when it couldn't go out. A new
-    /// connection opens only in the host's `proxy.request`, so fx's door
+    /// connection opens only in the host's `proxy.request`, so tx's door
     /// (`net_proxy.open`) holds it once a close saved the turns.
     fn openSent(c: *Client, method: Method, uri: std.Uri, options: std.http.Client.RequestOptions, body: ?[]u8) Io.Cancelable!?std.http.Client.Request {
         // Before any kept connection is taken, so a failure leaves none to release.

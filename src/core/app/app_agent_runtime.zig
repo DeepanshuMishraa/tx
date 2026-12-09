@@ -318,7 +318,7 @@ pub fn Runtime(comptime App: type) type {
         /// approvals, followed by a copy of its instance's taken now, in
         /// `arena`. `executeToolCallAuthorized` takes the list a call runs
         /// under from the request and overwrites any list set on the context,
-        /// so the nested check of a command's own `fx mcp call` reads this one.
+        /// so the nested check of a command's own `tx mcp call` reads this one.
         fn requestForExecution(app: *App, agent: *AppAgent, arena: Allocator, request: agent_runtime.ToolExecutionRequest) agent_runtime.ToolExecutionRequest {
             var execution = request;
             execution.session_grants = mergeLiveGrants(app, agent, arena, request.session_grants);
@@ -382,7 +382,7 @@ pub fn Runtime(comptime App: type) type {
                 ctx.credential_source = credential.source;
                 ctx.account_id = credential.accountId();
             }
-            if (!ctx.provider_capabilities.fx_search) {
+            if (!ctx.provider_capabilities.tx_search) {
                 ctx.web_search_backend = null;
                 ctx.web_search_runtime_ready = false;
             }
@@ -498,7 +498,7 @@ pub fn Runtime(comptime App: type) type {
             const provider_capabilities = if (comptime @hasDecl(App, "providerSet"))
                 app.providerSet().select(selected_provider).capabilities
             else if (selected_provider == .gateway)
-                provider_set.Bundle.Capabilities{ .fx_search = true, .vision_fallback = true }
+                provider_set.Bundle.Capabilities{ .tx_search = true, .vision_fallback = true }
             else
                 provider_set.Bundle.Capabilities{};
             var ctx: tool_runtime.Context = .{
@@ -616,7 +616,7 @@ pub fn Runtime(comptime App: type) type {
                 ctx.on_web_fetch_progress = app_callbacks.Bindings(App).onWebFetchProgress;
             }
             if (comptime @hasField(App, "web_search_runtime")) {
-                if (provider_capabilities.fx_search) {
+                if (provider_capabilities.tx_search) {
                     ctx.web_search_backend = app.web_search_runtime.dispatchBackend();
                 }
                 ctx.web_search_runtime_ready = false;
@@ -671,7 +671,7 @@ pub fn Runtime(comptime App: type) type {
             return profiles.allowsMcpServer(profile, server);
         }
 
-        /// A question fx declined, in the notice row the host's other warnings use.
+        /// A question tx declined, in the notice row the host's other warnings use.
         fn tellMcpDeclined(raw_ctx: *anyopaque, text: []const u8) void {
             const agent: *AppAgent = @ptrCast(@alignCast(raw_ctx));
             app_agents_runtime.appOf(App, agent).addMcpHostNotice(text);
@@ -1165,7 +1165,7 @@ pub fn Runtime(comptime App: type) type {
             ctx.root_user_evidence_complete = request.root_user_evidence_complete;
             // The execution reads the approvals the call began with, from the
             // request, and the copy ends with the call. A command's
-            // `fx mcp call` never reads it: each request reads the agent's own
+            // `tx mcp call` never reads it: each request reads the agent's own
             // approvals then (`serviceMcpCallBuilds`).
             var copy = std.heap.ArenaAllocator.init(app.alloc);
             defer copy.deinit();
@@ -1192,7 +1192,7 @@ pub fn Runtime(comptime App: type) type {
             ctx.account_id = credential.accountId();
             ctx.gateway_team = credential.tenant();
             if (comptime @hasField(App, "web_search_runtime") and agents.hasAgentField(App, "session")) {
-                if (ctx.provider_capabilities.fx_search) {
+                if (ctx.provider_capabilities.tx_search) {
                     app.web_search_runtime.configure(.{
                         .api_key = credential_secret,
                         .credential_source = credential_source,
@@ -1206,7 +1206,7 @@ pub fn Runtime(comptime App: type) type {
             }
         }
 
-        /// What `agent` lends its commands' `fx mcp call` for their whole life:
+        /// What `agent` lends its commands' `tx mcp call` for their whole life:
         /// a check and a call built for each request on the app's thread, from
         /// the agent's state then (`serviceMcpCallBuilds`).
         pub fn mcpCallAgent(agent: *AppAgent) mcp_call_capability.AgentCapability {
@@ -1225,7 +1225,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// On the app's thread, at each pass of its loop: builds the context of
-        /// every `fx mcp call` request of `agent` that waits for one.
+        /// every `tx mcp call` request of `agent` that waits for one.
         pub fn serviceMcpCallBuilds(
             app: *App,
             agent: *AppAgent,
@@ -1310,7 +1310,7 @@ pub fn Runtime(comptime App: type) type {
             return built;
         }
 
-        /// The prompter of a command's `fx mcp call` of `agent` in the
+        /// The prompter of a command's `tx mcp call` of `agent` in the
         /// terminal app: the person is asked on the agent's own screen at
         /// once, whether or not a turn runs, and a subagent's prompt shows
         /// on its instance's screen too, even in a run its parent started.
@@ -1488,7 +1488,7 @@ pub fn Runtime(comptime App: type) type {
             try refreshProjectContext(app, agent);
         }
 
-        /// `ensureProjectContext` for a turn fx starts for an agent's mail,
+        /// `ensureProjectContext` for a turn tx starts for an agent's mail,
         /// such as a subagent's report. A failed read does not hold the
         /// mail back: the turn goes out without the instructions, and a
         /// notice names the error and what the person can do.
@@ -1497,7 +1497,7 @@ pub fn Runtime(comptime App: type) type {
                 debug_trace.logf("context", "message turn has no project instructions err={s}", .{@errorName(err)});
                 if (comptime !@hasDecl(App, "writeDomainNotice")) return;
                 var buffer: [256]u8 = undefined;
-                const body = std.mem.print(&buffer, "fx could not read the project instructions ({s}); this turn goes out without them. Check the workspace instruction files, then send a message to go on.", .{@errorName(err)}) catch "fx could not read the project instructions; this turn goes out without them. Check the workspace instruction files, then send a message to go on.";
+                const body = std.mem.print(&buffer, "tx could not read the project instructions ({s}); this turn goes out without them. Check the workspace instruction files, then send a message to go on.", .{@errorName(err)}) catch "tx could not read the project instructions; this turn goes out without them. Check the workspace instruction files, then send a message to go on.";
                 app.writeDomainNotice(.{ .topic = "context", .tone = .neutral, .body = body }, true) catch |write_err|
                     debug_trace.logf("context", "event=missing_instructions_notice_failed err={s}", .{@errorName(write_err)});
             };
@@ -1738,7 +1738,7 @@ pub fn Runtime(comptime App: type) type {
                 .max_output_tokens = model_capabilities.requestOutputTokens(capabilities),
                 .capabilities_context = deps.ctx,
                 .capabilities_fn = deps.available_model_capabilities,
-                // A sign-in another fx process renewed since `/compact`
+                // A sign-in another tx process renewed since `/compact`
                 // started gets one more send, as an agent turn does.
                 .renewal_deps = &deps,
             };
@@ -1762,7 +1762,7 @@ pub fn Runtime(comptime App: type) type {
                 agent.worker.settleCompactionActivity(operation_id, .{ .outcome = .no_op, .stopped_by_hook = true });
                 return;
             }
-            // Raw turns fx's own summary kept with reasoning this route binds
+            // Raw turns tx's own summary kept with reasoning this route binds
             // go into a new summary with every other turn, however small, as
             // the next turn would compact them.
             const refold = try agent_runtime.keptReasoningToRefold(arena, deps.agent_stream_provider, job.history);
@@ -2149,7 +2149,7 @@ pub fn Runtime(comptime App: type) type {
                 .provider_capabilities = if (comptime @hasDecl(App, "providerSet"))
                     app.providerSet().select(job.provider).capabilities
                 else if (job.provider == .gateway)
-                    .{ .fx_search = true, .vision_fallback = true }
+                    .{ .tx_search = true, .vision_fallback = true }
                 else
                     .{},
                 .custom_tool_guidance = tool_projection.custom_guidance,
@@ -2192,7 +2192,7 @@ fn formatToolAction(
     denied_label: ?[]const u8,
 ) ![]const u8 {
     // A toolbox run of a built-in tool reads as a direct call of that tool,
-    // as a saved call does on resume and the call fx runs for it does live.
+    // as a saved call does on resume and the call tx runs for it does live.
     const call = try toolbox.shownBuiltinRun(arena, ctx.tool_registry, model_call) orelse model_call;
     if (std.mem.eql(u8, call.name, "web_search") or tool_presentation.isProviderSearchAlias(call.name)) {
         return formatWebSearchAction(arena, call, state, denied_label);

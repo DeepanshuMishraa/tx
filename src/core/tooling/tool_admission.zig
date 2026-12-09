@@ -497,7 +497,7 @@ fn decodeFileMutationInput(
 /// names the one command that changes it.
 fn targetFailureText(alloc: Allocator, failure: file_mutation_contract.FileTargetResolutionFailure) ![]const u8 {
     return switch (failure) {
-        .hooks_trust_file => try alloc.dupe(u8, "the hooks trust file changes only through fx hook trust"),
+        .hooks_trust_file => try alloc.dupe(u8, "the hooks trust file changes only through tx hook trust"),
         else => try fmt_rt.allocPrint(alloc, "file mutation target resolution failed: {s}", .{@tagName(failure)}),
     };
 }
@@ -647,7 +647,7 @@ fn preflightPreparedFileMutation(
         policy_targets_owned = false;
         return .{ .allowed = authorization };
     }
-    // A hook's answer still prepares the change before fx reports that no prompter is present.
+    // A hook's answer still prepares the change before tx reports that no prompter is present.
     if (!request.can_prompt and edit_prompt_required and equality_prompt_required and !request.hook_asks and !request.hook_allows) {
         input_owned = false;
         policy_targets_owned = false;
@@ -1234,10 +1234,10 @@ fn unavailableReviewExplanation(
     };
 }
 
-/// Whether fx asks about an action whose review gave no decision. Only a
+/// Whether tx asks about an action whose review gave no decision. Only a
 /// person or a fresh check may let it run: the terminal's and an ACP
 /// client's prompters reach a person, and a subagent's reaches its parent,
-/// which answers only through its own check. Elsewhere, as in `fx ask`, the
+/// which answers only through its own check. Elsewhere, as in `tx ask`, the
 /// hold stands (`tests/tla/auto_classifier/ReviewWait.tla`
 /// OnlyPersonOrParentAsked, NoSilentHold).
 fn unavailableReviewAsks(input: Input, outcome: command_admission.PermissionOutcome) bool {
@@ -1341,7 +1341,7 @@ fn automaticReviewOutcome(
         file_authorization,
     ) catch |err| {
         // Input cannot reach a session that has ended, so nothing would run
-        // and there is nothing to review. Only fx's own shell input tool ends that way.
+        // and there is nothing to review. Only tx's own shell input tool ends that way.
         if (builtin_tools_built and err == error.ShellInputSessionEnded) return .{ .tool_failure = try shellInputSessionEndedText(arena, call) };
         return err;
     };
@@ -1712,7 +1712,7 @@ fn requestPermissionOutcomeResolved(
         (input.tool_registry.lookup(call.name) == null or
             input.tool_registry.lookup(call.name).?.executor_kind != .host))
     {
-        // libfx builds leave fx's file edits out, so the call fails as an unregistered one does.
+        // libtx builds leave tx's file edits out, so the call fails as an unregistered one does.
         if (!builtin_tools_built) return .{ .tool_failure = "file mutation tool is not registered" };
         return requestFileMutationPermissionOutcome(
             input,
@@ -1734,10 +1734,10 @@ fn requestPermissionOutcomeResolved(
             return (try permissionTargetRefusal(arena, call, err)) orelse return err;
         if (refusal) |texts| return .{ .tool_failure = texts.model, .display_output = texts.display };
     }
-    // A rule that takes the tool away from the tools fx sends refuses its
+    // A rule that takes the tool away from the tools tx sends refuses its
     // call too, by name or through toolbox: a shell or monitor call is
     // otherwise judged only as `bash` or `terminal`, which a rule keyed
-    // `shell` never names (FXC-2496).
+    // `shell` never names.
     if (permission_mode != .yolo and permissions.rulesHideTool(input.permission_rules, call.name)) {
         return .{ .decision = .policy_denied };
     }
@@ -2757,7 +2757,7 @@ fn promptPermissionOutcome(
     auto_review_result: ?permission_auto_classifier.Result,
     label_override: ?[]const u8,
     unavailable_requirement: command_admission.PermissionRequirement,
-    /// Why fx asks, shown with the prompt; null for the usual reason.
+    /// Why tx asks, shown with the prompt; null for the usual reason.
     explanation: ?[]const u8,
 ) !command_admission.PermissionOutcome {
     var request = try interactivePermissionRequest(input, arena, call, label_override);
@@ -2888,7 +2888,7 @@ fn defaultRunCommandPermissionOutcome(
             .execution_authority = .{ .run_command = .{ .direct_only = fingerprint } },
         },
         // Review cannot see a repository's git config, and the routine-command
-        // rule would run plain git, so an automatic git command that fx could
+        // rule would run plain git, so an automatic git command that tx could
         // not make safe does not run at all.
         .approval_required => |reason| if (reason == .unsafe_git and permission_mode == .auto)
             .{ .tool_failure = unsafe_git_hold_output }
@@ -2898,7 +2898,7 @@ fn defaultRunCommandPermissionOutcome(
 }
 
 const unsafe_git_hold_output =
-    "fx did not run this git command. It could not run git here with every program this repository's config " ++
+    "tx did not run this git command. It could not run git here with every program this repository's config " ++
     "names turned off, and plain git could start them. Inspect files with read_file, glob_files or grep_files, " ++
     "or ask the user to run git themselves.";
 
@@ -2965,8 +2965,8 @@ pub fn runCommandContext(
 
 pub const PlaceError = sandbox_policy.PlaceError;
 
-/// Every refusal fx gives a shell run before it starts begins with this text.
-pub const refusal_prefix = "fx did not run this command: ";
+/// Every refusal tx gives a shell run before it starts begins with this text.
+pub const refusal_prefix = "tx did not run this command: ";
 /// E18: a built-in placement with no launch. It never runs locally.
 const runner_not_prepared_text = refusal_prefix ++
     "remote setup did not prepare the built-in runner for this run. Run it again.";
@@ -2975,8 +2975,8 @@ const runner_not_prepared_text = refusal_prefix ++
 pub const placement_changed_refusal = refusal_prefix ++
     "its sandbox placement changed after it was approved. Request it again.";
 
-const tty_sandbox_reason = "a tty=true command cannot run in a sandbox. Run it without tty, or change the rule in ~/.fx/sandbox/config.json.";
-const invalid_config_suffix = " Fix ~/.fx/sandbox/config.json, or turn off experimental.sandbox_execution.";
+const tty_sandbox_reason = "a tty=true command cannot run in a sandbox. Run it without tty, or change the rule in ~/.tx/sandbox/config.json.";
+const invalid_config_suffix = " Fix ~/.tx/sandbox/config.json, or turn off experimental.sandbox_execution.";
 
 /// Where a shell command runs. Without a policy, and for a host that runs its
 /// own commands (`native` false), the command runs here.
@@ -3020,7 +3020,7 @@ fn cwdInsideRoot(arena: Allocator, workspace_root: []const u8, cwd_arg: ?[]const
     return pathing.pathInside(workspace_root, resolved);
 }
 
-/// The refusal texts for a shell run that fx must not start, or null when it may
+/// The refusal texts for a shell run that tx must not start, or null when it may
 /// start. `native` is whether this host runs the command itself. A run placed
 /// away from this machine is refused for a field that applies only here (E3),
 /// then for a terminal (E12), then for a cwd outside the workspace (E13).
@@ -3145,12 +3145,12 @@ pub fn placementAsApproved(
 }
 
 /// LOG-01: one trace line for a refusal that stops a shell run before it starts. It names the site and
-/// the refusal text fx gives the model. The command itself is never traced.
+/// the refusal text tx gives the model. The command itself is never traced.
 pub fn traceRefusal(site: []const u8, text: []const u8) void {
     debug_trace.logf("permission", "event=shell_refused site={s} reason={f}", .{ site, text_utils.terminalSafe(text) });
 }
 
-/// Refuses a shell run that fx must not start, before any prompt: a run the
+/// Refuses a shell run that tx must not start, before any prompt: a run the
 /// fields make impossible away from this machine, or any run while the sandbox
 /// config is invalid or its provider cannot run.
 fn commandCallRefusal(input: Input, arena: Allocator, call: ToolCall) !?model_context_encoding.ModelAndDisplay {
@@ -3281,7 +3281,7 @@ pub fn permissionStateKeyForCall(
 
     var canonical: std.Io.Writer.Allocating = .init(arena);
     defer canonical.deinit();
-    try writeIdentityField(&canonical.writer, "fx-permission-state-v1");
+    try writeIdentityField(&canonical.writer, "tx-permission-state-v1");
     var targets = try permissionTargetsForCall(input, arena, call);
     defer targets.deinit(arena);
     try writeIdentityField(&canonical.writer, call.name);
@@ -3380,7 +3380,7 @@ fn permissionStateKeyForPreparedFileMutation(
 ) !session_permission_state.RuleKey {
     var canonical: std.Io.Writer.Allocating = .init(arena);
     defer canonical.deinit();
-    try writeIdentityField(&canonical.writer, "fx-permission-state-file-v1");
+    try writeIdentityField(&canonical.writer, "tx-permission-state-file-v1");
     try writeIdentityField(&canonical.writer, prepared.tool_name);
     try writeIdentityField(&canonical.writer, &prepared.arguments_hash);
     try writeIdentityField(&canonical.writer, prepared.target_path);

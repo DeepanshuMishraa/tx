@@ -515,9 +515,9 @@ fn walkAwayResolve(job: *ResolveJob, err: anyerror) anyerror {
 }
 
 fn dnsTestHold() void {
-    if (comptime build_options.libfx) return;
-    const ready_path = io_mod.getenvAbsolutePath("FX_TEST_WEB_FETCH_DNS_READY") orelse return;
-    const release_path = io_mod.getenvAbsolutePath("FX_TEST_WEB_FETCH_DNS_RELEASE") orelse return;
+    if (comptime build_options.libtx) return;
+    const ready_path = io_mod.getenvAbsolutePath("TX_TEST_WEB_FETCH_DNS_READY") orelse return;
+    const release_path = io_mod.getenvAbsolutePath("TX_TEST_WEB_FETCH_DNS_RELEASE") orelse return;
     test_markers.pauseUntilRelease(ready_path, "dns_ready", release_path);
 }
 
@@ -527,7 +527,7 @@ fn collectLookup(alloc: Allocator, host_name: std.Io.net.HostName, port: u16, op
     // web_fetch resolves and connects on its own, past `net_proxy.open`, so
     // that it can pin the addresses it checked. Its lookup and its connect
     // hold the same way once a close saved the turns: no query or
-    // connection leaves fx after the save
+    // connection leaves tx after the save
     // (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose).
     close_latch.holdWhileClosing("web_fetch_lookup");
     const zio = io_mod.getIo();
@@ -713,7 +713,7 @@ fn writeRequest(writer: *std.Io.Writer, target: PinnedTarget, options: FetchOpti
     try writer.print(
         "GET {s} HTTP/1.1\r\n" ++
             "Host: {s}\r\n" ++
-            "User-Agent: fx (web_fetch; +https://github.com/vercel-labs/fx)\r\n" ++
+            "User-Agent: tx (web_fetch; +https://github.com/DeepanshuMishraa/tx)\r\n" ++
             "Accept: text/markdown, text/html, */*\r\n" ++
             "Accept-Encoding: gzip, deflate, zstd\r\n" ++
             "Connection: close\r\n" ++

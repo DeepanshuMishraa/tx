@@ -208,7 +208,7 @@ const max_record_head_bytes = 8 * 1024;
 /// Reports what the saved call a record holds did, read from the record's
 /// head, so the call's row can say it live and after a resume (D105). The
 /// result the model reads does not change. A head that names no call, or
-/// one fx cannot read, leaves the row without a name.
+/// one tx cannot read, leaves the row without a name.
 fn reportOpenedRecord(
     ctx: tool_dispatch.DispatchContext,
     capability: *session_child_store.SessionChildCapability,

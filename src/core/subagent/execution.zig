@@ -26,15 +26,15 @@ const history_range = @import("../shared/history_range.zig");
 const Allocator = std.mem.Allocator;
 
 /// What a child reads when its approval request could not be announced.
-const unannounced_approval_feedback = "fx could not tell your parent about this request, so it was refused.";
+const unannounced_approval_feedback = "tx could not tell your parent about this request, so it was refused.";
 
-/// What a child reads when fx could not hold the request for an answer.
-const unheld_approval_feedback = "fx could not hold this request for your parent's answer, so it was refused.";
+/// What a child reads when tx could not hold the request for an answer.
+const unheld_approval_feedback = "tx could not hold this request for your parent's answer, so it was refused.";
 
 /// What a child reads when the approval screen for its request could not
-/// open, so fx denied the request without asking (`failApprovalScreen` in
+/// open, so tx denied the request without asking (`failApprovalScreen` in
 /// `src/core/app/app_render_runtime.zig`).
-pub const unshown_approval_feedback = "fx could not show this request, so it was refused.";
+pub const unshown_approval_feedback = "tx could not show this request, so it was refused.";
 
 /// Decides one tool call against a subagent's live authority, resolved fresh
 /// from `resolver` for `child_id`. The child engine and child agents both use
@@ -110,7 +110,7 @@ pub const ServiceError = error{
     ProviderFailed,
     Cancelled,
     /// The child's worker refused the run's message before its turn began,
-    /// as it refuses another agent's message while fx waits to restart for
+    /// as it refuses another agent's message while tx waits to restart for
     /// an upgrade. The work's report names this cause.
     ReceiverRestarting,
 };
@@ -480,7 +480,7 @@ pub const TurnContext = struct {
             review,
             .{ .context = &context, .observe_fn = PermissionObservation.observe },
         ) catch |err| switch (err) {
-            // A request whose note went nowhere, or that fx could not hold for
+            // A request whose note went nowhere, or that tx could not hold for
             // an answer, is refused at once with the reason the subagent reads
             // (RULES.md R4.2): waiting would be for ever.
             error.PermissionRegistrationFailed, error.PermissionCapacityExceeded => return permission_request.OwnedPermissionResponse.init(
@@ -498,7 +498,7 @@ pub const TurnContext = struct {
         /// The exact call the request is for, which the parent's answer checks.
         call: types.ToolCall,
         /// Set when the note to the parent could not be posted, so the refusal
-        /// names that reason instead of a request fx could not hold.
+        /// names that reason instead of a request tx could not hold.
         note_failed: bool = false,
         grants: []const types.PermissionGrant,
 

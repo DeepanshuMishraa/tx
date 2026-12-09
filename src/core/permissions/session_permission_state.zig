@@ -143,7 +143,7 @@ fn readIdentityField(canonical: []const u8, offset: *usize) ![]const u8 {
 
 fn parseV1CommandIdentity(canonical: []const u8) !V1CommandIdentity {
     var offset: usize = 0;
-    if (!std.mem.eql(u8, try readIdentityField(canonical, &offset), "fx-permission-state-v1")) {
+    if (!std.mem.eql(u8, try readIdentityField(canonical, &offset), "tx-permission-state-v1")) {
         return error.InvalidPermissionIdentity;
     }
     const command = try readIdentityField(canonical, &offset);
@@ -187,7 +187,7 @@ pub fn commandKeyV2(
 ) !RuleKey {
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
-    try writeIdentityField(&out.writer, "fx-permission-state-v2");
+    try writeIdentityField(&out.writer, "tx-permission-state-v2");
     try writeIdentityField(&out.writer, command);
     try writeIdentityField(&out.writer, cwd);
     try writeIdentityField(&out.writer, background);

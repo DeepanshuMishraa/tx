@@ -1,4 +1,4 @@
-//! The wire between an fx session and the MCP owner process
+//! The wire between a tx session and the MCP owner process
 //! (`tests/tla/mcp_host/SharedServers.tla`): one Unix socket, length-prefixed
 //! JSON frames.
 //!
@@ -19,7 +19,7 @@ const json_depth = @import("../shared/json_depth.zig");
 const Allocator = std.mem.Allocator;
 
 /// The protocol this build speaks. Another version gets another socket and
-/// another lock file, so an older and a newer fx never misread each other.
+/// another lock file, so an older and a newer tx never misread each other.
 /// Version 2 carries server-provided JSON as JSON strings, not values.
 pub const version: u32 = 2;
 
@@ -242,7 +242,7 @@ fn writeOwnerFields(writer: *std.Io.Writer, comptime tag: std.meta.Tag(OwnerMess
             try boolean(writer, "ok", m.ok);
             try boolean(writer, "fresh", m.fresh);
             try boolean(writer, "needs_auth", m.needs_auth);
-            // Why fx refused the list, when it did: the words the owner's
+            // Why tx refused the list, when it did: the words the owner's
             // status has, for a session that only reads its own slot.
             if (m.list_refusal) |words| try textField(writer, "list_refusal", words);
             // How many tools of the list the owner's engine left out, which it dropped before this frame: one field
@@ -385,7 +385,7 @@ fn ownerMessage(object: std.json.ObjectMap, tag: std.meta.Tag(OwnerMessage)) Dec
                 .fresh = try boolField(object, "fresh"),
                 .needs_auth = try boolField(object, "needs_auth"),
                 .tools = try rawField(object, "tools"),
-                // Absent from an owner that ran before fx reported a refusal.
+                // Absent from an owner that ran before tx reported a refusal.
                 .list_refusal = try optionalText(object, "list_refusal"),
                 .dropped = droppedFields(object),
             },
@@ -505,9 +505,9 @@ fn text(object: std.json.ObjectMap, key: []const u8) DecodeError![]const u8 {
     return value.string;
 }
 
-/// The counts of left-out tools by reason; each is absent from an owner that ran before fx reported them, or that left
-/// none out. The counts only say what `fx mcp show` and the `/mcp` screen print, so one that is not a count (negative,
-/// not a number, past 32 bits) is read as none, and a `dropped_` field of a reason this fx does not know is not read:
+/// The counts of left-out tools by reason; each is absent from an owner that ran before tx reported them, or that left
+/// none out. The counts only say what `tx mcp show` and the `/mcp` screen print, so one that is not a count (negative,
+/// not a number, past 32 bits) is read as none, and a `dropped_` field of a reason this tx does not know is not read:
 /// neither makes the frame, and the list in it, unreadable.
 fn droppedFields(object: std.json.ObjectMap) mcp.tools.Dropped {
     var out: mcp.tools.Dropped = .{};

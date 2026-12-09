@@ -1,5 +1,5 @@
-//! Keeps a running fx on the theme the profile names. Another surface can
-//! change it, as `fx config set theme` or an edit to `settings.json` does, and
+//! Keeps a running tx on the theme the profile names. Another surface can
+//! change it, as `tx config set theme` or an edit to `settings.json` does, and
 //! the active theme's file can change. The loop checks both every
 //! `check_interval_ms`: one stat of `settings.json` and one of each file the
 //! theme loads from, with a read only when one changed.
@@ -14,13 +14,13 @@ const ui_render = @import("../../ui/render.zig");
 const profile_shortcuts = @import("../config/profile_shortcuts.zig");
 const settings_store = @import("../config/settings_store.zig");
 
-/// How often a running fx looks for a theme another surface chose. The
+/// How often a running tx looks for a theme another surface chose. The
 /// loop wakes every 250 ms anyway (`src/ui/loop_timeout.zig` `idle_ms`).
 pub const check_interval_ms: i64 = 2_000;
 
 pub const State = struct {
     next_check_ms: i64 = 0,
-    /// The `settings.json` this fx last read the theme from. Null with
+    /// The `settings.json` this tx last read the theme from. Null with
     /// `settings_seen` set means the profile had none.
     settings_stamp: ?profile_shortcuts.Stamp = null,
     settings_seen: bool = false,
@@ -65,9 +65,9 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Applies the profile's theme when it differs from the one showing.
-        /// `FX_THEME` wins over the setting, as it does when fx starts.
+        /// `TX_THEME` wins over the setting, as it does when tx starts.
         fn followSettings(app: *App) !void {
-            if (io_mod.getenv("FX_THEME")) |value| if (value.len > 0) return;
+            if (io_mod.getenv("TX_THEME")) |value| if (value.len > 0) return;
             const home = io_mod.homeDir() orelse return;
             const state = &app.theme_sync;
             const stamp = try profile_shortcuts.stampOf(app.alloc, home);
@@ -78,7 +78,7 @@ pub fn Runtime(comptime App: type) type {
 
             const saved = try readSettingsTheme(app.alloc, home);
             defer if (saved) |text| app.alloc.free(text);
-            const value = (if (saved) |text| themes.parseValue(text) else null) orelse themes.Value.fx;
+            const value = (if (saved) |text| themes.parseValue(text) else null) orelse themes.Value.tx;
             const wanted = value.text();
             if (std.mem.eql(u8, wanted, themes.activeValue())) return;
             // The first look records what startup read; a change made since
@@ -136,7 +136,7 @@ pub fn Runtime(comptime App: type) type {
             } else {
                 try body.writer.print("{f}'s file is gone", .{text_utils.terminalSafe(name)});
             }
-            try body.writer.print(", so fx keeps {f}'s colors · fix the file, or pick another with /theme", .{text_utils.terminalSafe(name)});
+            try body.writer.print(", so tx keeps {f}'s colors · fix the file, or pick another with /theme", .{text_utils.terminalSafe(name)});
             try app.writeDomainNotice(.{ .topic = "theme", .tone = .warning, .body = body.written() }, true);
         }
     };
@@ -146,7 +146,7 @@ pub fn Runtime(comptime App: type) type {
 /// read. The caller owns the result.
 fn readSettingsTheme(alloc: std.mem.Allocator, home: []const u8) !?[]u8 {
     var store = settings_store.Store.initFromHome(alloc, home, .read_only) catch |err| {
-        // No profile folder, or one fx cannot open: no theme to follow.
+        // No profile folder, or one tx cannot open: no theme to follow.
         debug_trace.logf("theme", "theme_settings_unreadable err={s}", .{@errorName(err)});
         return null;
     };

@@ -13,7 +13,7 @@ pub const ResponseStatus = enum { invalid, pending, complete };
 const primary_device_attributes_prefix = "\x1b[?";
 
 /// Classifies a primary device attributes reply (`ESC [ ? Ps ; ... c`). Every
-/// terminal answers that query, so fx sends it as a fence after a query the
+/// terminal answers that query, so tx sends it as a fence after a query the
 /// terminal may ignore.
 pub fn classifyPrimaryDeviceAttributes(bytes: []const u8) ResponseStatus {
     if (std.mem.startsWith(u8, primary_device_attributes_prefix, bytes)) return .pending;

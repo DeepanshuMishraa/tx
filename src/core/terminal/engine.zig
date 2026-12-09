@@ -9,7 +9,7 @@ const contracts = @import("contracts.zig");
 
 const Allocator = std.mem.Allocator;
 
-/// The newest checkpoint revision this fx reads. `Grid.checkpointRevision`
+/// The newest checkpoint revision this tx reads. `Grid.checkpointRevision`
 /// picks the one a checkpoint is written as.
 pub const checkpoint_schema_revision: u16 = checkpoint_escape_intermediate_revision;
 const checkpoint_legacy_revision: u16 = 1;
@@ -18,7 +18,7 @@ const checkpoint_last_column_revision: u16 = 3;
 /// The first revision that can save a parser inside an escape with
 /// intermediate bytes (`State.escape_intermediate`).
 const checkpoint_escape_intermediate_revision: u16 = 4;
-const checkpoint_magic = "FXTE";
+const checkpoint_magic = "TXTE";
 
 pub fn supportsCheckpointRevision(revision: u16) bool {
     return revision >= checkpoint_legacy_revision and revision <= checkpoint_schema_revision;
@@ -427,7 +427,7 @@ pub const Grid = struct {
     /// Resize the grid. Keeps top-left content, clips anything outside
     /// the new bounds, fills any grown area with blanks. Matches what a
     /// real terminal does when the pane shrinks or grows — content is
-    /// not auto-cleared, so the caller (fx) is responsible for
+    /// not auto-cleared, so the caller (tx) is responsible for
     /// repainting.
     pub fn resize(self: *Grid, cols: u16, rows: u16) !void {
         if (cols == 0 or rows == 0) return error.InvalidGridSize;
@@ -1809,7 +1809,7 @@ pub const Grid = struct {
 
     /// Produce a blank cell in the current erase-style — space
     /// glyph with default fg/flags but the cursor's active bg.
-    /// Real terminals extend the current bg into erased cells; fx's
+    /// Real terminals extend the current bg into erased cells; tx's
     /// user-message card relies on that behaviour to draw the bar
     /// without having to pad with literal spaces.
     fn blankCell(self: Grid) Cell {
@@ -2257,7 +2257,7 @@ pub const Grid = struct {
     }
 
     /// The revision `checkpointPayload` writes, which the envelope must name:
-    /// the oldest one that holds this state. An fx from before revision four
+    /// the oldest one that holds this state. A tx from before revision four
     /// cannot restore a revision four checkpoint, and without an exact raw
     /// journal it loses the screen, so only a checkpoint taken inside an
     /// escape with intermediate bytes uses it (R3.5).

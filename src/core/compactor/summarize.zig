@@ -1,4 +1,4 @@
-//! The summary step of fx-compactor: turns to compact in, compacted
+//! The summary step of tx-compactor: turns to compact in, compacted
 //! conversation out.
 //!
 //! In: the raw turns to compact (user messages, assistant messages, tool calls
@@ -46,7 +46,7 @@ pub const ToolResult = struct {
     call_id: []const u8,
     name: []const u8,
     output: []const u8,
-    /// The handle of the tool's whole output when fx saved it separately and
+    /// The handle of the tool's whole output when tx saved it separately and
     /// `output` does not name it, as when the output was clipped.
     saved_output: []const u8 = "",
     /// The tool reported a failure.
@@ -65,7 +65,7 @@ pub const Item = union(enum) {
     /// A message the user added while the turn ran.
     user: []const u8,
     assistant: []const u8,
-    /// Text fx itself added, such as permission feedback. Never a user
+    /// Text tx itself added, such as permission feedback. Never a user
     /// message.
     note: []const u8,
     tool_call: ToolCall,
@@ -117,7 +117,7 @@ pub const Request = struct {
     /// the previous compaction is not folded away. The provider's own block
     /// stands for the turns; this text is what any other model reads.
     notes: bool = true,
-    /// The name of a call to fx's toolbox tool, or null where there is none
+    /// The name of a call to tx's toolbox tool, or null where there is none
     /// (`compactor.Request.toolbox_name`).
     toolbox_name: ?[]const u8 = null,
 };
@@ -943,7 +943,7 @@ fn prepare(arena: Allocator, turn: Turn, continued: ?checkpoint.OpenTurn, is_ope
         .assistant => |message| if (message.len > 0) {
             try text.print(arena, "{s}:\n{s}\n\n", .{ if (index == final_index) "Assistant, final reply" else "Assistant", message });
         },
-        .note => |message| try text.print(arena, "From fx, not the user:\n{s}\n\n", .{message}),
+        .note => |message| try text.print(arena, "From tx, not the user:\n{s}\n\n", .{message}),
         .tool_call => |call| {
             const index_line = try indexLine(arena, call.arguments);
             try text.print(arena, "[T{d} {s}{s}{s}]\n\n", .{ number, call.name, if (index_line.len > 0) ": " else "", index_line });
@@ -1530,7 +1530,7 @@ fn renderTranscript(alloc: Allocator, plan: Plan, view: View, clip: usize, earli
             switch (item) {
                 .user => |added| try text.print(alloc, "[User, added while the assistant worked]\n{s}\n\n", .{try clipped(alloc, added, clip, turn_id)}),
                 .assistant => |assistant| if (assistant.len > 0) try text.print(alloc, "[Assistant]\n{s}\n\n", .{try clipped(alloc, assistant, clip, turn_id)}),
-                .note => |note| try text.print(alloc, "[From fx, not the user]\n{s}\n\n", .{try clipped(alloc, note, clip, turn_id)}),
+                .note => |note| try text.print(alloc, "[From tx, not the user]\n{s}\n\n", .{try clipped(alloc, note, clip, turn_id)}),
                 .tool_call => |call| try text.print(alloc, "[Tool call T{d}: {s}]\n{s}\n\n", .{ number, call.name, try clipped(alloc, call.arguments, clip, tool_id) }),
                 .tool_result => |result| {
                     try text.print(alloc, "[Tool result T{d}: {s}]\n{s}\n", .{ number, result.name, try clipped(alloc, result.output, clip, tool_id) });

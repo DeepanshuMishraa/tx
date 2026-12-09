@@ -107,7 +107,7 @@ pub const InstructionFileError = Allocator.Error || error{
     HostUnreadable,
     /// The host failed, timed out, or returned malformed or non-UTF-8 content.
     Unreadable,
-    /// The path is outside what the host allows fx to read.
+    /// The path is outside what the host allows tx to read.
     UnsafePath,
 };
 
@@ -191,7 +191,7 @@ pub const ContextOmissionSummaryBuilder = struct {
     pub fn add(self: *ContextOmissionSummaryBuilder, source: []const u8, reason: OmissionReason) void {
         self.omitted_count += 1;
         self.reason_counts[@backingInt(reason)] += 1;
-        self.hasher.update("fx.context.omission-record\x00");
+        self.hasher.update("tx.context.omission-record\x00");
         self.hasher.update(&.{@backingInt(reason)});
         hashUsize(&self.hasher, source.len);
         self.hasher.update(source);
@@ -201,7 +201,7 @@ pub const ContextOmissionSummaryBuilder = struct {
         if (summary.omitted_count == 0) return;
         self.omitted_count += summary.omitted_count;
         for (&self.reason_counts, summary.reason_counts) |*count, additional| count.* += additional;
-        self.hasher.update("fx.context.omission-summary\x00");
+        self.hasher.update("tx.context.omission-summary\x00");
         hashUsize(&self.hasher, summary.omitted_count);
         for (summary.reason_counts) |count| hashUsize(&self.hasher, count);
         self.hasher.update(&summary.digest);
@@ -224,7 +224,7 @@ fn hashUsize(hasher: *std.crypto.hash.sha2.Sha256, value: usize) void {
     hasher.update(&bytes);
 }
 
-/// Why fx is about to load an instruction file, as hooks name it.
+/// Why tx is about to load an instruction file, as hooks name it.
 pub const InstructionLoadReason = enum {
     /// The profile, project, or launch-ancestor file, loaded when the context gathers.
     session_start,
@@ -232,7 +232,7 @@ pub const InstructionLoadReason = enum {
     nested_traversal,
 };
 
-/// Asks whether an instruction file may load. fx leaves the file out, and records a
+/// Asks whether an instruction file may load. tx leaves the file out, and records a
 /// `hook_denied` omission, when `allow` returns false. `stamp` is the file's `sourceStamp`.
 pub const InstructionFilter = struct {
     context: *anyopaque,
@@ -580,7 +580,7 @@ const current_inventory = [_]EntrypointInventory{
         .static_context = "builtins/context captures one global/root/ancestor/applicable AGENTS.md snapshot before the prompt, then adds scoped deltas from effective structured tool targets",
         .transient_context = "tool_runtime transient context each model step with captured permission mode, noninteractive output callbacks, and no live user question path",
         .tools = "mode-filtered paired tool advertisement and included custom-provider guidance with permission rules and deferred MCP discovery",
-        .permission = "ask, --auto, or --yolo mode; approval-required actions fail with a noninteractive blocker instead of prompting unless yolo bypasses fx policy",
+        .permission = "ask, --auto, or --yolo mode; approval-required actions fail with a noninteractive blocker instead of prompting unless yolo bypasses tx policy",
         .session = "fresh headless SessionRuntime, optional persisted session id, empty prior history, no local approval grants",
         .drift_status = .intentional,
         .drift = "noninteractive permission blockers and absent live clarification UI differ from interactive by design",

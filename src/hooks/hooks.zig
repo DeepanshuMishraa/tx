@@ -1,4 +1,4 @@
-//! The hooks engine. It matches user hooks to fx events, runs them through
+//! The hooks engine. It matches user hooks to tx events, runs them through
 //! its host, and merges their answers into one outcome. Files under
 //! `src/hooks/` import only `std` and each other. Outside code imports only
 //! this file.

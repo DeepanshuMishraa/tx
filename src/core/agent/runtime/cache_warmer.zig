@@ -100,7 +100,7 @@ const Snapshot = struct {
 };
 
 /// Pings run on the warmer's own concurrent task, so a build without threads,
-/// such as libfx's WebAssembly core, keeps nothing warm.
+/// such as libtx's WebAssembly core, keeps nothing warm.
 const threads = !builtin.single_threaded;
 
 /// The longest a ping may take before it counts as failed, which stops
@@ -286,10 +286,10 @@ pub const Warmer = struct {
     }
 
     /// Sends a ping without the mutex, and when the gateway refuses its
-    /// credential, sends it once more with the login another fx stored after
+    /// credential, sends it once more with the login another tx stored after
     /// renewing it. The ping only reads the store, as a session title does,
     /// and never calls the issuer: only the main turn renews the login every
-    /// fx shares, so a login that expired with no fx to renew it stops
+    /// tx shares, so a login that expired with no tx to renew it stops
     /// warming. The stored token replaces the snapshot's, so later pings send
     /// it. The planner allows the resend only for the request it still holds
     /// and before the late cutoff (`cache_warming.resend`); the session can
@@ -478,9 +478,9 @@ fn findReplyLimit(alloc: Allocator, scanner: *std.json.Scanner) !?ReplyLimit {
 }
 
 /// Claude's timing, or a shorter one the end-to-end tests set with
-/// `FX_TEST_CACHE_WARMING_TTL_MS`: the cap stays six lifetimes.
+/// `TX_TEST_CACHE_WARMING_TTL_MS`: the cap stays six lifetimes.
 fn timingFromEnvironment() cache_warming.Timing {
-    const value = io_mod.getenv("FX_TEST_CACHE_WARMING_TTL_MS") orelse return .claude;
+    const value = io_mod.getenv("TX_TEST_CACHE_WARMING_TTL_MS") orelse return .claude;
     const ttl_ms = std.fmt.parseInt(i64, value, 10) catch return .claude;
     if (ttl_ms < 500 or ttl_ms > cache_warming.Timing.claude.ttl_ms) return .claude;
     return .{ .ttl_ms = ttl_ms, .cap_ms = ttl_ms * @divTrunc(cache_warming.Timing.claude.cap_ms, cache_warming.Timing.claude.ttl_ms) };

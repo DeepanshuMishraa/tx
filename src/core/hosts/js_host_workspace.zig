@@ -12,7 +12,7 @@ pub const max_command_bytes: usize = 64 * 1024;
 const max_output_bytes: usize = 64 * 1024;
 pub const min_timeout_ms: u32 = 1;
 pub const max_timeout_ms: u32 = 30_000;
-/// Largest instruction file prefix one host read copies into fx. Matches the
+/// Largest instruction file prefix one host read copies into tx. Matches the
 /// SDK's `workspaceInstructionFileLimit`.
 const max_instruction_file_bytes: usize = 1024 * 1024;
 const max_instruction_path_bytes: usize = 4 * 1024;
@@ -39,9 +39,9 @@ comptime {
     std.debug.assert(@sizeOf(ReadRecord) == 8);
 }
 
-extern "fx" fn fx_workspace_available() i32;
-extern "fx" fn fx_workspace_info(out_ptr: [*]u8, out_cap: usize) i32;
-extern "fx" fn fx_workspace_exec(
+extern "tx" fn tx_workspace_available() i32;
+extern "tx" fn tx_workspace_info(out_ptr: [*]u8, out_cap: usize) i32;
+extern "tx" fn tx_workspace_exec(
     command_ptr: [*]const u8,
     command_len: usize,
     timeout_ms: u32,
@@ -52,7 +52,7 @@ extern "fx" fn fx_workspace_exec(
 /// Copies up to `out_cap` bytes of one instruction file. Status codes: 0
 /// copied, -1 host failure, -2 no instruction file access, -3 aborted,
 /// -4 rejected path, -5 deadline, -6 missing, -7 invalid UTF-8.
-extern "fx" fn fx_workspace_read_file(
+extern "tx" fn tx_workspace_read_file(
     path_ptr: [*]const u8,
     path_len: usize,
     out_ptr: [*]u8,
@@ -62,11 +62,11 @@ extern "fx" fn fx_workspace_read_file(
 
 const ImportedHost = struct {
     fn workspaceAvailable() i32 {
-        return fx_workspace_available();
+        return tx_workspace_available();
     }
 
     fn workspaceInfo(out_ptr: [*]u8, out_cap: usize) i32 {
-        return fx_workspace_info(out_ptr, out_cap);
+        return tx_workspace_info(out_ptr, out_cap);
     }
 
     fn workspaceExec(
@@ -77,7 +77,7 @@ const ImportedHost = struct {
         output_cap: usize,
         result_ptr: *ResultRecord,
     ) i32 {
-        return fx_workspace_exec(
+        return tx_workspace_exec(
             command_ptr,
             command_len,
             timeout_ms,
@@ -94,7 +94,7 @@ const ImportedHost = struct {
         out_cap: usize,
         result_ptr: *ReadRecord,
     ) i32 {
-        return fx_workspace_read_file(path_ptr, path_len, out_ptr, out_cap, result_ptr);
+        return tx_workspace_read_file(path_ptr, path_len, out_ptr, out_cap, result_ptr);
     }
 };
 

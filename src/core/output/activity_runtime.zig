@@ -42,7 +42,7 @@ pub const ActivityProjection = union(enum) {
         success,
         danger,
 
-        /// Whether a row in this tone blinks its bullet, so fx keeps drawing
+        /// Whether a row in this tone blinks its bullet, so tx keeps drawing
         /// frames for as long as it shows, even when its label never changes.
         pub fn blinks(tone: Tone) bool {
             return switch (tone) {

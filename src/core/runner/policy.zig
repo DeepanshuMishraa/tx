@@ -1,4 +1,4 @@
-//! The sandbox policy for one fx home: the parsed `~/.fx/sandbox/config.json`,
+//! The sandbox policy for one tx home: the parsed `~/.tx/sandbox/config.json`,
 //! the provider that runs placed commands, and the launch for each placed
 //! command. An app loads one `Policy` and calls `place` for each shell
 //! command. This file does I/O, so it is native only: a WASM build must not
@@ -22,7 +22,7 @@ const profile_paths = @import("../shared/profile_paths.zig");
 
 const Allocator = std.mem.Allocator;
 
-/// The largest config file fx reads.
+/// The largest config file tx reads.
 const max_config_bytes: usize = config.max_bytes;
 
 /// Why `place` refuses. The login error is E5; its text is the one remote setup
@@ -132,8 +132,8 @@ pub const Policy = struct {
     /// The built-in provider, behind a pointer so `provisionBuiltin` can
     /// prepare it through a `*const Policy`. Freed by `destroy`.
     provider: *Provider,
-    /// The fx home and PATH this policy loaded with, to prepare the provider later.
-    fx_home: []const u8 = "",
+    /// The tx home and PATH this policy loaded with, to prepare the provider later.
+    tx_home: []const u8 = "",
     path_env: ?[]const u8 = null,
     profiles: []const launch.Profile = &.{},
 
@@ -297,24 +297,24 @@ pub const Policy = struct {
         self.provider.mutex.lockUncancelable(io);
         defer self.provider.mutex.unlock(io);
         if (self.provider.state != .not_prepared) return;
-        var home_dir = io_mod.openDirAbsoluteNoFollow(self.fx_home, .{ .iterate = true }) catch |err| {
-            return notReady(self.provider, "could not open {s}: {s}", .{ self.fx_home, @errorName(err) });
+        var home_dir = io_mod.openDirAbsoluteNoFollow(self.tx_home, .{ .iterate = true }) catch |err| {
+            return notReady(self.provider, "could not open {s}: {s}", .{ self.tx_home, @errorName(err) });
         };
         defer home_dir.close(io);
         var home_root: io_mod.VerifiedDir = .{ .dir = home_dir };
         var sandbox = (io_mod.openRealDirIfPresent(&home_root, "sandbox") catch |err| {
-            return notReady(self.provider, "could not open {s}/sandbox: {s}", .{ self.fx_home, @errorName(err) });
+            return notReady(self.provider, "could not open {s}/sandbox: {s}", .{ self.tx_home, @errorName(err) });
         }) orelse return notReady(self.provider, "the sandbox folder is missing", .{});
         defer sandbox.close();
-        try prepare(self.provider, self.fx_home, &sandbox, self.path_env, .{});
+        try prepare(self.provider, self.tx_home, &sandbox, self.path_env, .{});
     }
 };
 
-/// Loads the policy for `fx_home`. `home` expands `~/` in the config. A bare
+/// Loads the policy for `tx_home`. `home` expands `~/` in the config. A bare
 /// provider name is looked up on `path_env`. The caller owns the result and
 /// releases it with `destroy`. A problem with the config or the provider is
 /// kept in the policy, so only memory failures make this return an error.
-pub fn load(alloc: Allocator, fx_home: []const u8, home: []const u8, path_env: ?[]const u8) Allocator.Error!*Policy {
+pub fn load(alloc: Allocator, tx_home: []const u8, home: []const u8, path_env: ?[]const u8) Allocator.Error!*Policy {
     const self = try alloc.create(Policy);
     errdefer alloc.destroy(self);
     self.* = .{
@@ -326,7 +326,7 @@ pub fn load(alloc: Allocator, fx_home: []const u8, home: []const u8, path_env: ?
     };
     errdefer self.arena.deinit();
     const owned = self.arena.allocator();
-    self.fx_home = try owned.dupe(u8, fx_home);
+    self.tx_home = try owned.dupe(u8, tx_home);
     self.path_env = if (path_env) |value| try owned.dupe(u8, value) else null;
     self.remote = try remote_slot.Slot.create(alloc);
     errdefer self.remote.destroy();
@@ -334,14 +334,14 @@ pub fn load(alloc: Allocator, fx_home: []const u8, home: []const u8, path_env: ?
     errdefer alloc.destroy(self.provider);
     self.provider.* = .{ .arena = std.heap.ArenaAllocator.init(alloc) };
     errdefer self.provider.arena.deinit();
-    try read(self, fx_home, home, path_env);
+    try read(self, tx_home, home, path_env);
     self.remote_host = try alloc.create(setup_host.Host);
     errdefer alloc.destroy(self.remote_host);
     self.remote_host.* = try hostFor(self, home);
     return self;
 }
 
-/// The remote setup host of `self`: its slot, the fx home and the config
+/// The remote setup host of `self`: its slot, the tx home and the config
 /// fingerprint that this load read, and the login sources this process has. The
 /// strings it keeps live in the policy's arena. It holds no token: the token is
 /// read from the environment for each check.
@@ -352,7 +352,7 @@ fn hostFor(self: *Policy, home: []const u8) Allocator.Error!setup_host.Host {
     return .{
         .alloc = self.gpa,
         .slot = self.remote,
-        .fx_home = self.fx_home,
+        .tx_home = self.tx_home,
         .home = home_copy,
         .loaded = self.config_fingerprint,
         .base = .{ .kind = base.kind, .origin = try owned.dupe(u8, base.origin) },
@@ -373,30 +373,30 @@ fn ownedEnv(arena: Allocator, key: []const u8) Allocator.Error!?[]const u8 {
     return try arena.dupe(u8, value);
 }
 
-/// Loads the policy for this process's fx home, for an app that runs tools. A
+/// Loads the policy for this process's tx home, for an app that runs tools. A
 /// missing config is a valid policy that places nothing. The load starts no
 /// process: no sweep runs at startup (spec I1). When the load runs out of memory,
 /// this logs it and returns null, so the sandbox switch has no effect.
 pub fn loadForProcess(alloc: Allocator) ?*Policy {
     const home = io_mod.homeDir() orelse "";
-    const fx_home = (profile_paths.activeRoot(alloc, io_mod.homeDir()) catch |err| return loadFailed(err)) orelse {
-        debug_trace.logf("sandbox", "event=policy_skipped reason=no_fx_home effect=sandbox_execution_ignored", .{});
+    const tx_home = (profile_paths.activeRoot(alloc, io_mod.homeDir()) catch |err| return loadFailed(err)) orelse {
+        debug_trace.logf("sandbox", "event=policy_skipped reason=no_tx_home effect=sandbox_execution_ignored", .{});
         return null;
     };
-    defer alloc.free(fx_home);
-    const real_home = realFxHome(alloc, fx_home) catch |err| return loadFailed(err);
+    defer alloc.free(tx_home);
+    const real_home = realTxHome(alloc, tx_home) catch |err| return loadFailed(err);
     defer alloc.free(real_home);
     return load(alloc, real_home, home, io_mod.getenv("PATH")) catch |err| return loadFailed(err);
 }
 
-/// The fx home with its links resolved. The no-follow opens below refuse a link in any
-/// part of the path, and a home can reach fx through one: macOS reaches $TMPDIR through
+/// The tx home with its links resolved. The no-follow opens below refuse a link in any
+/// part of the path, and a home can reach tx through one: macOS reaches $TMPDIR through
 /// /var, a link to /private/var. A home that does not exist stays as given, so its
 /// "not found" answer does not change.
-fn realFxHome(alloc: Allocator, fx_home: []const u8) Allocator.Error![]u8 {
-    return io_mod.realpathAlloc(alloc, fx_home) catch |err| switch (err) {
+fn realTxHome(alloc: Allocator, tx_home: []const u8) Allocator.Error![]u8 {
+    return io_mod.realpathAlloc(alloc, tx_home) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return alloc.dupe(u8, fx_home),
+        else => return alloc.dupe(u8, tx_home),
     };
 }
 
@@ -407,21 +407,21 @@ fn loadFailed(err: anyerror) ?*Policy {
 
 /// Reads the config. When it is valid, it also prepares the folders and the
 /// provider.
-fn read(self: *Policy, fx_home: []const u8, home: []const u8, path_env: ?[]const u8) Allocator.Error!void {
+fn read(self: *Policy, tx_home: []const u8, home: []const u8, path_env: ?[]const u8) Allocator.Error!void {
     const arena = self.arena.allocator();
     const zio = io_mod.getIo();
-    var home_dir = io_mod.openDirAbsoluteNoFollow(fx_home, .{ .iterate = true }) catch |err| {
+    var home_dir = io_mod.openDirAbsoluteNoFollow(tx_home, .{ .iterate = true }) catch |err| {
         if (err == error.FileNotFound) return;
-        return invalid(self, arena, "could not open {s}: {s}", .{ fx_home, @errorName(err) });
+        return invalid(self, arena, "could not open {s}: {s}", .{ tx_home, @errorName(err) });
     };
     defer home_dir.close(zio);
     var home_root: io_mod.VerifiedDir = .{ .dir = home_dir };
     var sandbox = (io_mod.openRealDirIfPresent(&home_root, "sandbox") catch |err| {
-        return invalid(self, arena, "could not open {s}/sandbox: {s}", .{ fx_home, @errorName(err) });
+        return invalid(self, arena, "could not open {s}/sandbox: {s}", .{ tx_home, @errorName(err) });
     }) orelse return;
     defer sandbox.close();
 
-    const config_path = try std.Io.Dir.path.join(arena, &.{ fx_home, "sandbox", "config.json" });
+    const config_path = try std.Io.Dir.path.join(arena, &.{ tx_home, "sandbox", "config.json" });
     var file = io_mod.openExistingReadOnlyRegularFile(sandbox.dir, "config.json", .follow) catch |err| {
         if (err == error.FileNotFound) return;
         return invalid(self, arena, "could not open {s}: {s}", .{ config_path, @errorName(err) });
@@ -452,7 +452,7 @@ fn read(self: *Policy, fx_home: []const u8, home: []const u8, path_env: ?[]const
     const profiles = try arena.alloc(launch.Profile, parsed.profiles.len);
     for (parsed.profiles, 0..) |profile, index| profiles[index] = .{ .name = profile.name, .args = profile.args };
     self.profiles = profiles;
-    try prepare(self.provider, fx_home, &sandbox, path_env, parsed);
+    try prepare(self.provider, tx_home, &sandbox, path_env, parsed);
 }
 
 /// Creates the state folder and finds the provider. A problem here leaves the
@@ -460,13 +460,13 @@ fn read(self: *Policy, fx_home: []const u8, home: []const u8, path_env: ?[]const
 /// holds the provider's lock once the policy is shared.
 fn prepare(
     provider: *Provider,
-    fx_home: []const u8,
+    tx_home: []const u8,
     sandbox: *io_mod.VerifiedDir,
     path_env: ?[]const u8,
     cfg: config.Config,
 ) Allocator.Error!void {
     const arena = provider.arena.allocator();
-    const state_dir = try std.Io.Dir.path.join(arena, &.{ fx_home, "sandbox", "state" });
+    const state_dir = try std.Io.Dir.path.join(arena, &.{ tx_home, "sandbox", "state" });
     provider.state_dir = state_dir;
 
     var state = io_mod.openOrCreateVerifiedPrivateDir(sandbox, "state") catch |err| {
@@ -476,7 +476,7 @@ fn prepare(
 
     const argv = providerArgv(arena, cfg.provider) catch |err| {
         if (err == error.OutOfMemory) return error.OutOfMemory;
-        return notReady(provider, "could not find the fx program: {s}", .{@errorName(err)});
+        return notReady(provider, "could not find the tx program: {s}", .{@errorName(err)});
     };
     provider.argv = argv;
     if (try programProblem(arena, path_env, argv[0])) |problem| {
@@ -488,13 +488,13 @@ fn prepare(
 }
 
 /// The provider's argv: the configured one, or the built-in runner (spec L1),
-/// which is this fx binary with the `__fx_runner__` subcommand. No script is
+/// which is this tx binary with the `__tx_runner__` subcommand. No script is
 /// written.
 fn providerArgv(arena: Allocator, configured: ?[]const []const u8) ![]const []const u8 {
     if (configured) |argv| return argv;
     const argv = try arena.alloc([]const u8, 2);
     // The launch runs under `/bin/sh -c`, so `/proc/self/exe` would name that shell.
-    // The peer path names fx itself, as a process other than fx must launch it.
+    // The peer path names tx itself, as a process other than tx must launch it.
     argv[0] = try self_exe.pathForPeerReexec(arena);
     argv[1] = runner_main.subcommand;
     return argv;
@@ -544,15 +544,15 @@ pub const LastRemote = struct {
     }
 };
 
-/// Reads the `remote` destination from `{fx_home}/sandbox/config.json`, or null
+/// Reads the `remote` destination from `{tx_home}/sandbox/config.json`, or null
 /// when the file or `remote` is absent or unreadable. Caller owns returned slices.
-pub fn readLastRemote(alloc: Allocator, fx_home: []const u8, home: []const u8) Allocator.Error!?LastRemote {
+pub fn readLastRemote(alloc: Allocator, tx_home: []const u8, home: []const u8) Allocator.Error!?LastRemote {
     var arena_state = std.heap.ArenaAllocator.init(alloc);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const zio = io_mod.getIo();
 
-    var home_dir = io_mod.openDirAbsoluteNoFollow(fx_home, .{ .iterate = true }) catch return null;
+    var home_dir = io_mod.openDirAbsoluteNoFollow(tx_home, .{ .iterate = true }) catch return null;
     defer home_dir.close(zio);
     var home_root: io_mod.VerifiedDir = .{ .dir = home_dir };
     var sandbox = (io_mod.openRealDirIfPresent(&home_root, "sandbox") catch return null) orelse return null;

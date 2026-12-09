@@ -23,7 +23,7 @@ pub const Digest = [Sha256.digest_length]u8;
 // CommittedFilePresentation.review_lines came after the last release that
 // wrote these frames, so no frame of any version carries it. The session
 // store keeps an edit's rows in a file_review item of their own, which older
-// fx versions skip, never inside the tool_result piece they read.
+// tx versions skip, never inside the tool_result piece they read.
 pub const conversation_schema_version: u8 = 3;
 
 /// Every historical frame version a reader must still accept. Writers always
@@ -192,7 +192,7 @@ pub const ConversationToolCall = struct {
     provisional_id: ?[]const u8 = null,
     provider_result: ?[]const u8 = null,
     final_identity: types.FinalToolIdentity = .valid,
-    provenance: types.ToolExecutionProvenance = .fx_local,
+    provenance: types.ToolExecutionProvenance = .tx_local,
 };
 
 pub const ConversationToolResult = struct {
@@ -214,7 +214,7 @@ pub const ConversationToolResult = struct {
     command_replay_bytes: ?u64 = null,
     command_process_presentation: ?types.CommandProcessPresentation = null,
     terminal_action_presentation: ?types.TerminalActionPresentation = null,
-    /// Never in the piece, which an older fx reads strictly: a v2 session
+    /// Never in the piece, which an older tx reads strictly: a v2 session
     /// saves it as a `subagent_started` item right after it (D101).
     subagent_started: bool = false,
     /// Never in the piece either: a v2 session saves it as an
@@ -279,7 +279,7 @@ pub const ConversationInterruption = struct {
     /// The call of a command the turn cancelled when the piece names none of
     /// its output, so that only this says the command ran. The piece never
     /// holds it: a v2 session saves it as a `cancelled_command` item of its
-    /// own right before the piece, which older fx versions skip (D100).
+    /// own right before the piece, which older tx versions skip (D100).
     cancelled_command_call_id: ?[]const u8 = null,
     /// The `subagent` wait the turn cancelled while it waited, and the
     /// subagents its row named. The piece never holds them either: a v2
@@ -361,7 +361,7 @@ pub const ConversationEvent = union(enum) {
     turn_completed: ConversationTurnCompleted,
     interrupted: ConversationInterruption,
     context_checkpoint: ConversationCheckpoint,
-    /// A system note fx added at a step boundary. Only a v2 session saves
+    /// A system note tx added at a step boundary. Only a v2 session saves
     /// one, as its `context_note` item (D93).
     context_note: ConversationContextNote,
     /// The runtime context a turn captured for the session, right after its
@@ -374,11 +374,11 @@ pub const ConversationEvent = union(enum) {
     toolbox_menu: ConversationToolboxMenu,
     toolbox_noted: types.ToolboxNoted,
     /// The effort a turn asked for, right after its user message. Only a v2
-    /// session saves one, as its `turn_effort` item, which an older fx leaves
+    /// session saves one, as its `turn_effort` item, which an older tx leaves
     /// out (D17, D106).
     turn_effort: ConversationTurnEffort,
     /// A settled model call, for Ctrl+O and never for the model. Only a v2
-    /// session saves one, as its `model_call` item, which an older fx leaves
+    /// session saves one, as its `model_call` item, which an older tx leaves
     /// out (D17).
     model_call: types.ModelCallRecord,
 };
@@ -480,7 +480,7 @@ fn rejectInvalidConversationEvent(comptime rule: []const u8) ConversationTransit
 /// The most steps a turn's call record may name, far past any real turn.
 const max_model_call_step: usize = 1 << 20;
 
-/// A call record read from a log fx does not control: every string short,
+/// A call record read from a log tx does not control: every string short,
 /// valid UTF-8 and free of control characters, and its numbers in range.
 /// One rule for writes and reads: no saved record holds text Ctrl+O may not
 /// show, so a write with such a retry cause is refused here. The read path
@@ -1141,7 +1141,7 @@ pub const HistoryTurnCommitted = struct {
 
 /// A usage snapshot that sessions saved before `/usage` read provider
 /// reports. Old logs still hold these; they replay as nothing but the
-/// session's last update, and fx no longer writes them.
+/// session's last update, and tx no longer writes them.
 pub const UsageCheckpointed = struct {};
 
 pub const RecoveryCheckpointSet = struct {

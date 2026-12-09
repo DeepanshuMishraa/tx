@@ -1,9 +1,9 @@
-//! The locked write of `remote` into `~/.fx/sandbox/config.json` (spec U9).
+//! The locked write of `remote` into `~/.tx/sandbox/config.json` (spec U9).
 //! Setup hands over the destination it confirmed. The write takes
 //! `config.lock`, reads the file again, and writes only the `remote` key. It
 //! refuses to write when a key other than `remote` changed since this process
 //! loaded the file, and it never reads or writes through a symlink. The folder
-//! comes from `fx_home`, which the host sets, never from model or tool input.
+//! comes from `tx_home`, which the host sets, never from model or tool input.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -25,11 +25,11 @@ const sandbox_name = "sandbox";
 const config_name = "config.json";
 const lock_name = "config.lock";
 const temp_prefix = ".config.json.tmp.";
-const symlink_text = "{s} is a symbolic link; fx does not write through links. Replace it with a regular file, or add the remote section by hand.";
+const symlink_text = "{s} is a symbolic link; tx does not write through links. Replace it with a regular file, or add the remote section by hand.";
 
-/// The fx home that holds `sandbox/`, and the user's home for `~/` in the config.
+/// The tx home that holds `sandbox/`, and the user's home for `~/` in the config.
 pub const Paths = struct {
-    fx_home: []const u8,
+    tx_home: []const u8,
     home: []const u8,
 };
 
@@ -87,7 +87,7 @@ fn writeLocked(
     const zio = io_mod.getIo();
     // The parent of a folder that may be created is opened with iteration: Linux returns an O_PATH handle
     // otherwise, and the sync that follows a create fails on it with EBADF.
-    var home_dir = io_mod.openDirAbsoluteNoFollow(paths.fx_home, .{ .iterate = true }) catch return failed(.write_failed);
+    var home_dir = io_mod.openDirAbsoluteNoFollow(paths.tx_home, .{ .iterate = true }) catch return failed(.write_failed);
     defer home_dir.close(zio);
     var sandbox = io_mod.openOrCreateVerifiedPrivateDirFromDir(home_dir, sandbox_name) catch return failed(.write_failed);
     defer sandbox.close();
@@ -113,7 +113,7 @@ fn writeUnderLock(
     confirmed_at: []const u8,
     now_s: i64,
 ) setup.WriteResult {
-    const config_path = std.Io.Dir.path.join(arena, &.{ paths.fx_home, sandbox_name, config_name }) catch return failed(.write_failed);
+    const config_path = std.Io.Dir.path.join(arena, &.{ paths.tx_home, sandbox_name, config_name }) catch return failed(.write_failed);
     if (isSymbolicLink(sandbox)) return invalid(alloc, symlink_text, .{config_path});
 
     const text = readConfigText(arena, sandbox) catch |err| switch (err) {

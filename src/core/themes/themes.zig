@@ -1,4 +1,4 @@
-//! The themes fx can show and the one way to load them. Outside code
+//! The themes tx can show and the one way to load them. Outside code
 //! imports only this file.
 
 const std = @import("std");
@@ -30,13 +30,13 @@ pub fn scanIn(gpa: std.mem.Allocator, dirs: Dirs) !Catalog {
     return catalog.scan(gpa, dirs, null, null);
 }
 
-/// The themes that need no file: `off`, `fx`, and the ones fx ships.
+/// The themes that need no file: `off`, `tx`, and the ones tx ships.
 pub fn builtinCatalog(gpa: std.mem.Allocator) !Catalog {
     return catalog.scan(gpa, .{}, null, null);
 }
 
 /// Lists the profile's themes now. For commands that may wait on the disk,
-/// such as `fx config` and `fx doctor`; a running TUI reads `Live`.
+/// such as `tx config` and `tx doctor`; a running TUI reads `Live`.
 pub fn scanProfile(gpa: std.mem.Allocator) !Catalog {
     var dirs_arena = std.heap.ArenaAllocator.init(gpa);
     defer dirs_arena.deinit();
@@ -46,14 +46,14 @@ pub fn scanProfile(gpa: std.mem.Allocator) !Catalog {
 /// Most names a list of choices spells out before it counts the rest.
 const max_listed_choices = 24;
 
-/// Writes the values a theme setting takes, as "off, fx, light, dark,
+/// Writes the values a theme setting takes, as "off, tx, light, dark,
 /// geist, ..., or beige": the reserved words, then every theme in `list`
 /// that loads.
 pub fn writeChoices(writer: *std.Io.Writer, list: *const Catalog) std.Io.Writer.Error!void {
     var names: [max_listed_choices + 1][]const u8 = undefined;
     var count: usize = 0;
     var more: usize = 0;
-    for ([_][]const u8{ "off", "fx", "light", "dark" }) |word| {
+    for ([_][]const u8{ "off", "tx", "light", "dark" }) |word| {
         names[count] = word;
         count += 1;
     }
@@ -73,19 +73,19 @@ pub fn writeChoices(writer: *std.Io.Writer, list: *const Catalog) std.Io.Writer.
     if (more > 0) try fmt_rt.print(writer, ", or one of {d} more that /theme lists", .{more});
 }
 
-/// A `theme` value, as `settings.json`, `FX_THEME`, `fx config set theme`,
+/// A `theme` value, as `settings.json`, `TX_THEME`, `tx config set theme`,
 /// and `/theme` take it.
 pub const Value = union(enum) {
     /// The terminal's own colors.
     off,
-    /// fx's own colors, which follow the terminal's light or dark mode. The
+    /// tx's own colors, which follow the terminal's light or dark mode. The
     /// default.
-    fx,
+    tx,
     light,
     dark,
     named: []const u8,
 
-    /// The value as fx saves it: a reserved word in lower case, or the name.
+    /// The value as tx saves it: a reserved word in lower case, or the name.
     pub fn text(self: Value) []const u8 {
         return switch (self) {
             .named => |name| name,
@@ -95,27 +95,27 @@ pub const Value = union(enum) {
 };
 
 /// The values that are not theme names, so a theme file cannot take one.
-pub const reserved_values = [_][]const u8{ "off", "fx", "light", "dark" };
+pub const reserved_values = [_][]const u8{ "off", "tx", "light", "dark" };
 
 /// Reads a `theme` value. Null for an empty one, which leaves the theme
 /// unset. Reserved words match in any case.
 pub fn parseValue(text: []const u8) ?Value {
     if (text.len == 0) return null;
-    inline for (.{ "off", "fx", "light", "dark" }) |word| {
+    inline for (.{ "off", "tx", "light", "dark" }) |word| {
         if (std.ascii.eqlIgnoreCase(text, word)) return @field(Value, word);
     }
     return .{ .named = text };
 }
 
 /// The theme value in effect: the name `/theme` or startup chose, the
-/// pinned `off`, `light`, or `dark`, or `fx`.
+/// pinned `off`, `light`, or `dark`, or `tx`.
 pub fn activeValue() []const u8 {
     if (shared_theme.sourceName()) |name| return name;
     return switch (shared_theme.sourcePin()) {
         .off => "off",
         .light => "light",
         .dark => "dark",
-        .none => "fx",
+        .none => "tx",
     };
 }
 
@@ -128,8 +128,8 @@ pub fn markedValue() []const u8 {
     return activeValue();
 }
 
-/// The theme value whose colors show, for a notice that says what fx keeps:
-/// `activeValue()`, or null when the active name does not load and fx shows
+/// The theme value whose colors show, for a notice that says what tx keeps:
+/// `activeValue()`, or null when the active name does not load and tx shows
 /// its own colors in its place.
 pub fn shownValue(gpa: std.mem.Allocator, terminal_light: bool) error{OutOfMemory}!?[]const u8 {
     const name = shared_theme.sourceName() orelse return activeValue();
@@ -142,25 +142,25 @@ pub fn shownValue(gpa: std.mem.Allocator, terminal_light: bool) error{OutOfMemor
 /// Where a configured theme name came from.
 pub const Origin = enum { settings, env };
 
-/// Writes why fx does not show the theme `origin` names, with how to fix
-/// it: at startup fx shows its own colors, and a running fx keeps the theme
+/// Writes why tx does not show the theme `origin` names, with how to fix
+/// it: at startup tx shows its own colors, and a running tx keeps the theme
 /// `kept` names. Writes nothing and returns false when `resolved` is a theme
-/// fx shows, or one for the other light/dark mode, which fx stands in for
+/// tx shows, or one for the other light/dark mode, which tx stands in for
 /// with its own colors by design.
 pub fn writeFallbackNotice(writer: *std.Io.Writer, origin: Origin, name: []const u8, resolved: *const Resolved, kept: ?[]const u8) std.Io.Writer.Error!bool {
     const origin_text = switch (origin) {
         .settings => "settings.json",
-        .env => "FX_THEME",
+        .env => "TX_THEME",
     };
     switch (resolved.*) {
         .theme, .other_mode => return false,
         .missing => {
-            try writer.print("{s} names {f}, which this fx doesn't have, so ", .{ origin_text, text_utils.terminalSafe(name) });
+            try writer.print("{s} names {f}, which this tx doesn't have, so ", .{ origin_text, text_utils.terminalSafe(name) });
             try writeOutcome(writer, kept);
             try writer.writeAll(" · ");
             try writer.writeAll(switch (origin) {
-                .settings => "pick one with /theme, or run fx config set theme fx",
-                .env => "unset FX_THEME, or set it to a theme /theme lists",
+                .settings => "pick one with /theme, or run tx config set theme tx",
+                .env => "unset TX_THEME, or set it to a theme /theme lists",
             });
         },
         .broken => |*broken| {
@@ -172,21 +172,21 @@ pub fn writeFallbackNotice(writer: *std.Io.Writer, origin: Origin, name: []const
             const fix_file = broken.problem != .in_two_mods;
             try writer.writeAll(switch (origin) {
                 .settings => if (fix_file) "fix the file, or pick another with /theme" else "pick another with /theme",
-                .env => if (fix_file) "fix the file, or unset FX_THEME" else "unset FX_THEME, or set it to a theme /theme lists",
+                .env => if (fix_file) "fix the file, or unset TX_THEME" else "unset TX_THEME, or set it to a theme /theme lists",
             });
         },
     }
     return true;
 }
 
-/// Writes "fx keeps <kept>", or "fx uses its own colors" when `kept` is null.
+/// Writes "tx keeps <kept>", or "tx uses its own colors" when `kept` is null.
 pub fn writeOutcome(writer: *std.Io.Writer, kept: ?[]const u8) std.Io.Writer.Error!void {
-    if (kept) |theme| return writer.print("fx keeps {f}", .{text_utils.terminalSafe(theme)});
-    try writer.writeAll("fx uses its own colors");
+    if (kept) |theme| return writer.print("tx keeps {f}", .{text_utils.terminalSafe(theme)});
+    try writer.writeAll("tx uses its own colors");
 }
 
 /// Writes where a broken theme is and what is wrong with it, as
-/// "~/.fx/themes/mine.json is not valid JSON".
+/// "~/.tx/themes/mine.json is not valid JSON".
 pub fn writeBroken(writer: *std.Io.Writer, broken: *const Broken) std.Io.Writer.Error!void {
     if (broken.problem == .in_two_mods) return writer.writeAll("more than one mod has it");
     if (broken.mod()) |mod| {

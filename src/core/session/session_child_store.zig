@@ -219,7 +219,7 @@ const CapabilityImpl = struct {
     /// and has no side folder (D48).
     session_dir: ?io_mod.VerifiedDir,
     blobs: ?Blobs = null,
-    /// A v2 session's terminal folder, `~/.fx/terminal/{id}` (D45), where
+    /// A v2 session's terminal folder, `~/.tx/terminal/{id}` (D45), where
     /// its terminal kinds route; opened on first use and made only by a
     /// write. `display_session_path` is its path.
     terminal_dir: ?io_mod.VerifiedDir = null,
@@ -385,8 +385,8 @@ const CapabilityImpl = struct {
         if (self.blobs == null or owner_path.len == 0) return if (create) error.SessionChildStoreFailed else null;
         if (create and self.mode != .writable) return error.SessionChildReadOnly;
         const root_path = std.Io.Dir.path.dirname(owner_path) orelse return error.SessionPathUnsafe;
-        const fx_path = std.Io.Dir.path.dirname(root_path) orelse return error.SessionPathUnsafe;
-        var fx = io_mod.VerifiedDir{ .dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), fx_path, .{
+        const tx_path = std.Io.Dir.path.dirname(root_path) orelse return error.SessionPathUnsafe;
+        var tx = io_mod.VerifiedDir{ .dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), tx_path, .{
             .iterate = true,
             .follow_symlinks = false,
         }) catch |err| switch (err) {
@@ -394,12 +394,12 @@ const CapabilityImpl = struct {
             error.NotDir, error.SymLinkLoop => return error.SessionPathUnsafe,
             else => return error.SessionChildStoreFailed,
         } };
-        defer fx.close();
+        defer tx.close();
         const root_name = std.Io.Dir.path.basename(root_path);
         var root = if (create)
-            try io_mod.openOrCreateVerifiedPrivateDir(&fx, root_name)
+            try io_mod.openOrCreateVerifiedPrivateDir(&tx, root_name)
         else
-            (try io_mod.openVerifiedPrivateDirIfPresent(&fx, root_name)) orelse return null;
+            (try io_mod.openVerifiedPrivateDirIfPresent(&tx, root_name)) orelse return null;
         defer root.close();
         const id = std.Io.Dir.path.basename(owner_path);
         self.terminal_dir = if (create)
@@ -759,7 +759,7 @@ pub const SessionChildCapability = struct {
     }
 
     /// A v2 session's capability: its bodies are that session's blobs, its
-    /// terminal kinds route to `terminal_path`, its `~/.fx/terminal/{id}`
+    /// terminal kinds route to `terminal_path`, its `~/.tx/terminal/{id}`
     /// (D45), and it has no side folder, so every other kind is absent
     /// (D44, D48). An empty `terminal_path` gives no terminal kinds.
     pub fn initBlobs(alloc: Allocator, blobs: Blobs, terminal_path: []const u8, mode: Mode) !SessionChildCapability {
@@ -1057,7 +1057,7 @@ pub const SessionChildCapability = struct {
     }
 
     /// Opens a capability restricted to holder proofs in the owning durable
-    /// fx session. It does not imply access to host-owned terminal state.
+    /// tx session. It does not imply access to host-owned terminal state.
     pub fn initTerminalProofs(
         alloc: Allocator,
         session_dir: std.Io.Dir,

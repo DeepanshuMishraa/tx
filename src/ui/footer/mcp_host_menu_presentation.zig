@@ -1,5 +1,5 @@
-//! Draws the `/mcp` menu as fx's picker: a
-//! titled list, a server's facts, choices, and tools, and fx's hint line.
+//! Draws the `/mcp` menu as tx's picker: a
+//! titled list, a server's facts, choices, and tools, and tx's hint line.
 //! The logic is `core/mcp_host/menu.zig`; this only turns it into rows.
 
 const std = @import("std");
@@ -63,7 +63,7 @@ pub const Projection = struct {
     /// The project config file, as shown. The profile file is named by
     /// `profile_paths.displayText`.
     project_file: []const u8 = ".mcp.json",
-    /// The phase of fx's animation, which blinks the working marker of a
+    /// The phase of tx's animation, which blinks the working marker of a
     /// server that loads.
     marker_phase: i16 = 0,
 
@@ -131,7 +131,7 @@ pub const Projection = struct {
     fn fileOf(p: Projection, r: menu.Row, buf: *[128]u8) []const u8 {
         return switch (r.status.source) {
             .workspace => p.project_file,
-            .profile, .acp => profile_paths.displayText("~/.fx/mcp.json"),
+            .profile, .acp => profile_paths.displayText("~/.tx/mcp.json"),
             .mod => std.mem.print(buf, "mod {s}", .{r.status.mod_name orelse "unknown"}) catch "mod",
         };
     }
@@ -229,7 +229,7 @@ fn signInLinkRow(alloc: Allocator, url: []const u8, width: u16) !Row {
     try row.appendSlice(alloc, ui_render.dim_style);
     try row.appendSlice(alloc, lead);
     try row.appendSlice(alloc, ui_render.reset_style);
-    try row.appendSlice(alloc, "\x1b]8;id=fx-mcp-sign-in;");
+    try row.appendSlice(alloc, "\x1b]8;id=tx-mcp-sign-in;");
     try row.appendSlice(alloc, url);
     try row.appendSlice(alloc, "\x1b\\\x1b[4m" ++ menu.sign_in_link_label ++ "\x1b[24m\x1b]8;;\x1b\\");
     try row.appendSlice(alloc, ui_render.dim_style);
@@ -376,7 +376,7 @@ fn statusWidth(arena: Allocator, rows: []const menu.Row, width: u16) !usize {
 }
 
 /// A server on its way to ready, to its first tools, or to a login: its status
-/// shows fx's working marker.
+/// shows tx's working marker.
 fn loads(r: menu.Row) bool {
     return r.status.signing_in or r.status.tools_pending or r.status.state == .connecting or r.status.state == .retrying;
 }
@@ -388,7 +388,7 @@ fn serverListRow(alloc: Allocator, arena: Allocator, r: menu.Row, selected: bool
     const source_col = status_col + status_width + 2;
     var row: Row = .empty;
     errdefer row.deinit(alloc);
-    // Like fx's other menus: gray rows, the selected one bright, no marker.
+    // Like tx's other menus: gray rows, the selected one bright, no marker.
     try row.appendSlice(alloc, if (selected) ui_render.selected_completion_style else ui_render.dim_style);
     try row.appendSlice(alloc, "  ");
     try row_text.appendTerminalSafeSingleLine(alloc, &row, r.status.name, name_width);
@@ -424,7 +424,7 @@ fn statusFact(arena: Allocator, s: menu.Row) ![]const u8 {
     return verbs.runStatusText(arena, s.status);
 }
 
-/// The status fact, behind fx's working marker while the server loads.
+/// The status fact, behind tx's working marker while the server loads.
 fn statusFactRow(alloc: Allocator, status: []const u8, server_loads: bool, marker_phase: i16, width: u16) !Row {
     if (!server_loads) return row_text.composeFactRow(alloc, "status", status, width, fact_col, "");
     var row = try row_text.composeFactRow(alloc, "status", "", width, fact_col, "");
@@ -435,7 +435,7 @@ fn statusFactRow(alloc: Allocator, status: []const u8, server_loads: bool, marke
     return row;
 }
 
-/// A dim line of the screen that waits, such as `Loading tools…`, behind fx's
+/// A dim line of the screen that waits, such as `Loading tools…`, behind tx's
 /// working marker.
 fn loadingTextRow(alloc: Allocator, text: []const u8, marker_phase: i16, width: u16) !Row {
     var row: Row = .empty;
@@ -461,7 +461,7 @@ fn serverLine(alloc: Allocator, arena: Allocator, p: Projection, r: menu.Row, l:
             return row_text.composeFactRow(alloc, "file", p.fileOf(r, &file_buf), width, fact_col, "");
         }
         if (line == 2) return statusFactRow(alloc, try statusFact(arena, r), loads(r), p.marker_phase, width);
-        // Then the facts a server has only sometimes, in the order `fx mcp show` prints them: the tools fx left out, its
+        // Then the facts a server has only sometimes, in the order `tx mcp show` prints them: the tools tx left out, its
         // protocol, its error.
         var later = line - 3;
         if (try verbs.droppedText(arena, r.status)) |left_out| {
@@ -530,7 +530,7 @@ fn serverLine(alloc: Allocator, arena: Allocator, p: Projection, r: menu.Row, l:
         // address; one that can't be a link target is shown unlinked.
         const linked = text_utils.isLinkTarget(url);
         if (linked) {
-            try row.appendSlice(alloc, "\x1b]8;id=fx-mcp-sign-in;");
+            try row.appendSlice(alloc, "\x1b]8;id=tx-mcp-sign-in;");
             try row.appendSlice(alloc, url);
             try row.appendSlice(alloc, "\x1b\\\x1b[4m");
         }
@@ -639,7 +639,7 @@ const Confirm = struct {
         const asked = switch (c) {
             .remove => std.mem.print(&asked_buf, "Remove {s} from {s}?", .{ name, p.fileOf(r, &file_buf) }),
             .approve => std.mem.print(&asked_buf, "Approve {s} for this project? It {s}:", .{ name, if (r.status.transport == .stdio) "runs" else "connects to" }),
-            .reject => std.mem.print(&asked_buf, "Reject {s}? fx won't start it in this project.", .{name}),
+            .reject => std.mem.print(&asked_buf, "Reject {s}? tx won't start it in this project.", .{name}),
             .login, .logout => std.mem.print(&asked_buf, "{s} {s}?", .{ c.label(), name }),
         } catch "Are you sure?";
         out.question = try drawnText(alloc, asked);
@@ -767,7 +767,7 @@ fn asksInPlace(p: Projection) bool {
     return c.asksOnRow();
 }
 
-/// fx's hint line for where the menu is, widest first.
+/// tx's hint line for where the menu is, widest first.
 pub fn hintVariants(p: Projection) []const []const u8 {
     return switch (p.state.screen) {
         .list => if (shownServerCount(p) == 0) &.{"esc close"} else &.{ "↑↓ navigate     enter open     esc close", "↑↓ move  enter open  esc", "enter open  esc close", "enter esc" },
@@ -801,7 +801,7 @@ fn question(arena: Allocator, p: Projection, r: menu.Row, c: menu.Choice) ![]con
             arena.print("Remove {s} and its login from {s}?", .{ name, p.fileOf(r, &file_buf) })
         else
             arena.print("Remove {s} from {s}?", .{ name, p.fileOf(r, &file_buf) }),
-        else => arena.print("Reject {s}? fx won't start it in this project.", .{name}),
+        else => arena.print("Reject {s}? tx won't start it in this project.", .{name}),
     };
 }
 

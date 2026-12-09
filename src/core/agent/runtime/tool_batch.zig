@@ -158,7 +158,7 @@ pub fn appendPermissionFeedback(
 
 /// Holds a notice a tool handed the model, such as Vision's when it could not
 /// read an image, until every result of the step is in. It joins the turn as
-/// fx's own message, `recovery_prompt`, so the saved turn keeps it. A saved turn
+/// tx's own message, `recovery_prompt`, so the saved turn keeps it. A saved turn
 /// counts steering only at a step's boundary, after the step's results and
 /// their permission feedback, so the notice waits for that boundary. Appended
 /// right after its own result it would sit between two results, the save would
@@ -351,7 +351,7 @@ pub fn assembleParallelToolResults(
                 "tool",
                 "argument_integrity_rejected",
                 step_ctx,
-                "call_id={s} name={s} failure={s} provenance=fx_local",
+                "call_id={s} name={s} failure={s} provenance=tx_local",
                 .{ original_call.id, original_call.name, @tagName(original_call.argument_integrity) },
             );
             try runtime_tool_admission.recordRejectedToolCall(
@@ -394,7 +394,7 @@ pub fn assembleParallelToolResults(
                 .increment_error = execution.status == .failure or tool_result_errors.isToolOutputError(safe_tool_output),
                 .record_completion = execution.status == .success,
                 .post_hook = precomputed == null,
-                .status = runtime_execution_memory.persistedStatusForCurrentFxLocalResult(
+                .status = runtime_execution_memory.persistedStatusForCurrentTxLocalResult(
                     execution.status,
                     safe_tool_output,
                 ),
@@ -467,7 +467,7 @@ pub fn processCommittedFileResult(
         );
         break :blk null;
     };
-    const result_status = runtime_execution_memory.persistedStatusForCurrentFxLocalResult(
+    const result_status = runtime_execution_memory.persistedStatusForCurrentTxLocalResult(
         execution.status,
         model_output,
     );
@@ -570,7 +570,7 @@ pub fn processCommittedFileResult(
         }
     }
     if (reporting_degraded) {
-        hooks.pushWarningNotice("fx saved the file change, but could not report all of it.") catch |err| {
+        hooks.pushWarningNotice("tx saved the file change, but could not report all of it.") catch |err| {
             debug_trace.eventf(
                 "tool",
                 "committed_reporting_warning_failed",
@@ -628,7 +628,7 @@ pub fn appendOrdinaryExecutedResult(
             .increment_error = failed,
             .record_completion = true,
             .mark_write = is_write,
-            .status = runtime_execution_memory.persistedStatusForCurrentFxLocalResult(
+            .status = runtime_execution_memory.persistedStatusForCurrentTxLocalResult(
                 execution.status,
                 model_output,
             ),
@@ -638,7 +638,7 @@ pub fn appendOrdinaryExecutedResult(
 }
 
 /// After a step that wrote files, asks the model to look over its changes. It
-/// is fx's own message, `recovery_prompt`, so a save of the turn keeps it where
+/// is tx's own message, `recovery_prompt`, so a save of the turn keeps it where
 /// the request carried it and the next request starts with this one.
 pub fn appendReviewContinuationSuffix(
     review_enabled: bool,

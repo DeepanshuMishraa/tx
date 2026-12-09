@@ -29,7 +29,7 @@ done
 [ -n "$root" ] || root=$own
 printf 'root %s\n' "$root" >&2
 roots=()
-if [ -s .git/fx-bring-back ]; then mapfile -t -d '' roots < .git/fx-bring-back; fi
+if [ -s .git/tx-bring-back ]; then mapfile -t -d '' roots < .git/tx-bring-back; fi
 under_root() {
   local r
   for r in "${roots[@]}"; do
@@ -38,7 +38,7 @@ under_root() {
   return 1
 }
 declare -A ignored=() pushed=() seen=() sent=()
-sent_file=".git/fx-sent-${own#fx-stamp-}"
+sent_file=".git/tx-sent-${own#tx-stamp-}"
 if [ -s "$sent_file" ]; then
   mapfile -d '' -t sent_list < "$sent_file"
   for p in "${sent_list[@]}"; do sent[${p#./}]=1; done
@@ -51,20 +51,20 @@ find . "${newer_own[@]}" "${files[@]}" ! -path '*/.git/*' -printf '%s\t%T@\t%p\0
 find . "${newer_main[@]}" ! "${newer_own[@]}" "${files[@]}" ! -path '*/.git/*' -printf '%s\t%T@\t%p\0' > "$work/range_main" 2> /dev/null
 : > "$work/own_root"
 : > "$work/range_root"
-if [ -s .git/fx-bring-back ]; then
-  xargs -0 -I{} find ./{} "${newer_own[@]}" "${files[@]}" -printf '%s\t%T@\t%p\0' < .git/fx-bring-back > "$work/own_root" 2> /dev/null || true
-  xargs -0 -I{} find ./{} "${newer_root[@]}" ! "${newer_own[@]}" "${files[@]}" -printf '%s\t%T@\t%p\0' < .git/fx-bring-back > "$work/range_root" 2> /dev/null || true
+if [ -s .git/tx-bring-back ]; then
+  xargs -0 -I{} find ./{} "${newer_own[@]}" "${files[@]}" -printf '%s\t%T@\t%p\0' < .git/tx-bring-back > "$work/own_root" 2> /dev/null || true
+  xargs -0 -I{} find ./{} "${newer_root[@]}" ! "${newer_own[@]}" "${files[@]}" -printf '%s\t%T@\t%p\0' < .git/tx-bring-back > "$work/range_root" 2> /dev/null || true
 fi
 : > "$work/args"
-if [ -s .git/fx-pending-back ]; then
+if [ -s .git/tx-pending-back ]; then
   physroot=$(pwd -P)
   : > "$work/pkept"
-  xargs -0 -r dirname -z -- < .git/fx-pending-back > "$work/pdirs" 2> /dev/null || true
+  xargs -0 -r dirname -z -- < .git/tx-pending-back > "$work/pdirs" 2> /dev/null || true
   xargs -0 -r realpath -m -z --relative-to="$physroot" -- < "$work/pdirs" > "$work/prel" 2> /dev/null || true
   if cmp -s "$work/pdirs" "$work/prel"; then
-    cp .git/fx-pending-back "$work/pkept"
+    cp .git/tx-pending-back "$work/pkept"
   else
-    mapfile -d '' -t pending < .git/fx-pending-back
+    mapfile -d '' -t pending < .git/tx-pending-back
     mapfile -d '' -t pdir_list < "$work/pdirs"
     mapfile -d '' -t prel_list < "$work/prel"
     kept=()
@@ -100,8 +100,8 @@ if [ "${#check_list[@]}" -gt 0 ]; then printf '%s\0' "${check_list[@]}" > "$work
 git check-ignore --no-index --stdin -z < "$work/check" > "$work/ignored" 2> /dev/null || true
 mapfile -d '' -t ignored_list < "$work/ignored"
 for p in "${ignored_list[@]}"; do ignored[${p#./}]=1; done
-if [ -s .git/fx-pushed ]; then
-  mapfile -d '' -t pushed_list < .git/fx-pushed
+if [ -s .git/tx-pushed ]; then
+  mapfile -d '' -t pushed_list < .git/tx-pushed
   for p in "${pushed_list[@]}"; do pushed[$p]=1; done
 fi
 keep=()

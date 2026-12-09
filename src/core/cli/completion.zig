@@ -1,12 +1,12 @@
-//! `fx completion bash|zsh|fish`: prints a completion script built from the
+//! `tx completion bash|zsh|fish`: prints a completion script built from the
 //! same command specs help and parsing read, and from the settings list.
 //!
 //! Every script walks the command line the same way. Words that name a
 //! subcommand move down the command tree, flags are skipped along with the
 //! value a flag takes, and any other word is an argument. At the cursor it
 //! offers, in order: a flag's fixed values, the flags of the current command
-//! when the word starts with `-`, setting keys after `fx config get|set|unset`,
-//! and otherwise the command's subcommands. It never runs fx, so Tab works
+//! when the word starts with `-`, setting keys after `tx config get|set|unset`,
+//! and otherwise the command's subcommands. It never runs tx, so Tab works
 //! offline and without touching the session store.
 
 const std = @import("std");
@@ -42,7 +42,7 @@ const Node = struct {
 };
 
 /// Which setting keys a word's `<key>` takes: every key for `config get`,
-/// only the ones `fx config set` changes for `set` and `unset`.
+/// only the ones `tx config set` changes for `set` and `unset`.
 const KeyList = enum { none, all, settable };
 
 const ValueList = struct {
@@ -140,7 +140,7 @@ fn addOptions(model: *Model, arena: Allocator, target: *Node, options: PackedOpt
 const help_flag: Entry = .{ .name = "--help", .description = "Show help for this command" };
 
 /// A word offers only the flags it declares, plus `--help`: a parent's flags
-/// may not apply, as `--api-key` doesn't after `fx login codex`.
+/// may not apply, as `--api-key` doesn't after `tx login codex`.
 fn addSubcommands(
     model: *Model,
     arena: Allocator,
@@ -215,7 +215,7 @@ fn buildModel(arena: Allocator, registry: command_specs.TopLevelRegistry, launch
     for (registry.flags) |flag| try addTopLevelFlag(&model, arena, root, registry.blob, flag, launch_model.values.items);
 
     for (settings_keys.keys) |key| {
-        // Old names, maps, a key fx refuses, and `$schema`, which is for
+        // Old names, maps, a key tx refuses, and `$schema`, which is for
         // editors, are not settings to offer.
         if (key.deprecated() or key.map or key.kind == .refused or key.where == .editor) continue;
         if (key.children().len == 0) {

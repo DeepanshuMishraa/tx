@@ -166,7 +166,7 @@ pub fn restore(alloc: Allocator, session: *session_adapter.Session) Allocator.Er
     };
 }
 
-/// The record of whichever v2 session fx has open, read from its setting the
+/// The record of whichever v2 session tx has open, read from its setting the
 /// first time that session is asked about, so a switch to another session,
 /// a fork, or `/new` needs no step of its own. The worker thread records a
 /// call as it starts while a resume on the UI thread reads, so one mutex

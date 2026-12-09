@@ -1,8 +1,8 @@
-//! fx doctor's network and process checks, under one deadline.
+//! tx doctor's network and process checks, under one deadline.
 //!
 //! The provider catalog request runs as a `std.Io` task and writes only its
 //! own slot, then sets `done` with release. Each MCP server is checked by its
-//! own `fx mcp show NAME --json` child, so one process makes one connect, and
+//! own `tx mcp show NAME --json` child, so one process makes one connect, and
 //! at most `serverCap()` of them run at a time; the rest wait in a queue that
 //! `wait` starts from as slots free. In a repository, `gh repo view --json
 //! url` runs as one more child, outside that cap. Each child runs in its own
@@ -13,7 +13,7 @@
 //! when an ending signal arrives, it notes which probes finished in time,
 //! cancels the catalog request and awaits it, kills every child still running
 //! together with every process it started (also those in groups of their
-//! own, such as the stdio servers an `fx mcp show` child starts), and joins
+//! own, such as the stdio servers a `tx mcp show` child starts), and joins
 //! every waiter. The signal handler only records the signal; doctor's own
 //! thread does the stopping and then ends by the signal. The caller reads
 //! each result once, and a probe that finished after the deadline counts as
@@ -70,10 +70,10 @@ const check_share_divisor: i64 = 4;
 /// gh's exit code for a command that needs a sign-in (`gh help exit-codes`).
 const gh_auth_required: u8 = 4;
 
-/// The one deadline for every probe. `FX_TEST_DOCTOR_DEADLINE_MS` shortens it
+/// The one deadline for every probe. `TX_TEST_DOCTOR_DEADLINE_MS` shortens it
 /// for tests; 0 ends it at once, so a test sees every check the limit cuts.
 pub fn deadlineMs() i64 {
-    return parseDeadlineMs(io_mod.getenv("FX_TEST_DOCTOR_DEADLINE_MS"));
+    return parseDeadlineMs(io_mod.getenv("TX_TEST_DOCTOR_DEADLINE_MS"));
 }
 
 fn parseDeadlineMs(raw: ?[]const u8) i64 {
@@ -332,7 +332,7 @@ const max_stop_rounds: usize = 8;
 
 /// Kills the process group of `pid`, which `stopTrees` has stopped, and
 /// every process `pid` started outside it, such as the stdio MCP servers an
-/// `fx mcp show` child starts in groups of their own, and their helper. A
+/// `tx mcp show` child starts in groups of their own, and their helper. A
 /// group kill alone would leave a server the child had started but not yet
 /// told its helper about. A child that started nothing is only killed. Any
 /// other tree is stopped, looked at again until no process in it is new
@@ -442,7 +442,7 @@ pub fn endBySignal(sig: std.posix.SIG) void {
     _ = std.c.raise(sig);
 }
 
-/// `fx mcp show` and the other `fx mcp` commands read a name that starts
+/// `tx mcp show` and the other `tx mcp` commands read a name that starts
 /// with "-" as an option, and take no "--" before a name, so such a server
 /// gets no child and no command in its fix.
 fn readsAsOption(name: []const u8) bool {
@@ -528,7 +528,7 @@ pub const ServerChecks = struct {
     }
 };
 
-/// Queues one `fx mcp show NAME --json` check for each idle server, appends
+/// Queues one `tx mcp show NAME --json` check for each idle server, appends
 /// each to `processes`, and starts the first ones up to `cap`, as
 /// `ServerChecks.startMore` allows under `deadline`, which ends a limit of
 /// `limit_ms`; `wait` starts the rest. An unapproved, rejected, or disabled
@@ -571,7 +571,7 @@ pub fn startServerChildren(
 /// unless an ending signal or a hang-up came first (`stopping`), and appends
 /// it to `processes`. gh
 /// then reads the repository's remotes, the host, the active account,
-/// `GH_HOST`, and `GH_REPO` itself, as it does for `fx pr` and `fx issue`.
+/// `GH_HOST`, and `GH_REPO` itself, as it does for `tx pr` and `tx issue`.
 /// It gets the environment those get, with prompts and the update check
 /// turned off, so it never waits on a person or writes its update state.
 pub fn startGh(alloc: Allocator, waiters: *std.Io.Group, processes: *std.ArrayList(*ProcessProbe), hung_up: *const std.atomic.Value(bool)) !?*ProcessProbe {
@@ -708,28 +708,28 @@ pub fn catalogChecks(
     const label = providerLabel(provider);
     const login = doctor_runtime.loginCommand(provider);
     if (probe.start_error) |err| {
-        try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "fx could not start the check of {s} ({s})", .{ label, @errorName(err) }), "run fx doctor again");
+        try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "tx could not start the check of {s} ({s})", .{ label, @errorName(err) }), "run tx doctor again");
         return;
     }
     if (!probe.in_time) {
-        try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "could not reach {s} in {d} s", .{ label, seconds(deadline_ms) }), "check the network connection, then run fx doctor again");
+        try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "could not reach {s} in {d} s", .{ label, seconds(deadline_ms) }), "check the network connection, then run tx doctor again");
         return;
     }
     switch (probe.outcome) {
         .failed => |category| switch (category) {
             .authentication => try appendStaticFix(checks, alloc, "auth", .fail, try fmt_rt.allocPrint(alloc, "{s} refused the credential", .{label}), login),
-            .rate_limited => try appendStaticFix(checks, alloc, "provider", .warn, try fmt_rt.allocPrint(alloc, "{s} rate-limited the check, so the credential is not confirmed", .{label}), "run fx doctor again in a minute"),
-            .malformed_response => try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "{s} sent a model list fx cannot read", .{label}), "run fx doctor again later"),
-            .resource_exhausted => try appendStaticFix(checks, alloc, "provider", .fail, try alloc.dupe(u8, "fx ran out of memory reading the model list"), "close other programs, then run fx doctor again"),
+            .rate_limited => try appendStaticFix(checks, alloc, "provider", .warn, try fmt_rt.allocPrint(alloc, "{s} rate-limited the check, so the credential is not confirmed", .{label}), "run tx doctor again in a minute"),
+            .malformed_response => try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "{s} sent a model list tx cannot read", .{label}), "run tx doctor again later"),
+            .resource_exhausted => try appendStaticFix(checks, alloc, "provider", .fail, try alloc.dupe(u8, "tx ran out of memory reading the model list"), "close other programs, then run tx doctor again"),
             // The provider answered, but with an error status.
-            .gateway_unavailable, .http_status => try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "{s} answered the check with an error", .{label}), "run fx doctor again later"),
-            .cancellation, .transport, .runtime => try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "could not reach {s}", .{label}), "check the network connection, then run fx doctor again"),
+            .gateway_unavailable, .http_status => try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "{s} answered the check with an error", .{label}), "run tx doctor again later"),
+            .cancellation, .transport, .runtime => try appendStaticFix(checks, alloc, "provider", .fail, try fmt_rt.allocPrint(alloc, "could not reach {s}", .{label}), "check the network connection, then run tx doctor again"),
         },
         .loaded => |loaded| {
             if (loaded.refused_key) {
                 try appendStaticFix(checks, alloc, "auth", .fail, try fmt_rt.allocPrint(alloc, "{s} refused the credential", .{label}), login);
             } else if (loaded.public_only) |reason| {
-                const fix = if (reason == .fx_login_team_required) "fx teams" else login;
+                const fix = if (reason == .tx_login_team_required) "tx teams" else login;
                 try appendStaticFix(checks, alloc, "auth", .warn, try fmt_rt.allocPrint(alloc, "{s} sent only its public model list, so the credential is not confirmed", .{label}), fix);
             } else {
                 try appendCheck(checks, alloc, "auth", .ok, try fmt_rt.allocPrint(alloc, "{s} accepted the credential", .{label}), null);
@@ -737,9 +737,9 @@ pub fn catalogChecks(
             if (loaded.has_model) {
                 try appendCheck(checks, alloc, "model", .ok, try fmt_rt.allocPrint(alloc, "{s} is available", .{probe.model}), null);
             } else if (loaded.public_only != null) {
-                try appendStaticFix(checks, alloc, "model", .warn, try fmt_rt.allocPrint(alloc, "{s} is not in the models fx can see", .{probe.model}), "fx models");
+                try appendStaticFix(checks, alloc, "model", .warn, try fmt_rt.allocPrint(alloc, "{s} is not in the models tx can see", .{probe.model}), "tx models");
             } else {
-                try appendStaticFix(checks, alloc, "model", .fail, try fmt_rt.allocPrint(alloc, "{s} is not an available model", .{probe.model}), "fx models");
+                try appendStaticFix(checks, alloc, "model", .fail, try fmt_rt.allocPrint(alloc, "{s} is not an available model", .{probe.model}), "tx models");
             }
         },
     }
@@ -770,16 +770,16 @@ const Found = struct {
     authentication: ServerResult.Authentication = .not_checked,
 };
 
-/// `fx mcp VERB NAME` with NAME quoted for a shell, so a name from a config
+/// `tx mcp VERB NAME` with NAME quoted for a shell, so a name from a config
 /// file is always one argument and never a command of its own. The caller
 /// owns it.
 fn mcpCommand(alloc: Allocator, verb: []const u8, name: []const u8) Allocator.Error![]u8 {
     const quoted = try command_lex.quoteWord(alloc, name);
     defer alloc.free(quoted);
-    return fmt_rt.allocPrint(alloc, "fx mcp {s} {s}", .{ verb, quoted });
+    return fmt_rt.allocPrint(alloc, "tx mcp {s} {s}", .{ verb, quoted });
 }
 
-/// Appends a check whose fix is `fx mcp VERB NAME`. It takes `detail` and frees it when the fix cannot be made, which
+/// Appends a check whose fix is `tx mcp VERB NAME`. It takes `detail` and frees it when the fix cannot be made, which
 /// `appendCheck` could not do for a detail it never received.
 fn appendMcpCheck(checks: *std.ArrayList(Check), alloc: Allocator, status: CheckStatus, detail: []u8, verb: []const u8, name: []const u8) !void {
     const fix = mcpCommand(alloc, verb, name) catch |err| {
@@ -807,19 +807,19 @@ fn serverChildCheck(checks: *std.ArrayList(Check), alloc: Allocator, c: *const P
         return timed_out;
     }
     if (c.spawn_error) |err| {
-        try appendMcpCheck(checks, alloc, .fail, try fmt_rt.allocPrint(alloc, "{s} could not be checked: fx could not start a check ({s})", .{ c.name, @errorName(err) }), "show", c.name);
+        try appendMcpCheck(checks, alloc, .fail, try fmt_rt.allocPrint(alloc, "{s} could not be checked: tx could not start a check ({s})", .{ c.name, @errorName(err) }), "show", c.name);
         return failed;
     }
     const term = c.term orelse {
-        try appendMcpCheck(checks, alloc, .fail, try fmt_rt.allocPrint(alloc, "{s} could not be checked: fx lost its check", .{c.name}), "show", c.name);
+        try appendMcpCheck(checks, alloc, .fail, try fmt_rt.allocPrint(alloc, "{s} could not be checked: tx lost its check", .{c.name}), "show", c.name);
         return failed;
     };
     if (term != .exited) {
-        try appendMcpCheck(checks, alloc, .fail, try alloc.print("{s}: fx crashed while checking it ({f})", .{ c.name, term }), "show", c.name);
+        try appendMcpCheck(checks, alloc, .fail, try alloc.print("{s}: tx crashed while checking it ({f})", .{ c.name, term }), "show", c.name);
         return failed;
     }
     const parsed = c.status.?.result() catch {
-        try appendMcpCheck(checks, alloc, .fail, try fmt_rt.allocPrint(alloc, "{s}: fx could not read its check", .{c.name}), "show", c.name);
+        try appendMcpCheck(checks, alloc, .fail, try fmt_rt.allocPrint(alloc, "{s}: tx could not read its check", .{c.name}), "show", c.name);
         return failed;
     };
     const word = std.meta.stringToEnum(ChildWord, parsed.status) orelse return wordFailure(checks, alloc, c.name, parsed.status, parsed.err);
@@ -844,7 +844,7 @@ fn serverChildCheck(checks: *std.ArrayList(Check), alloc: Allocator, c: *const P
     }
 }
 
-/// The `status` words `fx mcp show NAME --json` writes: `statusToken` in `src/core/mcp_host/verbs.zig`, which a test here walks.
+/// The `status` words `tx mcp show NAME --json` writes: `statusToken` in `src/core/mcp_host/verbs.zig`, which a test here walks.
 const ChildWord = enum {
     ready,
     needs_login,
@@ -884,16 +884,16 @@ pub fn serverStatusChecks(checks: *std.ArrayList(Check), alloc: Allocator, statu
 /// gets one or needs no line. The caller owns the detail.
 fn statusLine(alloc: Allocator, s: mcp_runtime.Status) Allocator.Error!?struct { CheckStatus, []u8 } {
     return switch (s.state) {
-        .idle => if (readsAsOption(s.name)) .{ .warn, try fmt_rt.allocPrint(alloc, "{s} was not checked: fx mcp show reads a name that starts with \"-\" as an option", .{s.name}) } else null,
+        .idle => if (readsAsOption(s.name)) .{ .warn, try fmt_rt.allocPrint(alloc, "{s} was not checked: tx mcp show reads a name that starts with \"-\" as an option", .{s.name}) } else null,
         .waiting_for_approval => .{ .warn, try fmt_rt.allocPrint(alloc, "{s} is waiting for approval", .{s.name}) },
         .missing_env, .invalid_env => .{ .fail, try fmt_rt.allocPrint(alloc, "{s} needs {s}", .{ s.name, s.missing orelse "an environment variable" }) },
-        .unsupported => .{ .warn, try fmt_rt.allocPrint(alloc, "{s} uses a transport fx does not support", .{s.name}) },
+        .unsupported => .{ .warn, try fmt_rt.allocPrint(alloc, "{s} uses a transport tx does not support", .{s.name}) },
         .failed => .{ .fail, try fmt_rt.allocPrint(alloc, "{s} failed: {s}", .{ s.name, s.last_error orelse "no detail" }) },
         .connecting, .ready, .retrying, .rejected, .disabled => null,
     };
 }
 
-/// The fix on a server's status line. Every `fx mcp` command reads a name
+/// The fix on a server's status line. Every `tx mcp` command reads a name
 /// that starts with "-" as an option and takes no "--" before it, so such a
 /// server, whatever its state, can only be renamed in the file it comes
 /// from; that is decided before the state is. The caller owns it.
@@ -908,7 +908,7 @@ fn statusFix(alloc: Allocator, s: mcp_runtime.Status) Allocator.Error![]u8 {
         .missing_env, .invalid_env => {
             const variable = if (s.missing) |name| try command_lex.quoteWord(alloc, name) else try alloc.dupe(u8, "the variable");
             defer alloc.free(variable);
-            return fmt_rt.allocPrint(alloc, "set {s}, then run fx doctor again", .{variable});
+            return fmt_rt.allocPrint(alloc, "set {s}, then run tx doctor again", .{variable});
         },
         .unsupported => {
             const quoted = try command_lex.quoteWord(alloc, s.name);
@@ -918,18 +918,18 @@ fn statusFix(alloc: Allocator, s: mcp_runtime.Status) Allocator.Error![]u8 {
                 defer alloc.free(file);
                 return fmt_rt.allocPrint(alloc, "give {s} a stdio command or an HTTP URL in {s}", .{ quoted, file });
             }
-            return fmt_rt.allocPrint(alloc, "give {s} a stdio command or an HTTP URL, or run fx mcp remove {s}", .{ quoted, quoted });
+            return fmt_rt.allocPrint(alloc, "give {s} a stdio command or an HTTP URL, or run tx mcp remove {s}", .{ quoted, quoted });
         },
         .idle, .failed, .connecting, .ready, .retrying, .rejected, .disabled => mcpCommand(alloc, "show", s.name),
     };
 }
 
-/// The file a server's config comes from, as fx names it to the user. Only
+/// The file a server's config comes from, as tx names it to the user. Only
 /// an ACP client gives `acp` servers, and doctor never runs under one.
 fn configFile(alloc: Allocator, s: mcp_runtime.Status) Allocator.Error![]u8 {
     return switch (s.source) {
         .workspace => alloc.dupe(u8, ".mcp.json"),
-        .profile, .acp => alloc.dupe(u8, profile_paths.displayText("~/.fx/mcp.json")),
+        .profile, .acp => alloc.dupe(u8, profile_paths.displayText("~/.tx/mcp.json")),
         .mod => fmt_rt.allocPrint(alloc, "{s}/mods/{s}/mod.json", .{ profile_paths.displayRoot(), s.mod_name orelse "unknown" }),
     };
 }
@@ -943,7 +943,7 @@ pub fn ghCheck(checks: *std.ArrayList(Check), alloc: Allocator, probe: ?*const P
     const p = probe orelse return;
     const see_why = "run gh repo view to see why";
     if (p.spawn_error) |err| {
-        const why = "fx pr --create and fx issue --create need it";
+        const why = "tx pr --create and tx issue --create need it";
         if (err == error.FileNotFound) {
             return appendStaticFix(checks, alloc, "gh", .warn, try fmt_rt.allocPrint(alloc, "GitHub CLI not found on PATH; {s}", .{why}), "install gh from https://cli.github.com");
         }

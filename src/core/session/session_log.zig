@@ -1208,7 +1208,7 @@ pub const ConversationTurnBuilder = struct {
     /// recovery module made on its own after the failure the status line
     /// named `cause`: the turn's newest turn call, when it failed, shows
     /// `<cause> · retrying (try N)` in Ctrl+O. The send's own record may
-    /// never have settled, as when fx died with it on the wire, so its
+    /// never have settled, as when tx died with it on the wire, so its
     /// `resent_as_try` cannot say so. `cause` is borrowed and copied.
     pub fn noteOwnResend(self: *ConversationTurnBuilder, try_number: u32, cause: ?[]const u8) !void {
         var index = self.model_calls.items.len;
@@ -1225,7 +1225,7 @@ pub const ConversationTurnBuilder = struct {
         }
     }
 
-    /// Keeps the record of a call a command made through `fx mcp call` with
+    /// Keeps the record of a call a command made through `tx mcp call` with
     /// the turn, for the row a resume shows in its shell call's group. Like
     /// a model call's, one before the turn's user message is left out.
     pub fn appendBridgeCall(self: *ConversationTurnBuilder, record: types.BridgeCallRecord) !void {

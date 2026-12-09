@@ -169,7 +169,7 @@ pub const Reason = enum {
     budget,
     /// The repository's worktree root is the filesystem root, the home
     /// folder, or above it, such as a home kept as a dotfiles repository, so
-    /// fx never captures it.
+    /// tx never captures it.
     private_root,
     inconsistent,
     io_error,

@@ -109,9 +109,9 @@ pub const ProviderSelection = struct {
     model: []const u8,
 };
 
-/// Whether fx has a model of its own for `provider` when nothing names one:
+/// Whether tx has a model of its own for `provider` when nothing names one:
 /// AI Gateway's default and Google's. Codex, Grok, and custom connections
-/// need a model from the settings, a flag, or `FX_MODEL`.
+/// need a model from the settings, a flag, or `TX_MODEL`.
 pub fn hasDefaultModel(provider: ProviderId) bool {
     return switch (provider) {
         .gateway, .google => true,
@@ -163,7 +163,7 @@ pub fn parse_saved(value: std.json.Value) error{InvalidProviderBinding}!Provider
     return provider;
 }
 
-/// True when requests on `provider`'s route carry no credential of fx's
+/// True when requests on `provider`'s route carry no credential of tx's
 /// because the host adds one at its fetch edge: every route but Gateway, in a
 /// host that manages provider routes. ACP's agent and its subagents read it.
 pub fn hostManagesRoute(provider: ProviderId, host_manages_provider_routes: bool) bool {

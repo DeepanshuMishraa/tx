@@ -1,17 +1,17 @@
 //! Test controls for the session picker's open, which runs off the UI
-//! thread (`SessionPickerOpen`). With `FX_TEST_SESSION_OPEN_HELD` and
-//! `FX_TEST_SESSION_OPEN_RELEASE` set, the n-th open in the process writes
+//! thread (`SessionPickerOpen`). With `TX_TEST_SESSION_OPEN_HELD` and
+//! `TX_TEST_SESSION_OPEN_RELEASE` set, the n-th open in the process writes
 //! `<held>.<n>` once it holds the session open, then waits until
 //! `<release>` or `<release>.<n>` exists, or the open is cancelled, for at
 //! most a minute. A test then knows the row shows its loading state, and
 //! when Esc lands with the session's lock held (`tests/e2e/tui-resume-open.test.ts`,
 //! "Enter on a slow session shows Opening… on its row, a second Enter opens
-//! nothing extra, and keys stay responsive"). `FX_TEST_SESSION_FINALIZE_HELD`
-//! and `FX_TEST_SESSION_FINALIZE_RELEASE` hold the worker's finalize of the
+//! nothing extra, and keys stay responsive"). `TX_TEST_SESSION_FINALIZE_HELD`
+//! and `TX_TEST_SESSION_FINALIZE_RELEASE` hold the worker's finalize of the
 //! replayed transcript the same way, except that a cancel does not end the
 //! hold, as it does not stop a finalize midway ("a theme change while the
 //! open finalizes waits for the install"). Only tests set the controls, so test
-//! builds and the libfx artifacts leave them out.
+//! builds and the libtx artifacts leave them out.
 const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
@@ -25,12 +25,12 @@ var finalize_holds = std.atomic.Value(u32).init(0);
 
 /// Called by the open's worker once the session is open and decoded.
 pub fn holdOpen(cancel: *const std.atomic.Value(bool)) void {
-    hold("FX_TEST_SESSION_OPEN_HELD", "FX_TEST_SESSION_OPEN_RELEASE", &open_holds, "session_open held", cancel);
+    hold("TX_TEST_SESSION_OPEN_HELD", "TX_TEST_SESSION_OPEN_RELEASE", &open_holds, "session_open held", cancel);
 }
 
 /// Called by the open's worker before it finalizes the replayed transcript.
 pub fn holdFinalize() void {
-    hold("FX_TEST_SESSION_FINALIZE_HELD", "FX_TEST_SESSION_FINALIZE_RELEASE", &finalize_holds, "session_finalize held", null);
+    hold("TX_TEST_SESSION_FINALIZE_HELD", "TX_TEST_SESSION_FINALIZE_RELEASE", &finalize_holds, "session_finalize held", null);
 }
 
 fn hold(
@@ -40,7 +40,7 @@ fn hold(
     marker_text: []const u8,
     cancel: ?*const std.atomic.Value(bool),
 ) void {
-    if (comptime build_options.libfx or builtin.is_test) return;
+    if (comptime build_options.libtx or builtin.is_test) return;
     const held = io_mod.getenvAbsolutePath(held_env) orelse return;
     const release = io_mod.getenvAbsolutePath(release_env) orelse return;
     const n = count.fetchAdd(1, .seq_cst) + 1;

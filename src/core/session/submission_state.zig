@@ -86,7 +86,7 @@ pub const PendingSkillRefresh = enum {
 pub const skill_refresh_wait_ms: i64 = 5_000;
 
 /// Whether a prompt that began to wait for its skill refresh at `started_ms`
-/// still waits at `now_ms`. After that it goes with the catalog fx already
+/// still waits at `now_ms`. After that it goes with the catalog tx already
 /// has.
 pub fn waitsForSkillRefresh(started_ms: i64, now_ms: i64) bool {
     return now_ms - started_ms < skill_refresh_wait_ms;
@@ -94,7 +94,7 @@ pub fn waitsForSkillRefresh(started_ms: i64, now_ms: i64) bool {
 
 pub const State = struct {
     pending: ?PendingSubmission = null,
-    /// The prompt from `fx "<prompt>"`, sent once the first frame is on
+    /// The prompt from `tx "<prompt>"`, sent once the first frame is on
     /// screen. Owned by the app allocator.
     launch_prompt: ?[]u8 = null,
     retry_after_auth: bool = false,

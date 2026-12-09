@@ -643,7 +643,7 @@ const ArgumentRedactionPolicy = struct {
 /// Client-facing display projection of tool-call arguments: a call's start
 /// for every host, and ACP replay. Persisted history keeps arguments
 /// verbatim; only display surfaces mask. Each string is masked on its own,
-/// so valid JSON stays valid. Text deeper than any JSON fx writes
+/// so valid JSON stays valid. Text deeper than any JSON tx writes
 /// (`json_depth.stringify_max_depth`) is masked as text, so the walk stays
 /// shallow.
 pub fn redactToolArgumentsJson(
@@ -697,8 +697,8 @@ fn writeRedactedJsonValue(
                 {
                     // The display rule is the whole mask here: a second
                     // `maskSecrets` pass would cut a URL's tail after a
-                    // `key=` it sees (FXC-2944), so ACP, `fx ask` and
-                    // libfx show what `url_reader.writeDisplay` shows.
+                    // `key=` it sees, so ACP, `tx ask` and
+                    // libtx show what `url_reader.writeDisplay` shows.
                     const display_url = try url_reader.displayAlloc(alloc, entry.value_ptr.string);
                     defer alloc.free(display_url);
                     try text_utils.writeJsonCompact(display_url, writer);

@@ -18,7 +18,7 @@ const mcp_contract = @import("../mcp/mcp_contract.zig");
 const mcp_health = @import("../mcp/health.zig");
 const config_file = @import("../mcp_host/config_file.zig");
 const project_config = @import("../mcp/project_config.zig");
-const mods_mod = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods_mod = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 const session_adapter = @import("../session/session_adapter.zig");
 const types = @import("../shared/types.zig");
 const configured_provider = @import("../config/configured_provider.zig");
@@ -65,7 +65,7 @@ pub const Snapshot = struct {
     permission_mode: types.PermissionMode,
     agent_step_limit: usize,
     checks: []Check,
-    /// The workspace is in a git repository, where fx pr and fx issue work.
+    /// The workspace is in a git repository, where tx pr and tx issue work.
     in_git_repository: bool = false,
 
     pub fn deinit(self: *Snapshot, alloc: Allocator) void {
@@ -145,12 +145,12 @@ pub fn collect(
             "hooks",
             .warn,
             try alloc.dupe(u8, "not checked: the settings could not be read, so whether hooks run is unknown"),
-            profile_paths.displayText("fix ~/.fx/settings.json, then run fx doctor again"),
+            profile_paths.displayText("fix ~/.tx/settings.json, then run tx doctor again"),
         );
         try appendConfigLoadFailureCheck(&checks, alloc, "startup", "failed to resolve startup settings", err);
         snapshot.in_git_repository = try appendGitCheck(&checks, alloc, snapshot.workspace_root);
         try appendSkillChecks(&checks, alloc, snapshot.workspace_root, options.skill_root_policy);
-        try appendModAssetChecks(&checks, alloc, paths.home_fx_dir);
+        try appendModAssetChecks(&checks, alloc, paths.home_tx_dir);
 
         snapshot.checks = try checks.toOwnedSlice(alloc);
         return snapshot;
@@ -185,7 +185,7 @@ pub fn collect(
     }, default_agent_step_limit);
     snapshot.in_git_repository = try appendGitCheck(&checks, alloc, snapshot.workspace_root);
     try appendSkillChecks(&checks, alloc, snapshot.workspace_root, options.skill_root_policy);
-    try appendModAssetChecks(&checks, alloc, paths.home_fx_dir);
+    try appendModAssetChecks(&checks, alloc, paths.home_tx_dir);
 
     snapshot.checks = try checks.toOwnedSlice(alloc);
     return snapshot;
@@ -199,7 +199,7 @@ fn appendConfigDiagnosticChecks(
     for (diagnostics) |diagnostic| {
         if (diagnostic.cause == .mod_provider_problem) {
             const detail = try alloc.dupe(u8, diagnostic.message orelse "mod provider problem");
-            try appendCheckOwnedStaticFix(checks, alloc, "config", .warn, detail, "fix, disable, or remove that mod, then run fx doctor again");
+            try appendCheckOwnedStaticFix(checks, alloc, "config", .warn, detail, "fix, disable, or remove that mod, then run tx doctor again");
             continue;
         }
         // The cause is an environment variable, not a settings file.
@@ -209,19 +209,19 @@ fn appendConfigDiagnosticChecks(
             continue;
         }
         if (diagnostic.cause == .refused_gateway_base_url) {
-            const detail = try alloc.dupe(u8, diagnostic.message orelse "FX_GATEWAY_BASE_URL is ignored");
-            try appendCheckOwnedStaticFix(checks, alloc, "env", .warn, detail, "set FX_GATEWAY_BASE_URL to a loopback http:// address with a port, or unset it");
+            const detail = try alloc.dupe(u8, diagnostic.message orelse "TX_GATEWAY_BASE_URL is ignored");
+            try appendCheckOwnedStaticFix(checks, alloc, "env", .warn, detail, "set TX_GATEWAY_BASE_URL to a loopback http:// address with a port, or unset it");
             continue;
         }
-        // fx refuses to start with such a value, so it fails the check.
+        // tx refuses to start with such a value, so it fails the check.
         if (diagnostic.refusedEnvOverride()) |override| {
             const detail = try alloc.dupe(u8, override.rule());
-            try appendCheckPrintedFix(checks, alloc, "env", .fail, detail, "fix or unset {s}, then run fx doctor again", .{override.variable()});
+            try appendCheckPrintedFix(checks, alloc, "env", .fail, detail, "fix or unset {s}, then run tx doctor again", .{override.variable()});
             continue;
         }
         const file = switch (diagnostic.layer) {
-            .user => profile_paths.displayText("~/.fx/settings.json"),
-            .project => ".fx.json",
+            .user => profile_paths.displayText("~/.tx/settings.json"),
+            .project => ".tx.json",
         };
         const rejected = causeRejectsLayer(diagnostic.cause);
         var detail_writer: std.Io.Writer.Allocating = .init(alloc);
@@ -234,7 +234,7 @@ fn appendConfigDiagnosticChecks(
         try config_runtime.writeDiagnosticMetadata(&detail_writer.writer, diagnostic);
         const detail = try detail_writer.toOwnedSlice();
         if (rejected) {
-            try appendCheckPrintedFix(checks, alloc, "config", .fail, detail, "fix or remove {s}, then run fx doctor again", .{file});
+            try appendCheckPrintedFix(checks, alloc, "config", .fail, detail, "fix or remove {s}, then run tx doctor again", .{file});
         } else {
             const fix = blk: {
                 errdefer alloc.free(detail);
@@ -249,28 +249,28 @@ fn appendConfigDiagnosticChecks(
 fn configWarningFix(alloc: Allocator, diagnostic: config_runtime.ConfigDiagnostic, file: []const u8) ![]u8 {
     return switch (diagnostic.cause) {
         .invalid_additional_directories => fmt_rt.allocPrint(alloc, "fix additional_directories in {s}", .{file}),
-        .ignored_project_user_only_setting => fmt_rt.allocPrint(alloc, "move {s} from .fx.json to {s}", .{ diagnostic.setting_key orelse "that setting", profile_paths.displayText("~/.fx/settings.json") }),
+        .ignored_project_user_only_setting => fmt_rt.allocPrint(alloc, "move {s} from .tx.json to {s}", .{ diagnostic.setting_key orelse "that setting", profile_paths.displayText("~/.tx/settings.json") }),
         .legacy_workspace_preferences => fmt_rt.allocPrint(alloc, "move these preferences out of workspaces in {s}", .{file}),
         .manual_backup_available => if (diagnostic.recovery_path) |path| blk: {
             const quoted = try command_lex.quoteWord(alloc, path);
             defer alloc.free(quoted);
             break :blk fmt_rt.allocPrint(alloc, "to go back to the last good settings, copy {s} to {s}", .{ quoted, file });
-        } else fmt_rt.allocPrint(alloc, "fix or remove {s}, then run fx doctor again", .{file}),
+        } else fmt_rt.allocPrint(alloc, "fix or remove {s}, then run tx doctor again", .{file}),
         .private_state_permissions_tightened => fmt_rt.allocPrint(alloc, "check {s} if you did not write it yourself", .{file}),
         .reserved_provider_id => fmt_rt.allocPrint(alloc, "rename or remove the reserved connection in {s}", .{file}),
-        else => fmt_rt.allocPrint(alloc, "fix or remove {s}, then run fx doctor again", .{file}),
+        else => fmt_rt.allocPrint(alloc, "fix or remove {s}, then run tx doctor again", .{file}),
     };
 }
 
-/// Warns about each key fx doesn't know in the profile and project settings
+/// Warns about each key tx doesn't know in the profile and project settings
 /// files, with the closest known key. Startup ignores these keys silently.
 fn appendUnknownSettingChecks(
     checks: *std.ArrayList(Check),
     alloc: Allocator,
     paths: config_runtime.Paths,
 ) !void {
-    if (paths.user_settings) |path| try appendUnknownSettingChecksFor(checks, alloc, path, profile_paths.displayText("~/.fx/settings.json"), .profile);
-    try appendUnknownSettingChecksFor(checks, alloc, paths.workspace_settings, ".fx.json", .project);
+    if (paths.user_settings) |path| try appendUnknownSettingChecksFor(checks, alloc, path, profile_paths.displayText("~/.tx/settings.json"), .profile);
+    try appendUnknownSettingChecksFor(checks, alloc, paths.workspace_settings, ".tx.json", .project);
 }
 
 fn appendUnknownSettingChecksFor(
@@ -320,7 +320,7 @@ fn appendConfigCheck(
     const user_present = if (paths.user_settings) |path| try fileExists(path) else false;
     const repo_present = try fileExists(paths.workspace_settings);
     if (!user_present and !repo_present) {
-        try appendCheck(checks, alloc, "config", .ok, "no config files; fx uses its defaults and env overrides");
+        try appendCheck(checks, alloc, "config", .ok, "no config files; tx uses its defaults and env overrides");
         return;
     }
     const user_exists = user_present and !configLayerRejected(diagnostics, .user);
@@ -379,11 +379,11 @@ fn causeRejectsLayer(cause: @FieldType(config_runtime.ConfigDiagnostic, "cause")
 /// The command that signs in to `provider`.
 pub fn loginCommand(provider: model_provider.ProviderId) []const u8 {
     return switch (provider) {
-        .gateway => "fx login",
-        .codex => "fx login codex",
-        .grok => "fx login grok",
+        .gateway => "tx login",
+        .codex => "tx login codex",
+        .grok => "tx login grok",
         .google => "set GEMINI_API_KEY",
-        .configured => profile_paths.displayText("check the connection's auth in ~/.fx/settings.json or its mod"),
+        .configured => profile_paths.displayText("check the connection's auth in ~/.tx/settings.json or its mod"),
     };
 }
 
@@ -391,7 +391,7 @@ pub fn loginCommand(provider: model_provider.ProviderId) []const u8 {
 /// provides it, else settings.json. Caller owns the text.
 fn connectionAuthFix(alloc: Allocator, definition: *const configured_provider.Definition) ![]u8 {
     if (definition.mod_name) |mod| return fmt_rt.allocPrint(alloc, "check the connection's auth in mod {s}", .{mod});
-    return alloc.dupe(u8, profile_paths.displayText("check the connection's auth in ~/.fx/settings.json"));
+    return alloc.dupe(u8, profile_paths.displayText("check the connection's auth in ~/.tx/settings.json"));
 }
 
 fn appendAuthCheck(
@@ -469,7 +469,7 @@ fn appendConfiguredAuthCheck(
                 } else {
                     try appendCheckPrintedFix(checks, alloc, "auth", .fail, detail, "check providers.{s}.auth.command in {s} or PATH", .{
                         definition.id,
-                        profile_paths.displayText("~/.fx/settings.json"),
+                        profile_paths.displayText("~/.tx/settings.json"),
                     });
                 }
             }
@@ -518,9 +518,9 @@ fn appendResolvedStartupCheck(
         // Startup refuses this provider, so no model would run.
         snapshot.model = "";
         const fix: []const u8 = switch (err) {
-            error.CodexModelNotSelected => "fx provider codex",
-            error.GrokModelNotSelected => "fx provider grok",
-            error.ConfiguredModelNotSelected => profile_paths.displayText("save a model under \"models\" in ~/.fx/settings.json"),
+            error.CodexModelNotSelected => "tx provider codex",
+            error.GrokModelNotSelected => "tx provider grok",
+            error.ConfiguredModelNotSelected => profile_paths.displayText("save a model under \"models\" in ~/.tx/settings.json"),
         };
         try checks.append(alloc, .{ .name = "startup", .status = .fail, .detail = config_runtime.modelNotSelectedMessage(err) orelse @errorName(err), .fix = fix });
         return;
@@ -539,7 +539,7 @@ fn appendResolvedStartupCheck(
 
 fn appendConfigLoadFailureCheck(checks: *std.ArrayList(Check), alloc: Allocator, name: []const u8, prefix: []const u8, err: anyerror) !void {
     const detail = try formatConfigLoadFailure(alloc, prefix, err);
-    try appendCheckOwnedStaticFix(checks, alloc, name, .fail, detail, profile_paths.displayText("check that ~/.fx/settings.json and .fx.json can be read, then run fx doctor again"));
+    try appendCheckOwnedStaticFix(checks, alloc, name, .fail, detail, profile_paths.displayText("check that ~/.tx/settings.json and .tx.json can be read, then run tx doctor again"));
 }
 
 fn formatConfigLoadFailure(alloc: Allocator, prefix: []const u8, err: anyerror) ![]u8 {
@@ -553,7 +553,7 @@ fn formatConfigLoadFailure(alloc: Allocator, prefix: []const u8, err: anyerror) 
 /// How `appendStateChecks` checks the saved sessions.
 pub const StateOptions = struct {
     orphans: session_adapter.OrphanSweep = .count,
-    /// Plain `fx doctor` uses `exists`; `fx doctor --deep` reads and hashes
+    /// Plain `tx doctor` uses `exists`; `tx doctor --deep` reads and hashes
     /// every blob.
     blobs: @FieldType(session_adapter.DoctorOptions, "blobs") = .hash,
     stop: @FieldType(session_adapter.DoctorOptions, "stop") = null,
@@ -566,7 +566,7 @@ pub const StateOptions = struct {
 
 /// Reports damaged sessions, and counts side folders whose session is gone
 /// or removes them, as `options.orphans` says (D36). Rebuilds nothing.
-/// `collect` leaves these checks out, so `fx doctor` can run them while it
+/// `collect` leaves these checks out, so `tx doctor` can run them while it
 /// waits on the network checks.
 pub fn appendStateChecks(checks: *std.ArrayList(Check), alloc: Allocator, options: StateOptions) !void {
     var store = session_adapter.Store.openFromEnv(alloc) catch |err| {
@@ -592,21 +592,21 @@ pub fn appendStateChecks(checks: *std.ArrayList(Check), alloc: Allocator, option
     for (report.damaged.items) |id| try appendDamagedSessionCheck(checks, alloc, id);
     for (report.stuck.items) |stuck| try appendStuckCheck(checks, alloc, stuck);
     for (report.kept_children) |kept| {
-        const detail = try fmt_rt.allocPrint(alloc, "session {s}, a subagent an older fx saved, is kept as it is: {s}", .{ kept.id, kept.reason });
+        const detail = try fmt_rt.allocPrint(alloc, "session {s}, a subagent an older tx saved, is kept as it is: {s}", .{ kept.id, kept.reason });
         try appendCheckOwned(checks, alloc, "session", .ok, detail);
     }
     if (report.unfinished > 0) {
         const detail = if (options.limit_ms) |limit_ms|
-            try fmt_rt.allocPrint(alloc, "{d} of {d} session(s) were not checked to the end in doctor's {d} s limit; fx doctor --deep checks them all", .{ report.unfinished, report.checked + report.unfinished, @divCeil(limit_ms, 1000) })
+            try fmt_rt.allocPrint(alloc, "{d} of {d} session(s) were not checked to the end in doctor's {d} s limit; tx doctor --deep checks them all", .{ report.unfinished, report.checked + report.unfinished, @divCeil(limit_ms, 1000) })
         else
             try fmt_rt.allocPrint(alloc, "{d} session(s) were not checked to the end", .{report.unfinished});
         try appendCheckOwned(checks, alloc, "sessions", .ok, detail);
     }
     if (report.v1_incomplete) {
         const detail = if (options.limit_ms) |limit_ms|
-            try fmt_rt.allocPrint(alloc, "sessions saved by an older fx were not all read in doctor's {d} s limit; fx doctor --deep reads them all", .{@divCeil(limit_ms, 1000)})
+            try fmt_rt.allocPrint(alloc, "sessions saved by an older tx were not all read in doctor's {d} s limit; tx doctor --deep reads them all", .{@divCeil(limit_ms, 1000)})
         else
-            try alloc.dupe(u8, "sessions saved by an older fx were not all read");
+            try alloc.dupe(u8, "sessions saved by an older tx were not all read");
         try appendCheckOwned(checks, alloc, "sessions", .ok, detail);
     }
     // The limit covers v1's unconverted sessions too (D73).
@@ -618,7 +618,7 @@ pub fn appendStateChecks(checks: *std.ArrayList(Check), alloc: Allocator, option
     }
     if (report.kept > 0) {
         const detail = try fmt_rt.allocPrint(alloc, "{d} terminal or side folder(s) whose session is gone could not be removed", .{report.kept});
-        try appendCheckOwnedStaticFix(checks, alloc, "session", .warn, detail, profile_paths.displayText("check that you own the folders in ~/.fx/session-files and ~/.fx/terminal, then run fx doctor --fix again"));
+        try appendCheckOwnedStaticFix(checks, alloc, "session", .warn, detail, profile_paths.displayText("check that you own the folders in ~/.tx/session-files and ~/.tx/terminal, then run tx doctor --fix again"));
     }
     if (report.keeps_left_out > 0) {
         const detail = try keptFoldersDetail(alloc, report.keeps_left_out);
@@ -626,7 +626,7 @@ pub fn appendStateChecks(checks: *std.ArrayList(Check), alloc: Allocator, option
     }
     const convertible = report.unconverted - report.stuck.items.len;
     if (convertible > 0) {
-        const detail = try fmt_rt.allocPrint(alloc, "{d} session(s) saved by an older fx will be converted when first opened", .{convertible});
+        const detail = try fmt_rt.allocPrint(alloc, "{d} session(s) saved by an older tx will be converted when first opened", .{convertible});
         try appendCheckOwned(checks, alloc, "sessions", .ok, detail);
     }
     try appendSessionsCountCheck(checks, alloc, report.sessions, report.latest orelse "", report.unconverted > 0);
@@ -637,33 +637,33 @@ fn keptFoldersDetail(alloc: Allocator, kept: usize) ![]u8 {
 }
 
 fn appendDamagedSessionCheck(checks: *std.ArrayList(Check), alloc: Allocator, id: []const u8) !void {
-    const detail = try fmt_rt.allocPrint(alloc, "session {s} has a damaged log; `fx session recover {s}` copies its good turns", .{ id, id });
-    try appendCheckPrintedFix(checks, alloc, "session", .warn, detail, "fx session recover {s}", .{id});
+    const detail = try fmt_rt.allocPrint(alloc, "session {s} has a damaged log; `tx session recover {s}` copies its good turns", .{ id, id });
+    try appendCheckPrintedFix(checks, alloc, "session", .warn, detail, "tx session recover {s}", .{id});
 }
 
 fn appendRemovableFoldersCheck(checks: *std.ArrayList(Check), alloc: Allocator, removable: usize) !void {
     const detail = try fmt_rt.allocPrint(alloc, "{d} old terminal or side folder(s) whose session is gone can be removed", .{removable});
-    try appendCheckOwnedStaticFix(checks, alloc, "session", .warn, detail, "fx doctor --fix");
+    try appendCheckOwnedStaticFix(checks, alloc, "session", .warn, detail, "tx doctor --fix");
 }
 
 /// The sessions could not be inspected at all.
 fn appendStateFailure(checks: *std.ArrayList(Check), alloc: Allocator, status: CheckStatus, err: anyerror) !void {
     const fix = switch (err) {
-        error.HomeNotSet => "set HOME, then run fx doctor again",
-        error.PrivateStatePermissionsUnsupported => profile_paths.displayText("make ~/.fx private with chmod -R go-rwx ~/.fx, then run fx doctor again"),
-        else => profile_paths.displayText("check that you own ~/.fx and can read it, then run fx doctor again"),
+        error.HomeNotSet => "set HOME, then run tx doctor again",
+        error.PrivateStatePermissionsUnsupported => profile_paths.displayText("make ~/.tx private with chmod -R go-rwx ~/.tx, then run tx doctor again"),
+        else => profile_paths.displayText("check that you own ~/.tx and can read it, then run tx doctor again"),
     };
     try appendCheckOwnedStaticFix(checks, alloc, "state", status, try fmt_rt.allocPrint(alloc, "failed to inspect sessions: {s}", .{@errorName(err)}), fix);
 }
 
-/// A session an older fx saved that can't be converted, with what
-/// `fx session recover` copies of it (D73). Its v1 folder is kept.
+/// A session an older tx saved that can't be converted, with what
+/// `tx session recover` copies of it (D73). Its v1 folder is kept.
 fn appendStuckCheck(checks: *std.ArrayList(Check), alloc: Allocator, stuck: session_adapter.Doctor.Stuck) !void {
     if (stuck.recover == .nothing) {
-        // The one problem with no fix: fx can copy nothing out of it.
+        // The one problem with no fix: tx can copy nothing out of it.
         const detail = try fmt_rt.allocPrint(
             alloc,
-            "session {s} saved by an older fx can't be converted: {s}; nothing in it can be copied, so it is kept as it is",
+            "session {s} saved by an older tx can't be converted: {s}; nothing in it can be copied, so it is kept as it is",
             .{ stuck.id, stuck.reason },
         );
         return appendCheckOwned(checks, alloc, "session", .warn, detail);
@@ -671,17 +671,17 @@ fn appendStuckCheck(checks: *std.ArrayList(Check), alloc: Allocator, stuck: sess
     const detail = switch (stuck.recover) {
         .without_rules => try fmt_rt.allocPrint(
             alloc,
-            "session {s} saved by an older fx can't be converted: {s}; `fx session recover {s}` copies its conversation without its saved permission rules",
+            "session {s} saved by an older tx can't be converted: {s}; `tx session recover {s}` copies its conversation without its saved permission rules",
             .{ stuck.id, stuck.reason, stuck.id },
         ),
         .good_turns => try fmt_rt.allocPrint(
             alloc,
-            "session {s} saved by an older fx can't be converted: {s}; `fx session recover {s}` copies its good turns",
+            "session {s} saved by an older tx can't be converted: {s}; `tx session recover {s}` copies its good turns",
             .{ stuck.id, stuck.reason, stuck.id },
         ),
         .nothing => unreachable,
     };
-    try appendCheckPrintedFix(checks, alloc, "session", .warn, detail, "fx session recover {s}", .{stuck.id});
+    try appendCheckPrintedFix(checks, alloc, "session", .warn, detail, "tx session recover {s}", .{stuck.id});
 }
 
 fn appendSessionDiagnosticsTruncatedCheck(
@@ -694,7 +694,7 @@ fn appendSessionDiagnosticsTruncatedCheck(
         "session diagnostics truncated after {d} session director{s} to keep doctor bounded",
         .{ inspected_count, if (inspected_count == 1) "y" else "ies" },
     );
-    try appendCheckOwnedStaticFix(checks, alloc, "session", .warn, detail, "run fx session ID to check a session doctor did not reach");
+    try appendCheckOwnedStaticFix(checks, alloc, "session", .warn, detail, "run tx session ID to check a session doctor did not reach");
 }
 
 fn appendSessionsCountCheck(
@@ -705,7 +705,7 @@ fn appendSessionsCountCheck(
     older_saved: bool,
 ) !void {
     if (count == 0) {
-        // Sessions only an older fx saved are not "no sessions" (D73).
+        // Sessions only an older tx saved are not "no sessions" (D73).
         if (!older_saved) try appendCheck(checks, alloc, "sessions", .ok, "no saved sessions yet");
         return;
     }
@@ -717,7 +717,7 @@ fn appendSessionsCountCheck(
 /// Returns whether the workspace is in a git repository.
 fn appendGitCheck(checks: *std.ArrayList(Check), alloc: Allocator, workspace_root: []const u8) !bool {
     if (!try inGitRepository(alloc, workspace_root)) {
-        try checks.append(alloc, .{ .name = "git", .status = .warn, .detail = "this folder is not in a git repository; fx pr and fx issue need one", .fix = "run git init here, or run fx in a repository" });
+        try checks.append(alloc, .{ .name = "git", .status = .warn, .detail = "this folder is not in a git repository; tx pr and tx issue need one", .fix = "run git init here, or run tx in a repository" });
         return false;
     }
     var arena_state = std.heap.ArenaAllocator.init(alloc);
@@ -726,16 +726,16 @@ fn appendGitCheck(checks: *std.ArrayList(Check), alloc: Allocator, workspace_roo
         .ready => try appendCheck(checks, alloc, "git", .ok, "git is installed and this folder is in a repository"),
         .refused => |reason| {
             const text: struct { []const u8, []const u8 } = switch (reason) {
-                .git_missing => .{ "git was not found where fx looks for it, such as /usr/bin/git; fx pr and fx issue need it", "install git" },
-                .git_version_unknown => .{ "fx could not read the version of git", "git --version" },
-                .git_too_old => .{ "git is too old for fx", "update git" },
-                .repo_config_unavailable => .{ "fx could not read this repository's git config", "git config --list --show-origin" },
-                .unsupported_filter_name => .{ "this repository's git config names a filter fx cannot turn off, so fx does not run git here", "rename that filter in the repository's git config so its name has no =" },
-                .repository_mismatch => .{ "git would use a different repository than the one fx read here", "check GIT_DIR and GIT_WORK_TREE" },
-                .hook_config_unavailable => .{ "fx could not list the hooks your git config defines", "git config --get-regexp '^hook\\..*\\.command$'" },
-                .unsupported_hook_name => .{ "your git config names a hook with = in its name, which fx cannot turn off", "rename that hook so its name has no =" },
-                .timed_out => .{ "git did not answer fx's checks in time", "run fx doctor again" },
-                .cancelled => .{ "fx's git checks were cancelled", "run fx doctor again" },
+                .git_missing => .{ "git was not found where tx looks for it, such as /usr/bin/git; tx pr and tx issue need it", "install git" },
+                .git_version_unknown => .{ "tx could not read the version of git", "git --version" },
+                .git_too_old => .{ "git is too old for tx", "update git" },
+                .repo_config_unavailable => .{ "tx could not read this repository's git config", "git config --list --show-origin" },
+                .unsupported_filter_name => .{ "this repository's git config names a filter tx cannot turn off, so tx does not run git here", "rename that filter in the repository's git config so its name has no =" },
+                .repository_mismatch => .{ "git would use a different repository than the one tx read here", "check GIT_DIR and GIT_WORK_TREE" },
+                .hook_config_unavailable => .{ "tx could not list the hooks your git config defines", "git config --get-regexp '^hook\\..*\\.command$'" },
+                .unsupported_hook_name => .{ "your git config names a hook with = in its name, which tx cannot turn off", "rename that hook so its name has no =" },
+                .timed_out => .{ "git did not answer tx's checks in time", "run tx doctor again" },
+                .cancelled => .{ "tx's git checks were cancelled", "run tx doctor again" },
             };
             try checks.append(alloc, .{ .name = "git", .status = .warn, .detail = text[0], .fix = text[1] });
         },
@@ -752,14 +752,14 @@ fn inGitRepository(alloc: Allocator, workspace_root: []const u8) !bool {
     return false;
 }
 
-/// The running fx, and any other `fx` on PATH that a shell could run instead.
+/// The running tx, and any other `tx` on PATH that a shell could run instead.
 fn appendInstallCheck(checks: *std.ArrayList(Check), alloc: Allocator, version: []const u8, channel: []const u8) !void {
     const self_path = std.process.executablePathAlloc(io_mod.getIo(), alloc) catch {
-        try appendCheckOwnedStaticFix(checks, alloc, "install", .warn, try fmt_rt.allocPrint(alloc, "fx {s}; fx could not find its own binary", .{version}), "reinstall fx from https://fx.sh, then run fx doctor again");
+        try appendCheckOwnedStaticFix(checks, alloc, "install", .warn, try fmt_rt.allocPrint(alloc, "tx {s}; tx could not find its own binary", .{version}), "rebuild tx from https://github.com/DeepanshuMishraa/tx, then run tx doctor again");
         return;
     };
     defer alloc.free(self_path);
-    try appendCheckOwned(checks, alloc, "install", .ok, try fmt_rt.allocPrint(alloc, "fx {s} at {s} ({s} channel)", .{ version, self_path, channel }));
+    try appendCheckOwned(checks, alloc, "install", .ok, try fmt_rt.allocPrint(alloc, "tx {s} at {s} ({s} channel)", .{ version, self_path, channel }));
     const self_real = io_mod.realpathAlloc(alloc, self_path) catch try alloc.dupe(u8, self_path);
     defer alloc.free(self_real);
     const path_env = io_mod.getenv("PATH") orelse return;
@@ -771,17 +771,17 @@ fn appendInstallCheck(checks: *std.ArrayList(Check), alloc: Allocator, version: 
     var it = std.mem.splitScalar(u8, path_env, std.Io.Dir.path.delimiter);
     while (it.next()) |entry| {
         if (entry.len == 0) continue;
-        const candidate = try std.Io.Dir.path.join(alloc, &.{ entry, "fx" });
+        const candidate = try std.Io.Dir.path.join(alloc, &.{ entry, "tx" });
         defer alloc.free(candidate);
         if (!pathExists(candidate)) continue;
         const real = io_mod.realpathAlloc(alloc, candidate) catch continue;
-        try noteOtherFx(checks, alloc, &seen, self_real, candidate, real);
+        try noteOtherTx(checks, alloc, &seen, self_real, candidate, real);
     }
 }
 
-/// Notes the fx at `candidate`, which resolves to `real`, unless that is the running fx (`self_real`) or one already
+/// Notes the tx at `candidate`, which resolves to `real`, unless that is the running tx (`self_real`) or one already
 /// noted. Takes `real`: it is freed, or kept in `seen`, which the caller frees.
-fn noteOtherFx(checks: *std.ArrayList(Check), alloc: Allocator, seen: *std.ArrayList([]u8), self_real: []const u8, candidate: []const u8, real: []u8) !void {
+fn noteOtherTx(checks: *std.ArrayList(Check), alloc: Allocator, seen: *std.ArrayList([]u8), self_real: []const u8, candidate: []const u8, real: []u8) !void {
     var known = std.mem.eql(u8, real, self_real);
     for (seen.items) |item| known = known or std.mem.eql(u8, item, real);
     if (known) {
@@ -792,22 +792,22 @@ fn noteOtherFx(checks: *std.ArrayList(Check), alloc: Allocator, seen: *std.Array
         alloc.free(real);
         return err;
     };
-    try appendOtherFxCheck(checks, alloc, candidate);
+    try appendOtherTxCheck(checks, alloc, candidate);
 }
 
-fn appendOtherFxCheck(checks: *std.ArrayList(Check), alloc: Allocator, candidate: []const u8) !void {
+fn appendOtherTxCheck(checks: *std.ArrayList(Check), alloc: Allocator, candidate: []const u8) !void {
     try appendCheckOwnedStaticFix(
         checks,
         alloc,
         "install",
         .warn,
-        try fmt_rt.allocPrint(alloc, "another fx at {s} is on PATH; a shell may run it instead of this one", .{candidate}),
-        "remove the copy you do not use, so one fx is on PATH",
+        try fmt_rt.allocPrint(alloc, "another tx at {s} is on PATH; a shell may run it instead of this one", .{candidate}),
+        "remove the copy you do not use, so one tx is on PATH",
     );
 }
 
-/// FX_ values that startup cannot read and replaces silently. A value that
-/// startup refuses, such as an `FX_PERMISSION_MODE` that names no mode, fails
+/// TX_ values that startup cannot read and replaces silently. A value that
+/// startup refuses, such as an `TX_PERMISSION_MODE` that names no mode, fails
 /// its own check (`appendConfigDiagnosticChecks`).
 fn appendEnvChecks(
     checks: *std.ArrayList(Check),
@@ -815,12 +815,12 @@ fn appendEnvChecks(
     configured_steps: ?usize,
     default_steps: usize,
 ) !void {
-    if (io_mod.getenv("FX_MAX_AGENT_STEPS")) |raw| if (agent_steps.parseMaxAgentSteps(raw) == null) {
+    if (io_mod.getenv("TX_MAX_AGENT_STEPS")) |raw| if (agent_steps.parseMaxAgentSteps(raw) == null) {
         const used = agent_steps.resolveMaxAgentSteps(configured_steps, default_steps);
         const detail = if (used == 0)
-            try fmt_rt.allocPrint(alloc, "FX_MAX_AGENT_STEPS={s} is not a whole number; fx uses no step limit", .{raw})
+            try fmt_rt.allocPrint(alloc, "TX_MAX_AGENT_STEPS={s} is not a whole number; tx uses no step limit", .{raw})
         else
-            try fmt_rt.allocPrint(alloc, "FX_MAX_AGENT_STEPS={s} is not a whole number; fx uses {d}", .{ raw, used });
+            try fmt_rt.allocPrint(alloc, "TX_MAX_AGENT_STEPS={s} is not a whole number; tx uses {d}", .{ raw, used });
         try appendCheckOwnedStaticFix(checks, alloc, "env", .warn, detail, "set it to a whole number, or unset it");
     };
 }
@@ -860,16 +860,16 @@ fn skillDiagnosticPlace(alloc: Allocator, diagnostic: skill_runtime.SkillDiagnos
 }
 
 /// Profile and theme names defined by two or more enabled mods.
-fn appendModAssetChecks(checks: *std.ArrayList(Check), alloc: Allocator, home_fx_dir: ?[]const u8) !void {
-    if (comptime build_options.libfx) return;
+fn appendModAssetChecks(checks: *std.ArrayList(Check), alloc: Allocator, home_tx_dir: ?[]const u8) !void {
+    if (comptime build_options.libtx) return;
     // While mods are off, only the user's own theme files are checked.
     const mods_on = experiments.on(.mods);
-    const fx_dir = home_fx_dir orelse return;
-    const mods_dir = try std.Io.Dir.path.join(alloc, &.{ fx_dir, "mods" });
+    const tx_dir = home_tx_dir orelse return;
+    const mods_dir = try std.Io.Dir.path.join(alloc, &.{ tx_dir, "mods" });
     defer alloc.free(mods_dir);
     const home_agents = if (io_mod.homeDir()) |h| try profile_paths.agentsDir(alloc, h) else null;
     defer if (home_agents) |dir| alloc.free(dir);
-    const user_themes = try std.Io.Dir.path.join(alloc, &.{ fx_dir, "themes" });
+    const user_themes = try std.Io.Dir.path.join(alloc, &.{ tx_dir, "themes" });
     defer alloc.free(user_themes);
 
     if (mods_on) {
@@ -879,7 +879,7 @@ fn appendModAssetChecks(checks: *std.ArrayList(Check), alloc: Allocator, home_fx
             alloc.free(profile_clashes);
         }
         for (profile_clashes) |clash| {
-            try appendModClashCheck(checks, alloc, "profiles", "profile", clash.name, clash.mods, "disable or remove one of those mods, or define the profile in ~/.fx/agents");
+            try appendModClashCheck(checks, alloc, "profiles", "profile", clash.name, clash.mods, "disable or remove one of those mods, or define the profile in ~/.tx/agents");
         }
     }
 
@@ -887,7 +887,7 @@ fn appendModAssetChecks(checks: *std.ArrayList(Check), alloc: Allocator, home_fx
     var theme_list = try themes.scanIn(alloc, .{ .user = user_themes, .mods = if (mods_on) mods_dir else null });
     defer theme_list.deinit();
     for (theme_list.clashes) |clash| {
-        try appendModClashCheck(checks, alloc, "themes", "theme", clash.name, clash.mods, "disable or remove one of those mods, or place the theme in ~/.fx/themes");
+        try appendModClashCheck(checks, alloc, "themes", "theme", clash.name, clash.mods, "disable or remove one of those mods, or place the theme in ~/.tx/themes");
     }
     for (theme_list.entries) |*entry| {
         var broken = themes.brokenOf(entry) orelse continue;
@@ -902,7 +902,7 @@ fn appendModAssetChecks(checks: *std.ArrayList(Check), alloc: Allocator, home_fx
     if (!mods_on) return;
     var profile_mcp: std.ArrayList(mcp_contract.McpServerConfig) = .empty;
     defer project_config.deinitConfigs(alloc, &profile_mcp);
-    const mcp_path = try std.Io.Dir.path.join(alloc, &.{ fx_dir, "mcp.json" });
+    const mcp_path = try std.Io.Dir.path.join(alloc, &.{ tx_dir, "mcp.json" });
     defer alloc.free(mcp_path);
     if (config_file.read(alloc, mcp_path) catch null) |json_text| {
         defer alloc.free(json_text);
@@ -920,7 +920,7 @@ fn appendModAssetChecks(checks: *std.ArrayList(Check), alloc: Allocator, home_fx
         alloc.free(mcp_clashes);
     }
     for (mcp_clashes) |clash| {
-        try appendModClashCheck(checks, alloc, "mcp", "MCP server", clash.server, clash.mods, "disable or remove one of those mods, or define the server in ~/.fx/mcp.json");
+        try appendModClashCheck(checks, alloc, "mcp", "MCP server", clash.server, clash.mods, "disable or remove one of those mods, or define the server in ~/.tx/mcp.json");
     }
 }
 
@@ -945,7 +945,7 @@ fn resolveAgentStepLimit(fallback: usize, configured: ?usize) !usize {
     return agent_steps.resolveMaxAgentStepsWithOverride(
         configured,
         fallback,
-        io_mod.getenv("FX_MAX_AGENT_STEPS"),
+        io_mod.getenv("TX_MAX_AGENT_STEPS"),
     );
 }
 
@@ -997,7 +997,7 @@ fn appendCheckOwned(checks: *std.ArrayList(Check), alloc: Allocator, name: []con
     });
 }
 
-const hook_list_hint = "Run fx hook list for details.";
+const hook_list_hint = "Run tx hook list for details.";
 
 /// The `hooks` check: ok when hooks are off, or when the hook files load with no problem and the
 /// trust file is not refused. Otherwise it warns and names each problem. It never fails doctor.
@@ -1076,8 +1076,8 @@ fn appendMcpConfigCheck(
                 .{warning.additional_matches},
             );
             const fix = switch (warning.cause) {
-                .ignored_mcp_servers_alias, .suspicious_server_key => profile_paths.displayText("put each server under \"mcp\" in ~/.fx/mcp.json"),
-                .suspicious_key_scan_indeterminate => profile_paths.displayText("check the keys in ~/.fx/mcp.json"),
+                .ignored_mcp_servers_alias, .suspicious_server_key => profile_paths.displayText("put each server under \"mcp\" in ~/.tx/mcp.json"),
+                .suspicious_key_scan_indeterminate => profile_paths.displayText("check the keys in ~/.tx/mcp.json"),
             };
             try appendCheckOwnedStaticFix(checks, alloc, "mcp_config", .warn, try out.toOwnedSlice(), fix);
             return;
@@ -1088,22 +1088,22 @@ fn appendMcpConfigCheck(
                 "failed to load {s}/mcp.json: {s}",
                 .{ profile_paths.displayRoot(), @errorName(err) },
             );
-            try appendCheckOwnedStaticFix(checks, alloc, "mcp_config", .fail, detail, profile_paths.displayText("fix or remove ~/.fx/mcp.json, then run fx doctor again"));
+            try appendCheckOwnedStaticFix(checks, alloc, "mcp_config", .fail, detail, profile_paths.displayText("fix or remove ~/.tx/mcp.json, then run tx doctor again"));
             return;
         },
     }
 }
 
 /// One failure for each issue the MCP config inspection found: a server of
-/// `~/.fx/mcp.json` or of the project's `.mcp.json` that does not load
+/// `~/.tx/mcp.json` or of the project's `.mcp.json` that does not load
 /// (`builtin_mcp.inspectLocalConfig`), which reads the profile as the runtime
 /// does, so one bad entry never fails the file (`appendMcpConfigCheck`).
 fn appendMcpIssueChecks(checks: *std.ArrayList(Check), alloc: Allocator, issues: []const mcp_health.ConfigurationIssue) !void {
     for (issues) |issue| {
         if (issue.mod_name) |mod_name| {
-            try appendCheckPrintedFix(checks, alloc, "mcp_config", .fail, try alloc.dupe(u8, issue.message), "fix {s}/mods/{s}/mod.json, then run fx doctor again", .{ profile_paths.displayRoot(), mod_name });
+            try appendCheckPrintedFix(checks, alloc, "mcp_config", .fail, try alloc.dupe(u8, issue.message), "fix {s}/mods/{s}/mod.json, then run tx doctor again", .{ profile_paths.displayRoot(), mod_name });
         } else {
-            const fix = if (issue.profile) profile_paths.displayText("fix ~/.fx/mcp.json, then run fx doctor again") else "fix .mcp.json, then run fx doctor again";
+            const fix = if (issue.profile) profile_paths.displayText("fix ~/.tx/mcp.json, then run tx doctor again") else "fix .mcp.json, then run tx doctor again";
             try appendCheckOwnedStaticFix(checks, alloc, "mcp_config", .fail, try alloc.dupe(u8, issue.message), fix);
         }
     }
@@ -1118,11 +1118,11 @@ fn formatConfigPresence(alloc: Allocator, user_exists: bool, repo_exists: bool) 
     if (user_exists) {
         if (!first) try out.writer.writeAll(", ");
         first = false;
-        try out.writer.writeAll(profile_paths.displayText("~/.fx/settings.json"));
+        try out.writer.writeAll(profile_paths.displayText("~/.tx/settings.json"));
     }
     if (repo_exists) {
         if (!first) try out.writer.writeAll(", ");
-        try out.writer.writeAll(".fx.json");
+        try out.writer.writeAll(".tx.json");
     }
     return try out.toOwnedSlice();
 }

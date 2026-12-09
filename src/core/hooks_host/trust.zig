@@ -1,4 +1,4 @@
-//! The trust file, `~/.fx/hooks-trust.json`: the folders the person trusted, the hook files they approved with a
+//! The trust file, `~/.tx/hooks-trust.json`: the folders the person trusted, the hook files they approved with a
 //! hash of each file's hooks, and the hooks they disabled for a workspace. `decide` is the one rule that says whether
 //! the hooks of one hook file run (`tests/tla/hooks/FolderTrust.tla` NoRepoHookInUntrustedFolder and
 //! NoHookFromChangedFile).
@@ -32,7 +32,7 @@ pub const Hash = [Sha256.digest_length]u8;
 const hex_length = 2 * Sha256.digest_length;
 pub const HashHex = [hex_length]u8;
 
-/// `~/.fx/hooks-trust.json`, or under `$FX_HOME`. The caller owns the result.
+/// `~/.tx/hooks-trust.json`, or under `$TX_HOME`. The caller owns the result.
 pub fn path(alloc: std.mem.Allocator, home: []const u8) ![]u8 {
     return profile_paths.rootPath(alloc, home, &.{trust_file_name});
 }
@@ -62,8 +62,8 @@ pub const Approval = struct { path: []u8, workspace: ?[]u8, hooks_sha256: HashHe
 /// One hook the person disabled for one workspace. Both strings are owned.
 pub const Disabled = struct { workspace: []u8, id: []u8 };
 
-/// An entry an older fx wrote when it trusted one hook by a digest. fx no longer decides by it, and keeps it on save
-/// so that the older fx still finds its own data (R3.5). Owns its strings.
+/// An entry an older tx wrote when it trusted one hook by a digest. tx no longer decides by it, and keeps it on save
+/// so that the older tx still finds its own data (R3.5). Owns its strings.
 const LegacyEntry = struct { digest: HashHex, label: []u8, identity: ?[]u8, by_agent: bool };
 
 /// Everything the trust file holds. Owns its memory; free it with deinit.
@@ -214,7 +214,7 @@ pub fn decide(store: *const Store, owner: Owner, folder_trusted: bool, source: S
 }
 
 /// The hash of a hook file's hooks of `layer`: the id and the `hook.hash` of each, in file order. `hook.hash` leaves
-/// the id out, since a hook with no id takes its id from it, so the id goes in here: `fx hook disable` names a hook by
+/// the id out, since a hook with no id takes its id from it, so the id goes in here: `tx hook disable` names a hook by
 /// its id, and a renamed hook must not slip past that. Each id is written after its length, so two hooks' ids cannot
 /// run together. An edit elsewhere in the file, such as another setting in `.claude/settings.json`, leaves the hash as
 /// it was, and any added, removed, renamed, or edited hook changes it.
@@ -233,7 +233,7 @@ pub fn hooksSha256(file_hooks: []const hooks.config.Hook, layer: hooks.config.La
     return out;
 }
 
-/// Why fx does not trust a folder as a whole: trusting the filesystem root, a parent of the home folder, or a folder
+/// Why tx does not trust a folder as a whole: trusting the filesystem root, a parent of the home folder, or a folder
 /// inside the profile would trust far more than one project.
 pub const FolderRefusal = enum { filesystem_root, parent_of_home, inside_profile };
 
@@ -296,7 +296,7 @@ fn isStrictParent(parent: []const u8, child: []const u8) bool {
 
 pub const LoadError = std.mem.Allocator.Error || error{ TrustFileUnsafe, TrustFileNotRegular, TrustFileInvalid, TrustFileUnreadable };
 
-/// An open regular file, and the stat fx took of it after the open.
+/// An open regular file, and the stat tx took of it after the open.
 const OpenedRegular = struct { file: std.Io.File, stat: std.Io.File.Stat };
 
 /// Why `openRegular` gave no file: the path is missing, is not a regular file, changed between
@@ -305,7 +305,7 @@ const OpenRegularError = error{ FileNotFound, NotRegular, Changed, Unreadable };
 
 /// Opens `file_path` only when it is a regular file, and never waits on a FIFO, device, or
 /// socket: a plain open of a FIFO that no writer has opened waits forever (review 6a, 6c).
-/// fx stats the path and refuses anything that is not a regular file. The shared open
+/// tx stats the path and refuses anything that is not a regular file. The shared open
 /// (`io_mod.openExistingReadOnlyRegularFile`) opens with O_NONBLOCK and checks the descriptor's
 /// kind, so a path swapped for a FIFO after the stat opens at once. This adds the inode check:
 /// a file swapped in between is refused, not read. The caller closes the file.
@@ -330,7 +330,7 @@ fn openRegular(file_path: []const u8) OpenRegularError!OpenedRegular {
 }
 
 /// The refusal for a file that `openRegular` did not open, or null for a missing file, which is an
-/// empty store. A file that changed while fx opened it is unreadable, not group-writable.
+/// empty store. A file that changed while tx opened it is unreadable, not group-writable.
 fn openRefusal(file_path: []const u8, err: OpenRegularError) ?LoadError {
     switch (err) {
         error.FileNotFound => return null,
@@ -339,7 +339,7 @@ fn openRefusal(file_path: []const u8, err: OpenRegularError) ?LoadError {
             return error.TrustFileNotRegular;
         },
         error.Changed => {
-            debug_trace.logf("hooks", "refused to read {s}: it changed while fx opened it", .{file_path});
+            debug_trace.logf("hooks", "refused to read {s}: it changed while tx opened it", .{file_path});
             return error.TrustFileUnreadable;
         },
         error.Unreadable => return error.TrustFileUnreadable,
@@ -348,9 +348,9 @@ fn openRefusal(file_path: []const u8, err: OpenRegularError) ?LoadError {
 
 /// Reads the trust file. A missing file is an empty store. A file that group or others can
 /// write is refused (TrustFileUnsafe), so another account cannot add trust. A file that
-/// changes while fx opens it, or that cannot be read, is unreadable (TrustFileUnreadable).
+/// changes while tx opens it, or that cannot be read, is unreadable (TrustFileUnreadable).
 /// A path that is not a regular file, such as a FIFO or a folder, is refused
-/// (TrustFileNotRegular) without a read, so it never blocks fx.
+/// (TrustFileNotRegular) without a read, so it never blocks tx.
 pub fn load(alloc: std.mem.Allocator, file_path: []const u8) LoadError!Store {
     const opened = openRegular(file_path) catch |err| {
         const refusal = openRefusal(file_path, err) orelse return Store{};
@@ -372,7 +372,7 @@ pub fn load(alloc: std.mem.Allocator, file_path: []const u8) LoadError!Store {
     return parse(alloc, bytes);
 }
 
-/// Reads the bytes of a trust file into a store. Bytes that are not a trust file fx wrote are TrustFileInvalid.
+/// Reads the bytes of a trust file into a store. Bytes that are not a trust file tx wrote are TrustFileInvalid.
 pub fn parse(alloc: std.mem.Allocator, bytes: []const u8) (std.mem.Allocator.Error || error{TrustFileInvalid})!Store {
     const parsed = std.json.parseFromSlice(std.json.Value, alloc, bytes, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -474,7 +474,7 @@ pub const WriteLock = struct {
 const lock_retry_ms = 10;
 
 /// Takes the exclusive lock that every writer of `file_path` holds from its read or
-/// check through its rewrite, so two fx processes never lose each other's change or
+/// check through its rewrite, so two tx processes never lose each other's change or
 /// rotate a log at once. The lock is the sibling `<file_path>.lock`, which is never
 /// renamed. Readers take no lock, because a rename replaces the whole file.
 ///
@@ -580,7 +580,7 @@ fn writeStore(json: *std.json.Stringify, store: *const Store) std.Io.Writer.Erro
     try json.beginObject();
     try json.objectField("version");
     try json.write(@as(i64, 1));
-    // An older fx requires this list, so it is always written, with the entries that fx read.
+    // An older tx requires this list, so it is always written, with the entries that tx read.
     try json.objectField("trusted");
     try json.beginArray();
     for (store.legacy.items) |entry| {
@@ -654,10 +654,10 @@ fn hexDigit(c: u8) ?u8 {
 }
 
 /// Whether `ai_agent`, the value of the AI_AGENT variable, means the caller is
-/// fx's own agent, which may not give or take back trust.
+/// tx's own agent, which may not give or take back trust.
 pub fn refusedForAgent(ai_agent: ?[]const u8) bool {
     const value = ai_agent orelse return false;
-    return std.mem.eql(u8, value, "fx");
+    return std.mem.eql(u8, value, "tx");
 }
 
 /// Lowercase hex of a hash.

@@ -1,4 +1,4 @@
-//! How MCP sign-ins end, kept for `/trace` whether or not `FX_TRACE` is on:
+//! How MCP sign-ins end, kept for `/trace` whether or not `TX_TRACE` is on:
 //! a ring of the last `capacity` outcomes in this process. When it is full,
 //! the oldest event goes and `dropped` counts it. The ring belongs to the
 //! process, not to a host, because a reload can replace the host while the end

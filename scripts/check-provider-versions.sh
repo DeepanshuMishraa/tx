@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fails when a Codex or Grok client version that fx pins is behind the
-# provider's current stable release. fx sends these versions to ChatGPT and
+# Fails when a Codex or Grok client version that tx pins is behind the
+# provider's current stable release. tx sends these versions to ChatGPT and
 # Grok and pins them in each release, so it never looks them up at runtime
 # (RULES.md R4.7). The stable release runs this check before it publishes.
 # scripts/tests/test_check_provider_versions.py pins its behavior.

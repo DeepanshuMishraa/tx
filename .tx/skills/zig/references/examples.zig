@@ -147,9 +147,9 @@ test "zon parse with struct args" {
     const cfg = try std.zon.parse.fromSlice(Config, .{
         .gpa = std.testing.allocator,
         .arena = arena_state.allocator(),
-        .source = ".{ .name = \"fx\", .port = 8 }",
+        .source = ".{ .name = \"tx\", .port = 8 }",
         .diagnostics = &diag,
     });
-    try std.testing.expectEqualStrings("fx", cfg.name);
+    try std.testing.expectEqualStrings("tx", cfg.name);
     try std.testing.expectEqual(@as(u16, 8), cfg.port);
 }

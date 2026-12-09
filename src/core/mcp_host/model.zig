@@ -1,8 +1,8 @@
 //! What the model sees of the MCP engine: each server's tools under the
-//! names fx gives them, and the has, validate, call, search, schema, and
-//! snapshot operations fx's tool runtime asks for. The tool lists come from
+//! names tx gives them, and the has, validate, call, search, schema, and
+//! snapshot operations tx's tool runtime asks for. The tool lists come from
 //! the runtime; parsing, names, bindings, ranking, schemas, and call results
-//! are fx's own MCP code.
+//! are tx's own MCP code.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -75,7 +75,7 @@ pub const Catalog = struct {
 
     const Found = struct { server: usize, tool: *const McpTool };
 
-    /// `runtime` must outlive the catalog. `builtins` are fx's own tools, so an
+    /// `runtime` must outlive the catalog. `builtins` are tx's own tools, so an
     /// MCP tool's name never takes one of theirs.
     pub fn init(c: *Catalog, gpa: Allocator, io: std.Io, runtime: *Runtime, builtins: tool_dispatch.Registry) Allocator.Error!void {
         const servers = runtime.servers();
@@ -728,7 +728,7 @@ pub const Catalog = struct {
         l.state = state;
     }
 
-    /// The tools of one listed server as fx names them, in `a`.
+    /// The tools of one listed server as tx names them, in `a`.
     fn build(c: *Catalog, a: Allocator, server_name: []const u8, listed: []const runtime_mod.Tool) Allocator.Error![]McpTool {
         var out: collections.List(McpTool) = .empty;
         for (listed) |item| {
@@ -776,7 +776,7 @@ pub const Catalog = struct {
             else => if (s.held == .missing_env)
                 try tool_search.missingEnvironmentText(alloc, s.name, s.missing orelse "a variable")
             else if (s.held == .invalid_env)
-                try fmt_rt.allocPrint(alloc, "MCP server '{s}' can't use {s}: its value holds a line break or another character a header can't carry. Fix it, then restart fx.", .{ s.name, s.missing orelse "a variable" })
+                try fmt_rt.allocPrint(alloc, "MCP server '{s}' can't use {s}: its value holds a line break or another character a header can't carry. Fix it, then restart tx.", .{ s.name, s.missing orelse "a variable" })
             else
                 null,
         };
@@ -837,11 +837,11 @@ fn loginGuidance(alloc: Allocator, login_sentence: bool, server: []const u8, how
     return fmt_rt.allocPrint(alloc, "{s}, then search again.", .{step});
 }
 
-/// How long fx's question UI waits for the user before giving up.
+/// How long tx's question UI waits for the user before giving up.
 const question_timeout_ms: i64 = 10 * 60 * 1000;
 
 /// A call's questions, asked through the tool context's input responder:
-/// fx's question UI in the shell, the client's elicitation in ACP.
+/// tx's question UI in the shell, the client's elicitation in ACP.
 const Asking = struct {
     responder: tool_mcp_runtime.InputResponder,
     tool: []const u8,
@@ -849,7 +849,7 @@ const Asking = struct {
     io: std.Io,
     /// The last question's origin, once one was asked.
     origin: ?tool_mcp_runtime.InputOrigin = null,
-    /// The user has heard that fx declined a question of this call; a server that asks again is not told again.
+    /// The user has heard that tx declined a question of this call; a server that asks again is not told again.
     told: bool = false,
 
     fn finish(self: *const Asking, alloc: Allocator, outcome: tool_mcp_runtime.ContinuationTerminal) void {
@@ -925,7 +925,7 @@ const Asking = struct {
     }
 };
 
-/// Turns the runtime's answer into the result the model sees, through fx's
+/// Turns the runtime's answer into the result the model sees, through tx's
 /// result projection: content, images, size limits, and errors.
 fn statusOf(statuses: []const runtime_mod.Status, name: []const u8) ?runtime_mod.Status {
     for (statuses) |s| if (std.mem.eql(u8, s.name, name)) return s;
@@ -972,7 +972,7 @@ fn render(arena: Allocator, server: []const u8, name: []const u8, answer: runtim
 /// A call that ended without an answer. `refused` is `Runtime.refusedLogin`, for a call the
 /// server answered with a 401: the model hears that the server refused the login.
 fn ended(arena: Allocator, server: []const u8, name: []const u8, e: @FieldType(runtime_mod.CallResult, "ended"), max_bytes: usize, how: SignIn, refused: ?[]const u8) !tool_mcp_runtime.CallResult {
-    // A call fx stopped waiting for ends cancelled too, but the model hears
+    // A call tx stopped waiting for ends cancelled too, but the model hears
     // that it ran out of time rather than that someone cancelled it.
     if (e.outcome == .cancelled and !e.timed_out) return error.Cancelled;
     const why = switch (e.outcome) {
@@ -985,15 +985,15 @@ fn ended(arena: Allocator, server: []const u8, name: []const u8, e: @FieldType(r
         .transport_failed, .http_failure => "the connection failed",
         .malformed => "the server's answer was malformed",
         .rounds_exceeded => "the server asked for input too many times",
-        .unsupported_input => "the server asked for input fx can't give",
-        .denied => "fx's permission refused it",
+        .unsupported_input => "the server asked for input tx can't give",
+        .denied => "tx's permission refused it",
         else => @tagName(e.outcome),
     };
-    // fx ended a call that ran out of time, so it says so and names the
+    // tx ended a call that ran out of time, so it says so and names the
     // setting that waits longer. A server the editor supplied has none.
     const text = if (e.timed_out) try fmt_rt.allocPrint(
         arena,
-        "fx stopped waiting for MCP server '{s}': it did not answer within its operation timeout.{s}{s}",
+        "tx stopped waiting for MCP server '{s}': it did not answer within its operation timeout.{s}{s}",
         .{
             server,
             if (e.maybe_ran) " The tool may have run." else "",
@@ -1016,9 +1016,9 @@ fn needsLoginText(alloc: Allocator, server: []const u8, how: SignIn, refused: ?[
     return fmt_rt.allocPrint(alloc, "MCP server '{s}' needs a login. Ask the user to {s}, then try again.", .{ server, step });
 }
 
-/// Where the user signs in: fx's shell takes `/mcp login`; `fx ask` and an
+/// Where the user signs in: tx's shell takes `/mcp login`; `tx ask` and an
 /// editor have no slash commands, so it's a terminal. A server the editor
-/// supplied isn't in fx's config, so its credentials go in the editor's.
+/// supplied isn't in tx's config, so its credentials go in the editor's.
 const SignIn = enum { shell, terminal, editor };
 
 fn signIn(slash_commands: bool, source: mcp_contract.ConfigSource) SignIn {
@@ -1030,7 +1030,7 @@ fn signIn(slash_commands: bool, source: mcp_contract.ConfigSource) SignIn {
 fn signInStep(alloc: Allocator, server: []const u8, how: SignIn) ![]u8 {
     return switch (how) {
         .shell => fmt_rt.allocPrint(alloc, "run /mcp login {s}", .{server}),
-        .terminal => fmt_rt.allocPrint(alloc, "run fx mcp login {s} in a terminal", .{server}),
+        .terminal => fmt_rt.allocPrint(alloc, "run tx mcp login {s} in a terminal", .{server}),
         .editor => fmt_rt.allocPrint(alloc, "add an Authorization header for {s} in the editor's MCP server settings", .{server}),
     };
 }

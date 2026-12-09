@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Model-checks the libfx durable-session models and drives libfx along their
+# Model-checks the libtx durable-session models and drives libtx along their
 # state graphs, in one of four parts that CI runs side by side.
 #
 #   scripts/sdk-model-check.sh <part>     part is 1, 2, 3, or 4

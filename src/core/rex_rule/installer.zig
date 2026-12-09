@@ -12,8 +12,8 @@ const rex_cli = @import("rex_cli.zig");
 pub const StartArgs = struct {
     env: gate.Env,
     workspace_root: []const u8,
-    state_dir: []const u8, // <fx home>/rex
-    sessions_dir: []const u8, // real path of fx's sessions/v2 folder
+    state_dir: []const u8, // <tx home>/rex
+    sessions_dir: []const u8, // real path of tx's sessions/v2 folder
     exe_path: ?[]const u8,
     setting_on: bool,
     pid: u32,

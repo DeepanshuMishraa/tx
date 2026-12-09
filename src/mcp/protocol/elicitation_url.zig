@@ -6,14 +6,14 @@
 
 const std = @import("std");
 
-/// What fx makes of the URL a server asked the user to open.
+/// What tx makes of the URL a server asked the user to open.
 pub const Verdict = enum {
-    /// `https`, or `http` to `localhost`, `127.0.0.1` or `[::1]`: fx may show it.
+    /// `https`, or `http` to `localhost`, `127.0.0.1` or `[::1]`: tx may show it.
     ok,
-    /// A URL fx read and will not open: `http` to any other host (other `127.x`, `*.localhost` and a host written with
-    /// percent escapes too), `ftp`, and every other scheme that has a host. fx declines the question and says why.
+    /// A URL tx read and will not open: `http` to any other host (other `127.x`, `*.localhost` and a host written with
+    /// percent escapes too), `ftp`, and every other scheme that has a host. tx declines the question and says why.
     unsafe,
-    /// A string fx cannot read as a URL: no parse, userinfo, no host, a space or control character in it, or an authority
+    /// A string tx cannot read as a URL: no parse, userinfo, no host, a space or control character in it, or an authority
     /// that starts with `[` and is not an IPv6 literal with at most a port after it. A scheme with no host, such as `javascript:`, is one. The question is refused, with no notice.
     unreadable,
 };

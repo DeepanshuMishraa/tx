@@ -1,26 +1,26 @@
-//! Sign-in credentials the engine hands fx to keep (AUTH-21): one opaque blob per
+//! Sign-in credentials the engine hands tx to keep (AUTH-21): one opaque blob per
 //! server name and URL, so a changed URL never gets an old token. They live in
-//! the macOS Keychain, or in a private file under `~/.fx/mcp-credentials/`.
+//! the macOS Keychain, or in a private file under `~/.tx/mcp-credentials/`.
 //! Either way the directory's advisory lock is held while the store is read
-//! and rewritten, so two fx processes don't overwrite each other's entries.
-//! A store this fx can't read, damaged or saved by a newer fx, is never
-//! written over. One fx refreshes a login at a time, under that login's
+//! and rewritten, so two tx processes don't overwrite each other's entries.
+//! A store this tx can't read, damaged or saved by a newer tx, is never
+//! written over. One tx refreshes a login at a time, under that login's
 //! refresh lock.
 //!
 //! Older stores are never read or taken over: v1's `credentials.json`, and
-//! `credentials-v2.json` (Keychain item `FX_MCP_OAUTH_CREDENTIALS_V2`). Builds
+//! `credentials-v2.json` (Keychain item `TX_MCP_OAUTH_CREDENTIALS_V2`). Builds
 //! from before version 2 of the document read a version-2 store as empty and
-//! write it back, erasing every login in it, and fx processes still running
+//! write it back, erasing every login in it, and tx processes still running
 //! those builds keep refreshing the logins they hold in memory. A login
 //! shared with them would be refreshed apart and signed out, so this store
-//! starts empty, in files and a Keychain item no older fx opens, and each
+//! starts empty, in files and a Keychain item no older tx opens, and each
 //! server signs in once.
 //!
 //! TLA+ models: `tests/tla/mcp_host/Credentials.tla`; for logins shared between
 //! processes, `tests/tla/mcp_host/SharedLogins.tla`; for processes running
 //! older builds beside this one, `tests/tla/mcp_host/MixedBuilds.tla`; for how
 //! long the Keychain store's lock is held and waited for,
-//! `tests/tla/mcp_host/StoreLockBudget.tla`; and for how long another fx waits
+//! `tests/tla/mcp_host/StoreLockBudget.tla`; and for how long another tx waits
 //! for a login's refresh, `tests/tla/mcp_host/RefreshLease.tla`.
 
 const std = @import("std");
@@ -44,7 +44,7 @@ const lock_file_name = "credentials-v3.lock";
 const lock_deadline_ms: u64 = 2_000;
 /// The Keychain store's lock is leased (`Store.lock`): its holder stamps it
 /// before each Keychain call, and the call ends within `call_budget_ms`, its
-/// own timeout; a waiting fx gives up only `hold_slack_ms` after that.
+/// own timeout; a waiting tx gives up only `hold_slack_ms` after that.
 const call_budget_ms: i64 = native_keychain.keychain_call_ms;
 const hold_slack_ms: i64 = leased_lock.slack_ms;
 const max_store_bytes: usize = 1024 * 1024;
@@ -104,11 +104,11 @@ pub const Store = struct {
     /// A store error in words, for an attempt to `verb` the store.
     fn cause(err: anyerror, comptime verb: []const u8) []const u8 {
         return switch (err) {
-            // A store over fx's size limit is one fx can't read either.
-            error.CredentialStoreUnreadable, error.StreamTooLong => "a newer fx saved it, or it's damaged",
-            error.LockBusy => "another fx kept it busy",
-            error.AccessDenied => "fx isn't allowed to " ++ verb ++ " it",
-            error.PrivateStatePermissionsUnsupported => "its permissions let others read it, or fx can't make them private",
+            // A store over tx's size limit is one tx can't read either.
+            error.CredentialStoreUnreadable, error.StreamTooLong => "a newer tx saved it, or it's damaged",
+            error.LockBusy => "another tx kept it busy",
+            error.AccessDenied => "tx isn't allowed to " ++ verb ++ " it",
+            error.PrivateStatePermissionsUnsupported => "its permissions let others read it, or tx can't make them private",
             error.DurablePathUnsafe => "it isn't a plain file",
             error.NoSpaceLeft, error.DiskQuota => "the disk is full",
             error.ReadOnlyFileSystem => "its disk is read-only",
@@ -189,7 +189,7 @@ pub const Store = struct {
     }
 
     /// Deletes the credential saved under `key` only if it is `own`, the
-    /// digest of the one this process had, so one another fx saved since
+    /// digest of the one this process had, so one another tx saved since
     /// stays. False when none was deleted.
     pub fn removeIfSame(s: Store, alloc: Allocator, key: Key, own: [32]u8) !bool {
         var locked = try s.lock();
@@ -205,7 +205,7 @@ pub const Store = struct {
     }
 
     /// The refresh lock of the login saved under `key`, or null while another
-    /// fx holds it: one fx refreshes a login at a time, and the others take
+    /// tx holds it: one tx refreshes a login at a time, and the others take
     /// what it saved. The lock goes with `release`, or with the process. It
     /// is leased: its holder stamps it now, and again with `restamp` before
     /// each step of the refresh (`refreshHolderStopped`).
@@ -226,7 +226,7 @@ pub const Store = struct {
         return .{ .dir = dir, .lock = advisory, .lease = .{ .kind = .refresh, .stamp_ms = now } };
     }
 
-    /// Whether an fx that began waiting at `started_ms` for the refresh lock
+    /// Whether a tx that began waiting at `started_ms` for the refresh lock
     /// of the login under `key` goes ahead without it: `hold_slack_ms` after
     /// both the holder's step, at most `step_ms` from its stamp, and the
     /// store's lease ran out. A holder waiting its turn for the store, or in
@@ -280,14 +280,14 @@ pub const Store = struct {
     /// The file store's lock waits `lock_deadline_ms`. The Keychain store's
     /// work under its lock is two calls to `osascript` that can each take
     /// seconds, so that lock is leased (`leased_lock`, `tests/tla/mcp_host/StoreLockBudget.tla`):
-    /// the fx that takes it writes the time, on the awake clock, into the lock
+    /// the tx that takes it writes the time, on the awake clock, into the lock
     /// file, and again before each Keychain call (`read`, `write`), and each
-    /// call ends within `call_budget_ms` of its stamp. A waiting fx gives up
+    /// call ends within `call_budget_ms` of its stamp. A waiting tx gives up
     /// only when the stamp, or its own start if later, is
     /// `call_budget_ms + hold_slack_ms` old, so a live holder is never given
-    /// up on however many calls it makes or fx take the lock in turn; one
+    /// up on however many calls it makes or tx take the lock in turn; one
     /// frozen holding it (ctrl+z) costs a waiter 12 s. A stamp from the
-    /// future, a damaged one, or none, as from an older fx, counts as the
+    /// future, a damaged one, or none, as from an older tx, counts as the
     /// waiter's start.
     fn lock(s: Store) !Locked {
         var dir = try s.openDir();
@@ -466,8 +466,8 @@ const Doc = struct {
     }
 
     fn parse(alloc: Allocator, bytes: []const u8) !Doc {
-        // An older fx's `imported_v1` flag is ignored. The name, address,
-        // mod and credential read only from JSON strings, as fx writes them.
+        // An older tx's `imported_v1` flag is ignored. The name, address,
+        // mod and credential read only from JSON strings, as tx writes them.
         // The workspace is a folder's path, which need not be UTF-8 and then
         // is saved as an array of numbers, so it reads from either.
         const Saved = struct {

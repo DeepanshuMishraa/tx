@@ -1,13 +1,13 @@
-//! What an agent lends the `fx mcp call` bridge
+//! What an agent lends the `tx mcp call` bridge
 //! (`src/core/mcp_host/mcp_call_bridge.zig`) for its whole life: a permission
 //! check and an MCP call built from the agent's state at the moment of each
-//! request. A shell command's `fx mcp call` therefore meets the same rules,
+//! request. A shell command's `tx mcp call` therefore meets the same rules,
 //! prompt, automatic review, and MCP access as a direct call the same agent
 //! makes then, a subagent included, whether or not a shell call follows the
 //! command or a turn runs.
 //!
 //! The surface that owns the agent (the terminal app, an ACP session,
-//! `fx ask`, a subagent's run) makes its `AgentCapability`, and the bridge
+//! `tx ask`, a subagent's run) makes its `AgentCapability`, and the bridge
 //! opens one `Capability` for each request.
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -17,7 +17,7 @@ const io_mod = @import("../shared/io.zig");
 
 const Allocator = std.mem.Allocator;
 
-/// Where the bridge exists. Elsewhere a command's `fx mcp call` finds no
+/// Where the bridge exists. Elsewhere a command's `tx mcp call` finds no
 /// shell call, and the model is not told about it.
 pub const supported = switch (builtin.target.os.tag) {
     .linux, .macos => true,
@@ -43,18 +43,18 @@ pub const Authorization = union(enum) {
 
 /// How a call ended. `busy`: its MCP server already ran as many calls as it
 /// takes at once for all of `roomWaitMs`, so the call was never sent.
-/// `too_large`: the tool ran, and its answer was larger than fx takes from
-/// one call (`max_result_bytes`); fx kept none of it.
+/// `too_large`: the tool ran, and its answer was larger than tx takes from
+/// one call (`max_result_bytes`); tx kept none of it.
 pub const CallStatus = enum { ok, tool_error, failed, busy, too_large };
 
 /// How long a request may wait for room: in the bridge's queue for a call in
 /// flight, and then on its MCP server.
 pub const room_wait_ms: u32 = 120_000;
 
-/// `room_wait_ms`, or a shorter wait that `FX_TEST_MCP_CALL_ROOM_WAIT_MS`
+/// `room_wait_ms`, or a shorter wait that `TX_TEST_MCP_CALL_ROOM_WAIT_MS`
 /// names in milliseconds, for a test.
 pub fn roomWaitMs() u32 {
-    return parseRoomWaitMs(io_mod.getenv("FX_TEST_MCP_CALL_ROOM_WAIT_MS"));
+    return parseRoomWaitMs(io_mod.getenv("TX_TEST_MCP_CALL_ROOM_WAIT_MS"));
 }
 
 fn parseRoomWaitMs(text: ?[]const u8) u32 {
@@ -77,7 +77,7 @@ pub const CallOutcome = struct {
     bytes: []const u8,
 };
 
-/// A question about the MCP tools themselves: `fx mcp call list`, `search`,
+/// A question about the MCP tools themselves: `tx mcp call list`, `search`,
 /// and `help`. It reads tool metadata only, as the agent's own toolbox
 /// search does, so it needs no permission check; it sees only
 /// the tools the agent may use.

@@ -823,7 +823,7 @@ fn has_shell_boundary(command: []const u8) bool {
 }
 
 /// The notes of each command, read on a thread with the 1 MiB stack of
-/// fx-core.wasm (`build.zig`).
+/// tx-core.wasm (`build.zig`).
 const SmallStackNotes = struct {
     commands: []const []const u8,
     notes: [8]?[]const u8 = @splat(null),

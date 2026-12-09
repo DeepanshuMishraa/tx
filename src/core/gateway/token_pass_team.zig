@@ -11,7 +11,7 @@ const model_catalog = @import("model_catalog.zig");
 const token_pass = @import("token_pass.zig");
 
 /// The source an owner names for an answer it reads from the catalog's
-/// marks, which is fx's reading rather than AI Gateway answering.
+/// marks, which is tx's reading rather than AI Gateway answering.
 pub const catalog_source = "catalog";
 
 var mutex: std.Io.Mutex = .init;
@@ -77,7 +77,7 @@ pub fn snapshot() token_pass.Team {
     return .{ .has_pass = answer == .has_pass or catalogAnswersLocked(), .models = models };
 }
 
-/// fx's Token Pass model for a side call, as `token_pass.modelForSideCall`
+/// tx's Token Pass model for a side call, as `token_pass.modelForSideCall`
 /// chooses it for the process's team.
 pub fn modelForSideCall(call: token_pass.SideCall, session_model: []const u8, fallback_model: []const u8) []const u8 {
     const current = snapshot();

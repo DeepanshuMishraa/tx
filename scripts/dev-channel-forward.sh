@@ -17,7 +17,7 @@
 #   read; the script fails only when it needs it.
 #
 # Writes move=true or move=false to $GITHUB_OUTPUT when it is set, and prints
-# why. Dev Release (dev.json) and Publish libfx (the npm dev tag) use it.
+# why. Dev Release (dev.json) and Publish libtx (the npm dev tag) use it.
 
 set -euo pipefail
 

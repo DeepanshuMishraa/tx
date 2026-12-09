@@ -12,7 +12,7 @@ const session_child_store = @import("session_child_store.zig");
 const Allocator = std.mem.Allocator;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 const Stream = command_output_content.Stream;
-const replay_magic = "FXRPLY01";
+const replay_magic = "TXRPLY01";
 const frame_header_bytes: usize = 9;
 const max_frame_payload_bytes: usize = 1024 * 1024;
 const max_agent_line_bytes: usize = max_frame_payload_bytes;
@@ -274,7 +274,7 @@ fn blobReplayHandle(alloc: Allocator, hash: session_child_store.Blobs.Hash) ![]u
     var run_id: [6]u8 = undefined;
     try std.Io.randomSecure(io_mod.getIo(), &run_id);
     const run_hex = std.fmt.bytesToHex(run_id, .lower);
-    return std.mem.concat(alloc, u8, &.{ "fx-command-replay-", &run_hex, "-", &hash, ".bin" });
+    return std.mem.concat(alloc, u8, &.{ "tx-command-replay-", &run_hex, "-", &hash, ".bin" });
 }
 
 const OpenSpool = struct {
@@ -887,7 +887,7 @@ fn randomReplayStem(alloc: Allocator) ![]u8 {
     const random_hex = std.fmt.bytesToHex(random, .lower);
     return fmt_rt.allocPrint(
         alloc,
-        "fx-command-replay-{s}",
+        "tx-command-replay-{s}",
         .{&random_hex},
     );
 }
@@ -945,7 +945,7 @@ fn contentAddressedHandle(
 }
 
 pub fn isReplayHandle(handle: []const u8) bool {
-    return std.mem.startsWith(u8, handle, "fx-command-replay-") and
+    return std.mem.startsWith(u8, handle, "tx-command-replay-") and
         std.mem.endsWith(u8, handle, ".bin");
 }
 

@@ -1,4 +1,4 @@
-//! Decides whether fx may run Rex's command at all. `envAllows` checks the
+//! Decides whether tx may run Rex's command at all. `envAllows` checks the
 //! values the caller passes in and touches no disk. `rexPath` checks the rex
 //! file on disk, so the caller can run it off the main loop.
 
@@ -13,7 +13,7 @@ pub const Env = struct {
     rex_server: ?[]const u8, // REX_SERVER
     xdg_config_home: ?[]const u8, // XDG_CONFIG_HOME
     home: ?[]const u8, // HOME
-    token_ok: bool, // fx kept a valid OSC7577_TOKEN
+    token_ok: bool, // tx kept a valid OSC7577_TOKEN
 };
 
 pub const EnvPass = struct {
@@ -79,7 +79,7 @@ fn envAllowsChecked(alloc: std.mem.Allocator, env: Env) !?EnvPass {
 }
 
 /// The file checks on `<rex_bin_dir>/rex`: a regular file with an execute bit,
-/// no group or other write bit, owned by fx's user or root, and outside
+/// no group or other write bit, owned by tx's user or root, and outside
 /// `workspace_root`. Returns its real path, owned by the caller (allocated with
 /// `alloc`). Null when any check fails.
 pub fn rexPath(alloc: std.mem.Allocator, rex_bin_dir: []const u8, workspace_root: []const u8) ?[]const u8 {

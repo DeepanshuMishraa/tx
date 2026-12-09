@@ -1,4 +1,4 @@
-//! fx-compactor: the one way fx compacts a conversation. Manual `/compact`,
+//! tx-compactor: the one way tx compacts a conversation. Manual `/compact`,
 //! automatic compaction and recovery from a provider overflow all call
 //! `compact`.
 //!
@@ -161,7 +161,7 @@ pub const Request = struct {
     /// message text each. A provider block keeps it, so the turns after the
     /// block go on after the same instructions.
     runtime_context: []const []const u8 = &.{},
-    /// The runtime context the requests after fx's own summary send, when
+    /// The runtime context the requests after tx's own summary send, when
     /// the summary starts a new copy: the summary saves it, so later turns
     /// and resumes send it unchanged (D94). Empty when the copy stays where
     /// it is. A provider block keeps `runtime_context` instead.
@@ -169,7 +169,7 @@ pub const Request = struct {
     /// The toolbox menu the conversation sends. The checkpoint keeps it, so
     /// a resume after the compaction sends it too (D103).
     toolbox_menu: ?ToolboxMenu = null,
-    /// The name a call has when it is fx's toolbox tool, whose calls open and
+    /// The name a call has when it is tx's toolbox tool, whose calls open and
     /// run skills and MCP tools (`toolbox.call_name`), or null in a build
     /// without it, where a host's own tool may have the name: its calls are
     /// that tool's, and open or run nothing.
@@ -177,9 +177,9 @@ pub const Request = struct {
     /// The effort the conversation's requests named, for a model that takes
     /// effort changes as messages. A provider block keeps it (D106).
     reasoning_anchor: ?[]const u8 = null,
-    /// Compacts every turn into fx's own summary, whatever the size, and asks
+    /// Compacts every turn into tx's own summary, whatever the size, and asks
     /// for no provider block: the repair of a session saved with raw turns
-    /// after fx's summary whose reasoning a provider binds
+    /// after tx's summary whose reasoning a provider binds
     /// (`keptReasoningToRefold`, `tests/tla/compaction/ProviderCompaction.tla`
     /// Refold). The caller sends no conversation, since the conversation
     /// still holds that reasoning.
@@ -260,14 +260,14 @@ pub fn compact(alloc: Allocator, work: Allocator, request: Request) !?Result {
             if (request.cancel_flag.load(.seq_cst)) return error.Cancelled;
         } else {
             // Overflow recovery has no request the provider could compact.
-            trace.failure(trace_ctx, .provider_block_failed, "model={s} reason=no_request; fx writes its own summary and keeps no turns", .{caller.model});
+            trace.failure(trace_ctx, .provider_block_failed, "model={s} reason=no_request; tx writes its own summary and keeps no turns", .{caller.model});
         }
     }
     // A fold already chose every turn, so it keeps none to check.
     const bound_kept = if (caller.bindsReasoning() or request.fold_every_turn) null else boundReasoningModel(caller, chosen.kept);
-    if (bound_kept) |bound_model| trace.log(false, "kept turns hold reasoning that model={f} binds; fx's summary keeps no turns", .{text_utils.terminalSafe(bound_model)});
+    if (bound_kept) |bound_model| trace.log(false, "kept turns hold reasoning that model={f} binds; tx's summary keeps no turns", .{text_utils.terminalSafe(bound_model)});
     if (!request.fold_every_turn and (caller.bindsReasoning() or bound_kept != null)) {
-        // fx's own summary keeps no turn whose reasoning a provider binds: it
+        // tx's own summary keeps no turn whose reasoning a provider binds: it
         // would follow a summary the provider never read before it
         // (`tests/tla/compaction/ProviderCompaction.tla` Commit). The
         // conversation's own model may bind, or a kept turn may hold another
@@ -277,7 +277,7 @@ pub fn compact(alloc: Allocator, work: Allocator, request: Request) !?Result {
         turns = try turnsFrom(out, chosen_window.older, request.append_messages);
         if (turns.len == 0) return error.NothingToCompact;
     }
-    const chosen_fx = chosen_window;
+    const chosen_tx = chosen_window;
     var counter: progress.Counter = .{};
     if (request.progress) |reported| if (reported.written_fn) |written| {
         counter.sink = .{ .context = reported.context, .written_fn = written, .asked_fn = reported.asked_fn };
@@ -289,18 +289,18 @@ pub fn compact(alloc: Allocator, work: Allocator, request: Request) !?Result {
         .trace_ctx = trace_ctx,
         .on_text = if (counts) counter.textSink() else null,
     };
-    trace.info(trace_ctx, .provider_start, "model={s} turns={d} earlier={} store={}", .{ caller.model, turns.len, chosen_fx.earlier != null, request.records != null });
+    trace.info(trace_ctx, .provider_start, "model={s} turns={d} earlier={} store={}", .{ caller.model, turns.len, chosen_tx.earlier != null, request.records != null });
     // `work`, so the summary gives its working memory back as it goes
     // instead of keeping it in this result.
     var summary = summarize.compact(work, .{
         .model = caller.model,
         .earlier = earlier,
         .turns = turns,
-        .last_turn_open = chosen_fx.splitsLastTurn(),
-        .kept = try turnsFrom(out, chosen_fx.kept, request.append_messages),
+        .last_turn_open = chosen_tx.splitsLastTurn(),
+        .kept = try turnsFrom(out, chosen_tx.kept, request.append_messages),
         .max_prompt_tokens = request.size.summaryRequestTokens(),
         .conversation_room = if (caller.sends_after_conversation) request.size.roomAfterConversation() else null,
-        .max_text_tokens = request.size.compactedTokens(chosen_fx.kept_used),
+        .max_text_tokens = request.size.compactedTokens(chosen_tx.kept_used),
         .counter = if (counts) &counter else null,
         .toolbox_name = request.toolbox_name,
         .instructions = request.instructions,
@@ -313,7 +313,7 @@ pub fn compact(alloc: Allocator, work: Allocator, request: Request) !?Result {
     var payload = summary.compacted;
     payload.toolbox_menu = request.toolbox_menu;
     payload.runtime_context = request.summary_runtime_context;
-    return try finished(arena, request.history, chosen_fx, payload, summary.text);
+    return try finished(arena, request.history, chosen_tx, payload, summary.text);
 }
 
 /// The result of a compaction that replaces the part of `history` before
@@ -346,8 +346,8 @@ fn finished(
     };
 }
 
-/// The model whose reasoning a raw turn kept right after fx's own summary
-/// still binds, or null. A session fx saved before its summary kept no such
+/// The model whose reasoning a raw turn kept right after tx's own summary
+/// still binds, or null. A session tx saved before its summary kept no such
 /// turn holds them; the request after the summary sends that reasoning after
 /// a summary the model never read, and the provider refuses it. Turns written
 /// after the summary are not kept ones (`CompactedSummaryHistoryTurn.kept_turns`).
@@ -396,7 +396,7 @@ fn boundReasoningModel(binds: anytype, turns: []const types.HistoryTurn) ?[]cons
 /// send when the turn in progress is compacted too. The block replaces the
 /// older part and the kept turns follow it unchanged
 /// (`tests/tla/compaction/ProviderCompaction.tla` KeepCompaction and
-/// WholeCompaction). The checkpoint also holds fx's exact text of the same
+/// WholeCompaction). The checkpoint also holds tx's exact text of the same
 /// turns, written without asking any model, which every other model reads.
 /// Null when the provider writes no block; nothing is saved but the turn and
 /// tool call records.
@@ -441,7 +441,7 @@ fn compactWithProvider(
     const block = switch (reply) {
         .block => |block| block,
         .failed => |failure| {
-            trace.failure(trace_ctx, .provider_block_failed, "model={s} reason={s} {s}; fx writes its own summary and keeps no turns", .{ caller.model, @tagName(failure.reason), failure.detail });
+            trace.failure(trace_ctx, .provider_block_failed, "model={s} reason={s} {s}; tx writes its own summary and keeps no turns", .{ caller.model, @tagName(failure.reason), failure.detail });
             return null;
         },
     };
@@ -492,7 +492,7 @@ fn earlierFrom(arena: Allocator, store: ?Store, earlier: ?[]const u8) !?summariz
 }
 
 /// The first user message starts each turn; later ones are messages the user
-/// added while it ran. Notes that fx itself added stay notes, so they never
+/// added while it ran. Notes that tx itself added stay notes, so they never
 /// count as user messages.
 fn turnsFrom(arena: Allocator, history: []const types.HistoryTurn, append_messages: AppendMessages) ![]const summarize.Turn {
     var turns: std.ArrayList(summarize.Turn) = .empty;
@@ -527,7 +527,7 @@ fn appendItems(arena: Allocator, items: *std.ArrayList(summarize.Item), message:
     const content = message.content orelse "";
     switch (message.role) {
         // A saved turn's context notes come back as system messages, which
-        // are fx's context, not the conversation, and never reach the
+        // are tx's context, not the conversation, and never reach the
         // summarizer's messages (D93).
         .system => {},
         .user => if (message.context_origin == .user_turn) {
@@ -561,7 +561,7 @@ fn questionAnswers(arena: Allocator, output: []const u8) Allocator.Error![]const
     return try types.questionAnswers(arena, output) orelse &.{};
 }
 
-/// The handle of a tool's whole output that fx saved separately, when the
+/// The handle of a tool's whole output that tx saved separately, when the
 /// text the model saw was clipped and does not name it. A clipped
 /// `read_tool_result` page, for one, keeps its whole output only there.
 fn savedOutputHandle(memory: ?types.ToolResultMemory, content: []const u8) []const u8 {

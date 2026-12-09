@@ -1,5 +1,5 @@
 //! A test control for writes of one session that run at the same time. With
-//! `FX_TEST_SESSION_WRITE_HELD` and `FX_TEST_SESSION_WRITE_RELEASE` set, a
+//! `TX_TEST_SESSION_WRITE_HELD` and `TX_TEST_SESSION_WRITE_RELEASE` set, a
 //! write that has compactor records due (D50) writes `<held>.<n>` for the
 //! n-th such write in the process, holding how many records it took, then
 //! waits until `<release>` or
@@ -10,7 +10,7 @@
 //! `tests/tla/drivers/session/write.test.ts`). The cancel mark has two more
 //! (`noteCancelMarkSynced`, `cancelMarkDeferred`), and a failed tool-call
 //! write one (`toolCallsWriteFails`). Only tests set the
-//! controls, so the libfx artifacts leave them out.
+//! controls, so the libtx artifacts leave them out.
 const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
@@ -31,7 +31,7 @@ pub var test_write_sink: if (builtin.is_test) ?*const fn (events_ptr: ?*const an
 
 /// Called by `Session.write` with the batch passed to the session manager.
 pub fn recordWriteBatch(events: anytype) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_write_sink) |sink| sink(if (events.len > 0) @ptrCast(events.ptr) else null, events.len);
     }
@@ -39,13 +39,13 @@ pub fn recordWriteBatch(events: anytype) void {
 
 /// Called by a write that took `count` due records, before it appends them.
 pub fn holdDueRecords(count: usize) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_hold) |hold| hold(count);
         return;
     }
-    const held = io_mod.getenvAbsolutePath("FX_TEST_SESSION_WRITE_HELD") orelse return;
-    const release = io_mod.getenvAbsolutePath("FX_TEST_SESSION_WRITE_RELEASE") orelse return;
+    const held = io_mod.getenvAbsolutePath("TX_TEST_SESSION_WRITE_HELD") orelse return;
+    const release = io_mod.getenvAbsolutePath("TX_TEST_SESSION_WRITE_RELEASE") orelse return;
     const n = holds.fetchAdd(1, .seq_cst) + 1;
     var marker_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const marker = std.mem.print(&marker_buf, "{s}.{d}", .{ held, n }) catch return;
@@ -61,30 +61,30 @@ pub fn holdDueRecords(count: usize) void {
 }
 
 /// Called by the cancel marker after a turn's cancel mark is synced (D108).
-/// With `FX_TEST_CANCEL_MARK_SYNCED` set, writes that file, so a test can
-/// end fx in the moment after the sync and before the turn's own end.
+/// With `TX_TEST_CANCEL_MARK_SYNCED` set, writes that file, so a test can
+/// end tx in the moment after the sync and before the turn's own end.
 pub fn noteCancelMarkSynced() void {
-    if (comptime build_options.libfx or builtin.is_test) return;
-    const path = io_mod.getenvAbsolutePath("FX_TEST_CANCEL_MARK_SYNCED") orelse return;
+    if (comptime build_options.libtx or builtin.is_test) return;
+    const path = io_mod.getenvAbsolutePath("TX_TEST_CANCEL_MARK_SYNCED") orelse return;
     // A test that finds no file fails on its own wait.
     hold_marker.write(path, "cancel_mark_synced") catch {};
 }
 
-/// With `FX_TEST_CANCEL_MARK_DEFERRED=1`, the cancel marker leaves every mark
-/// to the close, so a test can close fx between the cancel and its mark.
+/// With `TX_TEST_CANCEL_MARK_DEFERRED=1`, the cancel marker leaves every mark
+/// to the close, so a test can close tx between the cancel and its mark.
 pub fn cancelMarkDeferred() bool {
-    if (comptime build_options.libfx or builtin.is_test) return false;
-    const value = io_mod.getenv("FX_TEST_CANCEL_MARK_DEFERRED") orelse return false;
+    if (comptime build_options.libtx or builtin.is_test) return false;
+    const value = io_mod.getenv("TX_TEST_CANCEL_MARK_DEFERRED") orelse return false;
     return std.mem.eql(u8, value, "1");
 }
 
-/// With `FX_TEST_SESSION_TOOL_CALLS_FAIL=1`, every write of a turn's
+/// With `TX_TEST_SESSION_TOOL_CALLS_FAIL=1`, every write of a turn's
 /// running tool calls fails as a full disk fails it, so a test can show that
 /// no tool runs without its saved intent (`tests/e2e/cli.test.ts` and
 /// `tests/e2e/acp.test.ts`, "a refused tool-call write runs no tool").
 pub fn toolCallsWriteFails() bool {
-    if (comptime build_options.libfx or builtin.is_test) return false;
-    const value = io_mod.getenv("FX_TEST_SESSION_TOOL_CALLS_FAIL") orelse return false;
+    if (comptime build_options.libtx or builtin.is_test) return false;
+    const value = io_mod.getenv("TX_TEST_SESSION_TOOL_CALLS_FAIL") orelse return false;
     return std.mem.eql(u8, value, "1");
 }
 

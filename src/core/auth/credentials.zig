@@ -38,8 +38,8 @@ pub fn parseAuthMode(value: ?[]const u8) AuthModeError!AuthMode {
 
 pub const CatalogPublicOnly = union(enum) {
     no_credential,
-    fx_login_team_required,
-    fx_login_refresh_required,
+    tx_login_team_required,
+    tx_login_refresh_required,
     credential_refresh_required: Source,
     credential_refresh_failed: Source,
     authenticated_credential_rejected: Source,
@@ -49,7 +49,7 @@ pub const CatalogPublicOnly = union(enum) {
     fn credentialSource(self: CatalogPublicOnly) ?Source {
         return switch (self) {
             .no_credential => null,
-            .fx_login_team_required, .fx_login_refresh_required => .fx_login,
+            .tx_login_team_required, .tx_login_refresh_required => .tx_login,
             .credential_refresh_required => |source| source,
             .credential_refresh_failed => |source| source,
             .authenticated_credential_rejected => |source| source,
@@ -64,7 +64,7 @@ pub const CatalogPublicOnlyReason = std.meta.Tag(CatalogPublicOnly);
 pub const CatalogAuthenticatedSource = enum {
     vercel_oidc_token,
     ai_gateway_api_key,
-    fx_login,
+    tx_login,
     stored_key,
     chatgpt_subscription,
     grok_subscription,
@@ -75,7 +75,7 @@ pub const CatalogAuthenticatedSource = enum {
         return switch (self) {
             .vercel_oidc_token => .vercel_oidc_token,
             .ai_gateway_api_key => .ai_gateway_api_key,
-            .fx_login => .fx_login,
+            .tx_login => .tx_login,
             .stored_key => .stored_key,
             .chatgpt_subscription => .chatgpt_subscription,
             .grok_subscription => .grok_subscription,
@@ -199,8 +199,8 @@ pub const CatalogAccess = union(enum) {
 
 pub fn catalogAccessAt(credential: ?Credential, now_ms: i64) CatalogAccess {
     const selected = credential orelse return .{ .public_only = .no_credential };
-    if (selected.source == .fx_login and selected.needsRefreshAt(now_ms)) {
-        return .{ .public_only = .fx_login_refresh_required };
+    if (selected.source == .tx_login and selected.needsRefreshAt(now_ms)) {
+        return .{ .public_only = .tx_login_refresh_required };
     }
     if (sourceRefreshable(selected.source) and selected.needsRefreshAt(now_ms)) {
         return .{ .public_only = .{ .credential_refresh_required = selected.source } };
@@ -247,12 +247,12 @@ pub fn catalogAccessForCredentialAndAccount(
         .google_subscription => .google_subscription,
         .host_managed => unreachable,
         .configured => return .{ .public_only = .no_credential },
-        .fx_login => blk: {
+        .tx_login => blk: {
             const team = team_context orelse
-                return .{ .public_only = .fx_login_team_required };
+                return .{ .public_only = .tx_login_team_required };
             if (!types.validGatewayTeam(team))
-                return .{ .public_only = .fx_login_team_required };
-            break :blk .fx_login;
+                return .{ .public_only = .tx_login_team_required };
+            break :blk .tx_login;
         },
     };
     return .{
@@ -277,11 +277,11 @@ pub fn catalogAccessForCredentialAndAccount(
 pub const stored_key_backend_label = if (builtin.target.os.tag == .macos) "macOS Keychain" else "profile file";
 
 /// Both modes resolve the same source set; the mode selects only whether an expired
-/// fx login session is refreshed first.
+/// tx login session is refreshed first.
 pub const LoadMode = enum { stored, refresh_if_needed };
 
-/// When `refreshFxLoginCredentialLocked` rotates the saved fx login.
-const FxLoginRefreshMode = union(enum) {
+/// When `refreshTxLoginCredentialLocked` rotates the saved tx login.
+const TxLoginRefreshMode = union(enum) {
     /// Only when the saved login is past its refresh deadline.
     if_needed,
     /// Whatever the saved login holds.
@@ -291,15 +291,15 @@ const FxLoginRefreshMode = union(enum) {
     replace_rejected: []const u8,
 };
 
-pub const missing_credential_message = "fx needs access to Vercel AI Gateway. Run fx login to sign in, fx login vercel --api-key to use an API key, or set AI_GATEWAY_API_KEY.";
-pub const missing_interactive_credential_message = "fx needs access to Vercel AI Gateway. Run /login to sign in, /provider to use an API key, or set AI_GATEWAY_API_KEY.";
-pub const missing_chatgpt_credential_message = "fx needs a Codex subscription login for this model. Run fx login codex.";
+pub const missing_credential_message = "tx needs access to Vercel AI Gateway. Run tx login to sign in, tx login vercel --api-key to use an API key, or set AI_GATEWAY_API_KEY.";
+pub const missing_interactive_credential_message = "tx needs access to Vercel AI Gateway. Run /login to sign in, /provider to use an API key, or set AI_GATEWAY_API_KEY.";
+pub const missing_chatgpt_credential_message = "tx needs a Codex subscription login for this model. Run tx login codex.";
 pub const missing_chatgpt_interactive_credential_message = "Codex needs a subscription login. Run /login, open Connections, then choose Codex subscription.";
-pub const missing_grok_credential_message = "fx needs a Grok subscription login for this model. Run fx login grok.";
+pub const missing_grok_credential_message = "tx needs a Grok subscription login for this model. Run tx login grok.";
 pub const missing_grok_interactive_credential_message = "Grok needs a subscription login. Run /login, open Connections, then choose Grok subscription.";
-pub const google_sign_in_required_message = "Sign in with Google again: run fx login google.";
-pub const google_session_damaged_message = "Your saved Google sign-in is damaged. Run fx login google to sign in again.";
-pub const unreadable_store_message = "fx could not read the stored API key from " ++ stored_key_backend_label ++ ". A key may be saved but unreadable. Set FX_TRACE_LOG for the failing step, or set AI_GATEWAY_API_KEY.";
+pub const google_sign_in_required_message = "Sign in with Google again: run tx login google.";
+pub const google_session_damaged_message = "Your saved Google sign-in is damaged. Run tx login google to sign in again.";
+pub const unreadable_store_message = "tx could not read the stored API key from " ++ stored_key_backend_label ++ ". A key may be saved but unreadable. Set TX_TRACE_LOG for the failing step, or set AI_GATEWAY_API_KEY.";
 pub const host_managed_auth_message = "Authentication is managed by the host.";
 
 pub const Credential = struct {
@@ -358,11 +358,11 @@ pub const StoredKeyReadStatus = enum {
     unavailable,
 };
 
-/// Why the fx login produced no credential. Only meaningful once resolution has
-/// reached the fx-login step and it stayed silent. `unavailable` means the
+/// Why the tx login produced no credential. Only meaningful once resolution has
+/// reached the tx-login step and it stayed silent. `unavailable` means the
 /// session could not be loaded or its refresh failed, which is different from
 /// having no session at all: the login exists and may still be repairable.
-pub const FxLoginReadStatus = enum {
+pub const TxLoginReadStatus = enum {
     not_attempted,
     absent,
     unavailable,
@@ -376,7 +376,7 @@ pub const LoadFailure = struct {
 pub const Resolution = struct {
     credential: ?Credential = null,
     stored_key_status: StoredKeyReadStatus = .not_attempted,
-    fx_login_status: FxLoginReadStatus = .not_attempted,
+    tx_login_status: TxLoginReadStatus = .not_attempted,
     failure: ?LoadFailure = null,
 };
 
@@ -498,19 +498,19 @@ pub fn resolvePreferring(
     // reason to abandon resolution: the sources on either side of it already
     // fall through on failure, and a rejected refresh token must not hide a
     // stored key that works. OutOfMemory stays fatal, as it does for them,
-    // and a cancel ends resolution, so a stopped fx reads no stored key.
-    var fx_login_status: FxLoginReadStatus = .absent;
+    // and a cancel ends resolution, so a stopped tx reads no stored key.
+    var tx_login_status: TxLoginReadStatus = .absent;
     var failure: ?LoadFailure = null;
-    const fx_login = loadFxLoginForPrecedence(alloc, transport, mode) catch |err| blk: {
+    const tx_login = loadTxLoginForPrecedence(alloc, transport, mode) catch |err| blk: {
         if (err == error.OutOfMemory or err == error.Cancelled) return err;
-        fx_login_status = .unavailable;
-        failure = .{ .source = .fx_login, .err = err };
-        debug_trace.logf("auth", "fx login load failed mode={t} err={t}; using precedence", .{ mode, err });
+        tx_login_status = .unavailable;
+        failure = .{ .source = .tx_login, .err = err };
+        debug_trace.logf("auth", "tx login load failed mode={t} err={t}; using precedence", .{ mode, err });
         break :blk null;
     };
-    if (fx_login) |credential| return .{ .credential = credential };
+    if (tx_login) |credential| return .{ .credential = credential };
 
-    if (secret_store.isDisabled()) return .{ .fx_login_status = fx_login_status, .failure = failure };
+    if (secret_store.isDisabled()) return .{ .tx_login_status = tx_login_status, .failure = failure };
 
     var status: StoredKeyReadStatus = .not_found;
     const stored = loadSource(alloc, transport, secret_store, .stored_key) catch |err| blk: {
@@ -520,13 +520,13 @@ pub fn resolvePreferring(
         debug_trace.logf("auth", "stored key load failed err={t} status={t}", .{ err, status });
         break :blk null;
     };
-    if (stored) |credential| return .{ .credential = credential, .fx_login_status = fx_login_status };
-    return .{ .stored_key_status = status, .fx_login_status = fx_login_status, .failure = failure };
+    if (stored) |credential| return .{ .credential = credential, .tx_login_status = tx_login_status };
+    return .{ .stored_key_status = status, .tx_login_status = tx_login_status, .failure = failure };
 }
 
 fn missingExplicitResolution(source: Source) Resolution {
     return switch (source) {
-        .fx_login => .{ .fx_login_status = .absent },
+        .tx_login => .{ .tx_login_status = .absent },
         .stored_key => .{ .stored_key_status = .not_found },
         .vercel_oidc_token,
         .ai_gateway_api_key,
@@ -542,7 +542,7 @@ fn missingExplicitResolution(source: Source) Resolution {
 
 fn unavailableExplicitResolution(source: Source, err: anyerror) Resolution {
     var resolution: Resolution = switch (source) {
-        .fx_login => .{ .fx_login_status = .unavailable },
+        .tx_login => .{ .tx_login_status = .unavailable },
         .stored_key => .{ .stored_key_status = .unavailable },
         .vercel_oidc_token,
         .ai_gateway_api_key,
@@ -558,18 +558,18 @@ fn unavailableExplicitResolution(source: Source, err: anyerror) Resolution {
     return resolution;
 }
 
-fn loadFxLoginForPrecedence(
+fn loadTxLoginForPrecedence(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
     mode: LoadMode,
 ) !?Credential {
     return switch (mode) {
-        .stored => loadStoredFxLoginCredential(alloc),
-        .refresh_if_needed => loadFxLoginCredential(alloc, transport),
+        .stored => loadStoredTxLoginCredential(alloc),
+        .refresh_if_needed => loadTxLoginCredential(alloc, transport),
     };
 }
 
-/// `loadSource` always refreshes an expired fx login, which `.stored` mode
+/// `loadSource` always refreshes an expired tx login, which `.stored` mode
 /// forbids: a diagnostic must not rewrite the session file or make an OAuth
 /// request. Honour the mode for the preferred source too.
 fn loadPreferredSource(
@@ -580,9 +580,9 @@ fn loadPreferredSource(
     source: Source,
 ) !?Credential {
     return switch (source) {
-        .fx_login => switch (mode) {
-            .stored => loadStoredFxLoginCredential(alloc),
-            .refresh_if_needed => loadFxLoginCredential(alloc, transport),
+        .tx_login => switch (mode) {
+            .stored => loadStoredTxLoginCredential(alloc),
+            .refresh_if_needed => loadTxLoginCredential(alloc, transport),
         },
         .chatgpt_subscription => switch (mode) {
             .stored => loadStoredChatGptCredential(alloc),
@@ -615,7 +615,7 @@ pub fn loadSource(
     return switch (source) {
         .vercel_oidc_token => loadEnvCredential(alloc, "VERCEL_OIDC_TOKEN", source),
         .ai_gateway_api_key => loadEnvCredential(alloc, "AI_GATEWAY_API_KEY", source),
-        .fx_login => loadFxLoginCredential(alloc, transport),
+        .tx_login => loadTxLoginCredential(alloc, transport),
         .stored_key => loadStoredKeyCredential(alloc, secret_store),
         .chatgpt_subscription => loadChatGptCredential(alloc, transport, .if_needed),
         .grok_subscription => loadGrokCredential(alloc, transport, .if_needed),
@@ -634,11 +634,11 @@ pub fn sourceExists(
     return switch (source) {
         .vercel_oidc_token => nonEmptyEnvValue("VERCEL_OIDC_TOKEN") != null,
         .ai_gateway_api_key => nonEmptyEnvValue("AI_GATEWAY_API_KEY") != null,
-        .fx_login => blk: {
+        .tx_login => blk: {
             const loaded = oauth_session.load(alloc) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => {
-                    debug_trace.logf("auth", "source probe failed source=fx_login err={t}", .{err});
+                    debug_trace.logf("auth", "source probe failed source=tx_login err={t}", .{err});
                     break :blk false;
                 },
             };
@@ -715,7 +715,7 @@ pub fn sourcePresence(
             .present
         else
             .missing,
-        .fx_login => oauth_session.presence(),
+        .tx_login => oauth_session.presence(),
         .stored_key => if (secret_store.isDisabled())
             .missing
         else
@@ -744,7 +744,7 @@ pub fn requireSourceStorage(source: Source) error{CredentialStorageUnavailable}!
 
 pub fn requireSignInStorage(source: Source) error{CredentialStorageUnavailable}!void {
     switch (source) {
-        .fx_login => try oauth_session.requireSignInStorage(),
+        .tx_login => try oauth_session.requireSignInStorage(),
         .chatgpt_subscription => try chatgpt_session.requireSignInStorage(),
         .grok_subscription => try grok_session.requireSignInStorage(),
         .google_subscription => try google_session.requireSignInStorage(),
@@ -871,34 +871,34 @@ fn nonEmptyValue(value: ?[]const u8) ?[]const u8 {
     return raw;
 }
 
-pub fn loadFxLoginCredential(
+pub fn loadTxLoginCredential(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
 ) !?Credential {
-    try requireSourceStorage(.fx_login);
+    try requireSourceStorage(.tx_login);
     var session = (try oauth_session.load(alloc)) orelse return null;
     defer session.deinit(alloc);
 
     if (session.expired(io_mod.milliTimestamp())) {
-        return refreshFxLoginCredentialLocked(alloc, transport, .if_needed);
+        return refreshTxLoginCredentialLocked(alloc, transport, .if_needed);
     }
 
     return takeCredentialFromSession(&session, null);
 }
 
-fn loadStoredFxLoginCredential(alloc: std.mem.Allocator) !?Credential {
-    try requireSourceStorage(.fx_login);
+fn loadStoredTxLoginCredential(alloc: std.mem.Allocator) !?Credential {
+    try requireSourceStorage(.tx_login);
     var session = (try oauth_session.load(alloc)) orelse return null;
     defer session.deinit(alloc);
     return takeCredentialFromSession(&session, null);
 }
 
-/// Reads the stored credential of a source fx can refresh, as saved, and
+/// Reads the stored credential of a source tx can refresh, as saved, and
 /// never calls the issuer, even for an expired one. Null for every other
 /// source and when nothing is stored. The caller owns the result.
 pub fn loadStoredSource(alloc: std.mem.Allocator, source: Source) !?Credential {
     return switch (source) {
-        .fx_login => loadStoredFxLoginCredential(alloc),
+        .tx_login => loadStoredTxLoginCredential(alloc),
         .chatgpt_subscription => loadStoredChatGptCredential(alloc),
         .grok_subscription => loadStoredGrokCredential(alloc),
         .google_subscription => loadStoredGoogleCredential(alloc),
@@ -906,21 +906,21 @@ pub fn loadStoredSource(alloc: std.mem.Allocator, source: Source) !?Credential {
     };
 }
 
-/// Refreshes the saved fx login after the gateway rejected `rejected_token`.
+/// Refreshes the saved tx login after the gateway rejected `rejected_token`.
 /// The login rotates only while it still holds that token or is past its
-/// refresh deadline; when another fx already replaced it, the saved login is
+/// refresh deadline; when another tx already replaced it, the saved login is
 /// returned as it is. Null rotates it whatever it holds.
-pub fn refreshFxLoginCredential(
+pub fn refreshTxLoginCredential(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
     rejected_token: ?[]const u8,
 ) !?Credential {
-    const mode: FxLoginRefreshMode = if (rejected_token) |token| .{ .replace_rejected = token } else .force;
-    return refreshFxLoginCredentialLocked(alloc, transport, mode);
+    const mode: TxLoginRefreshMode = if (rejected_token) |token| .{ .replace_rejected = token } else .force;
+    return refreshTxLoginCredentialLocked(alloc, transport, mode);
 }
 
 /// Refreshes the saved Codex login after OpenAI rejected `rejected_token`,
-/// as `refreshFxLoginCredential` does for the fx login. Null rotates it
+/// as `refreshTxLoginCredential` does for the tx login. Null rotates it
 /// whatever it holds.
 pub fn refreshChatGptCredential(
     alloc: std.mem.Allocator,
@@ -932,7 +932,7 @@ pub fn refreshChatGptCredential(
 }
 
 /// Refreshes the saved Grok login after xAI rejected `rejected_token`, as
-/// `refreshFxLoginCredential` does for the fx login. Null rotates it
+/// `refreshTxLoginCredential` does for the tx login. Null rotates it
 /// whatever it holds.
 pub fn refreshGrokCredential(
     alloc: std.mem.Allocator,
@@ -954,14 +954,14 @@ pub fn refreshGoogleCredential(
     return loadGoogleCredential(alloc, transport, mode);
 }
 
-fn refreshFxLoginCredentialLocked(
+fn refreshTxLoginCredentialLocked(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
-    mode: FxLoginRefreshMode,
+    mode: TxLoginRefreshMode,
 ) !?Credential {
     const started = io_mod.awakeMilliTimestamp();
-    var step: FxLoginRefreshStep = .storage;
-    return refreshFxLoginCredentialSteps(alloc, transport, mode, started, &step) catch |err| {
+    var step: TxLoginRefreshStep = .storage;
+    return refreshTxLoginCredentialSteps(alloc, transport, mode, started, &step) catch |err| {
         const cancelled = err == error.Cancelled;
         sign_in_trace.record(.refresh, !cancelled, "mode={t} outcome={s} step={t} err={s} ms={d}", .{
             mode,
@@ -974,16 +974,16 @@ fn refreshFxLoginCredentialLocked(
     };
 }
 
-/// `refreshFxLoginCredentialLocked`'s work, which keeps `step` at the step
+/// `refreshTxLoginCredentialLocked`'s work, which keeps `step` at the step
 /// it reached so a failure's record names it.
-fn refreshFxLoginCredentialSteps(
+fn refreshTxLoginCredentialSteps(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
-    mode: FxLoginRefreshMode,
+    mode: TxLoginRefreshMode,
     started: i64,
-    step: *FxLoginRefreshStep,
+    step: *TxLoginRefreshStep,
 ) !?Credential {
-    try requireSourceStorage(.fx_login);
+    try requireSourceStorage(.tx_login);
     step.* = .lock;
     var mutation = (try oauth_session.beginExistingMutation()) orelse {
         sign_in_trace.record(.refresh, true, "mode={t} outcome=no_saved_login step=lock", .{mode});
@@ -1000,12 +1000,12 @@ fn refreshFxLoginCredentialSteps(
 
     var refreshed_at_ms: ?i64 = null;
     const saved_expired = session.expired(io_mod.milliTimestamp());
-    if (fxLoginNeedsRotation(mode, session.access_token, saved_expired)) {
+    if (txLoginNeedsRotation(mode, session.access_token, saved_expired)) {
         step.* = .issuer;
-        try refreshFxSession(alloc, transport, &mutation, &session);
+        try refreshTxSession(alloc, transport, &mutation, &session);
         refreshed_at_ms = io_mod.milliTimestamp();
     } else if (mode == .replace_rejected) {
-        debug_trace.logf("auth", "fx login refresh skipped reason=saved_login_replaced", .{});
+        debug_trace.logf("auth", "tx login refresh skipped reason=saved_login_replaced", .{});
     }
     sign_in_trace.record(.refresh, false, "mode={t} outcome={s} saved_expired={} ms={d}", .{
         mode,
@@ -1016,12 +1016,12 @@ fn refreshFxLoginCredentialSteps(
     return takeCredentialFromSession(&session, refreshed_at_ms);
 }
 
-/// How far a refresh of the saved fx login got, for its `/trace` record.
-const FxLoginRefreshStep = enum { storage, lock, load, issuer };
+/// How far a refresh of the saved tx login got, for its `/trace` record.
+const TxLoginRefreshStep = enum { storage, lock, load, issuer };
 
 /// Whether a refresh in `mode` rotates the saved login, which holds
 /// `saved_access_token` and is `saved_expired` when past its refresh deadline.
-fn fxLoginNeedsRotation(mode: FxLoginRefreshMode, saved_access_token: []const u8, saved_expired: bool) bool {
+fn txLoginNeedsRotation(mode: TxLoginRefreshMode, saved_access_token: []const u8, saved_expired: bool) bool {
     return switch (mode) {
         .if_needed => saved_expired,
         .force => true,
@@ -1029,7 +1029,7 @@ fn fxLoginNeedsRotation(mode: FxLoginRefreshMode, saved_access_token: []const u8
     };
 }
 
-pub fn refreshFxSession(
+pub fn refreshTxSession(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
     mutation: *oauth_session.Mutation,
@@ -1038,7 +1038,7 @@ pub fn refreshFxSession(
     try mutation.requireWritable();
     const started = io_mod.awakeMilliTimestamp();
     var progress: IssuerProgress = .{};
-    refreshFxSessionSteps(alloc, transport, mutation, session, &progress) catch |err| {
+    refreshTxSessionSteps(alloc, transport, mutation, session, &progress) catch |err| {
         const cancelled = err == error.Cancelled;
         sign_in_trace.record(.issuer, !cancelled, "outcome={s} step={t} err={s} ms={d} login_deleted={}", .{
             if (cancelled) "cancelled" else "failed",
@@ -1052,9 +1052,9 @@ pub fn refreshFxSession(
     sign_in_trace.record(.issuer, false, "outcome=rotated ms={d}", .{io_mod.awakeMilliTimestamp() - started});
 }
 
-/// `refreshFxSession`'s work, which keeps `progress` at the step it reached
+/// `refreshTxSession`'s work, which keeps `progress` at the step it reached
 /// and notes when it deleted the saved login.
-fn refreshFxSessionSteps(
+fn refreshTxSessionSteps(
     alloc: std.mem.Allocator,
     transport: oauth_transport.Provider,
     mutation: *oauth_session.Mutation,
@@ -1063,7 +1063,7 @@ fn refreshFxSessionSteps(
 ) !void {
     const issuer_url = session.issuer;
     // Each request to the issuer has its whole budget from a fresh stamp, so
-    // another fx waits for this one however slowly the issuer answers.
+    // another tx waits for this one however slowly the issuer answers.
     mutation.restamp();
     var metadata = try oauth.discover(alloc, transport, issuer_url);
     defer metadata.deinit(alloc);
@@ -1079,14 +1079,14 @@ fn refreshFxSessionSteps(
         session.refresh_token,
     ) catch |err| {
         if (err == error.InvalidOAuthResponse) {
-            debug_trace.logf("auth", "retiring fx login session reason={s}", .{@errorName(err)});
-            try retire_fx_session(alloc, mutation, session);
+            debug_trace.logf("auth", "retiring tx login session reason={s}", .{@errorName(err)});
+            try retire_tx_session(alloc, mutation, session);
             progress.login_deleted = true;
             return error.NoRefreshToken;
         }
         if (refresh_rejection_requires_sign_in(err)) {
-            debug_trace.logf("auth", "retiring terminal fx login session reason={s}", .{@errorName(err)});
-            try retire_fx_session(alloc, mutation, session);
+            debug_trace.logf("auth", "retiring terminal tx login session reason={s}", .{@errorName(err)});
+            try retire_tx_session(alloc, mutation, session);
             progress.login_deleted = true;
         }
         return err;
@@ -1095,8 +1095,8 @@ fn refreshFxSessionSteps(
     progress.step = .save;
 
     const rotated_refresh_token = refreshed.refresh_token orelse {
-        debug_trace.logf("auth", "retiring fx login session reason=NoRefreshToken", .{});
-        try retire_fx_session(alloc, mutation, session);
+        debug_trace.logf("auth", "retiring tx login session reason=NoRefreshToken", .{});
+        try retire_tx_session(alloc, mutation, session);
         progress.login_deleted = true;
         return error.NoRefreshToken;
     };
@@ -1104,8 +1104,8 @@ fn refreshFxSessionSteps(
         io_mod.milliTimestamp(),
         refreshed.expires_in,
     ) catch |err| {
-        debug_trace.logf("auth", "retiring fx login session reason={s}", .{@errorName(err)});
-        try retire_fx_session(alloc, mutation, session);
+        debug_trace.logf("auth", "retiring tx login session reason={s}", .{@errorName(err)});
+        try retire_tx_session(alloc, mutation, session);
         progress.login_deleted = true;
         return error.NoRefreshToken;
     };
@@ -1122,11 +1122,11 @@ fn refreshFxSessionSteps(
         .team_id = session.team_id,
     };
     mutation.save(alloc, replacement) catch |err| {
-        debug_trace.logf("auth", "retiring fx login session after refresh save failed err={s}", .{@errorName(err)});
-        if (retire_fx_session(alloc, mutation, session)) |_| {
+        debug_trace.logf("auth", "retiring tx login session after refresh save failed err={s}", .{@errorName(err)});
+        if (retire_tx_session(alloc, mutation, session)) |_| {
             progress.login_deleted = true;
         } else |cleanup_err| {
-            debug_trace.logf("auth", "fx login session retirement failed err={s}", .{@errorName(cleanup_err)});
+            debug_trace.logf("auth", "tx login session retirement failed err={s}", .{@errorName(cleanup_err)});
         }
         return error.OAuthSessionCleanupUncertain;
     };
@@ -1167,7 +1167,7 @@ fn refresh_rejection_requires_sign_in(err: anyerror) bool {
     };
 }
 
-fn retire_fx_session(
+fn retire_tx_session(
     alloc: std.mem.Allocator,
     mutation: *oauth_session.Mutation,
     session: *const oauth_session.Session,
@@ -1177,7 +1177,7 @@ fn retire_fx_session(
     if (result.local_cleanup_failed) return error.OAuthSessionCleanupUncertain;
 }
 
-/// A later sign-in, in this fx process or another, starts on the retired
+/// A later sign-in, in this tx process or another, starts on the retired
 /// login's team; a login without one leaves no older team behind. A failure
 /// only changes which team that sign-in starts on, so it is traced, not
 /// returned.
@@ -1188,10 +1188,10 @@ fn keepRetiredTeam(
 ) void {
     if (oauth_session.hasKeepableTeam(session.team_id, session.team_slug)) {
         mutation.keepTeam(alloc, session.team_id, session.team_slug) catch |err| {
-            debug_trace.logf("auth", "retired fx login team not kept err={s}", .{@errorName(err)});
+            debug_trace.logf("auth", "retired tx login team not kept err={s}", .{@errorName(err)});
             return;
         };
-        debug_trace.logf("auth", "retired fx login team kept", .{});
+        debug_trace.logf("auth", "retired tx login team kept", .{});
         return;
     }
     const forgotten = mutation.forgetTeam() catch |err| {
@@ -1210,7 +1210,7 @@ fn takeCredentialFromSession(session: *oauth_session.Session, refreshed_at_ms: ?
     session.team_slug = null;
     return .{
         .token = token,
-        .source = .fx_login,
+        .source = .tx_login,
         .team_id = team_id,
         .team_slug = team_slug,
         .refresh_after_ms = credentialRefreshAfterMs(session.expires_at_ms, refreshed_at_ms),
@@ -1228,7 +1228,7 @@ pub fn sourceLabel(source: Source) []const u8 {
     return switch (source) {
         .vercel_oidc_token => "VERCEL_OIDC_TOKEN",
         .ai_gateway_api_key => "AI_GATEWAY_API_KEY",
-        .fx_login => "fx login",
+        .tx_login => "tx login",
         .stored_key => "stored API key (" ++ stored_key_backend_label ++ ")",
         .chatgpt_subscription => "Codex subscription",
         .grok_subscription => "Grok subscription",
@@ -1241,7 +1241,7 @@ pub fn sourceLabel(source: Source) []const u8 {
 
 pub fn sourceRefreshable(source: Source) bool {
     return switch (source) {
-        .fx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => true,
+        .tx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => true,
         .vercel_oidc_token,
         .ai_gateway_api_key,
         .stored_key,
@@ -1264,7 +1264,7 @@ const CredentialTestEnv = struct {
     }
 };
 
-const FxLoginRefreshProbe = struct {
+const TxLoginRefreshProbe = struct {
     token_disposition: oauth_transport.Disposition,
     token_body: []const u8,
     auth_path_to_make_read_only: ?[]const u8 = null,
@@ -1273,7 +1273,7 @@ const FxLoginRefreshProbe = struct {
     auth_path_to_make_folder: ?[]const u8 = null,
     calls: usize = 0,
 
-    fn provider(self: *FxLoginRefreshProbe) oauth_transport.Provider {
+    fn provider(self: *TxLoginRefreshProbe) oauth_transport.Provider {
         return .{ .context = self, .execute_fn = execute };
     }
 
@@ -1282,7 +1282,7 @@ const FxLoginRefreshProbe = struct {
         alloc: std.mem.Allocator,
         request: oauth_transport.Request,
     ) !oauth_transport.Response {
-        const self: *FxLoginRefreshProbe = @ptrCast(@alignCast(raw.?));
+        const self: *TxLoginRefreshProbe = @ptrCast(@alignCast(raw.?));
         const response_body = switch (self.calls) {
             0 => blk: {
                 if (request.method != .get) return error.UnexpectedOAuthRequest;
@@ -1321,8 +1321,8 @@ const FxLoginRefreshProbe = struct {
     }
 };
 
-/// A HOME holding one saved login file, as another fx would have left it:
-/// `login` written as JSON to `~/.fx/<file_name>`.
+/// A HOME holding one saved login file, as another tx would have left it:
+/// `login` written as JSON to `~/.tx/<file_name>`.
 const SavedLoginFixture = struct {
     alloc: std.mem.Allocator,
     tmp: std.testing.TmpDir,
@@ -1377,18 +1377,18 @@ const SubscriptionRefreshProbe = struct {
     }
 };
 
-/// Answers an fx login refresh. A cancel arrives while the token request is
+/// Answers a tx login refresh. A cancel arrives while the token request is
 /// on the wire, and a request that carries the cancelled flag is cut off, as
 /// the real transport does.
-const CancelDuringFxLoginRefresh = struct {
+const CancelDuringTxLoginRefresh = struct {
     cancel: *std.atomic.Value(bool),
 
-    fn provider(self: *CancelDuringFxLoginRefresh) oauth_transport.Provider {
+    fn provider(self: *CancelDuringTxLoginRefresh) oauth_transport.Provider {
         return .{ .context = self, .execute_fn = execute };
     }
 
     fn execute(raw: ?*anyopaque, alloc: std.mem.Allocator, request: oauth_transport.Request) !oauth_transport.Response {
-        const self: *CancelDuringFxLoginRefresh = @ptrCast(@alignCast(raw.?));
+        const self: *CancelDuringTxLoginRefresh = @ptrCast(@alignCast(raw.?));
         if (request.method == .get) return .{
             .disposition = .accepted,
             .body = try alloc.dupe(u8, "{\"issuer\":\"https://vercel.com\",\"device_authorization_endpoint\":\"https://vercel.com/oauth/device\",\"token_endpoint\":\"https://vercel.com/oauth/token\"}"),
@@ -1402,17 +1402,17 @@ const CancelDuringFxLoginRefresh = struct {
     }
 };
 
-/// Answers an fx login's discovery, then gets a cancel before the token
+/// Answers a tx login's discovery, then gets a cancel before the token
 /// request sends, as a Ctrl-C does while the connect to the issuer stalls.
-const CancelBeforeFxLoginSend = struct {
+const CancelBeforeTxLoginSend = struct {
     cancel: *std.atomic.Value(bool),
 
-    fn provider(self: *CancelBeforeFxLoginSend) oauth_transport.Provider {
+    fn provider(self: *CancelBeforeTxLoginSend) oauth_transport.Provider {
         return .{ .context = self, .execute_fn = execute };
     }
 
     fn execute(raw: ?*anyopaque, alloc: std.mem.Allocator, request: oauth_transport.Request) !oauth_transport.Response {
-        const self: *CancelBeforeFxLoginSend = @ptrCast(@alignCast(raw.?));
+        const self: *CancelBeforeTxLoginSend = @ptrCast(@alignCast(raw.?));
         if (request.method == .get) return .{
             .disposition = .accepted,
             .body = try alloc.dupe(u8, "{\"issuer\":\"https://vercel.com\",\"device_authorization_endpoint\":\"https://vercel.com/oauth/device\",\"token_endpoint\":\"https://vercel.com/oauth/token\"}"),

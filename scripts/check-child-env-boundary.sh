@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# src/core/child_env owns the variables fx gives a program that its agent
+# src/core/child_env owns the variables tx gives a program that its agent
 # starts: every name and the value each program gets. Code outside imports only
 # the front door, child_env.zig, and the module imports only the standard
 # library and its own files, so each place that starts such a program takes the

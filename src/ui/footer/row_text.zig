@@ -252,7 +252,7 @@ pub fn composeTextRow(alloc: Allocator, text: []const u8, width: u16, style: []c
 /// The marker and the space after it.
 pub const loading_marker_width: usize = 2;
 
-/// Puts fx's working marker in a row that shows something loading, such as a
+/// Puts tx's working marker in a row that shows something loading, such as a
 /// server that connects: the `•` of `• Thinking`, blinking with it at
 /// animation phase `phase`. Its off half is blank, so the text after it stays
 /// still. Returns the columns it took, 0 when `room` is too narrow for it.

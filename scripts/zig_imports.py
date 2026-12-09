@@ -7,7 +7,7 @@ This module holds the rule for the file an import path names (`import_path`,
 rule to the same file Zig reads, and `display`, which every check uses to
 print outside text safely.
 
-The module boundary checks (scripts/check_boundaries.py), the libfx boundary
+The module boundary checks (scripts/check_boundaries.py), the libtx boundary
 check, the unit test shards, and the unused import check import it.
 """
 
@@ -65,7 +65,7 @@ def display(text: str) -> str:
     """`text` made safe to print to a terminal: a decoded import path and a
     path from the repository are outside text, so their control bytes and the
     bytes that are not UTF-8 are written as \\xNN and cannot drive it. This is
-    the rule of `display` in `.fx/skills/zig/scripts/zig_source.py`."""
+    the rule of `display` in `.tx/skills/zig/scripts/zig_source.py`."""
     out = []
     for ch in text:
         o = ord(ch)

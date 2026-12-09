@@ -3,10 +3,10 @@
 #
 # Usage: detect-ci-need.sh <base-revision> <head-revision>
 #
-# libfx: the SDK durable model check, four parts that run
+# libtx: the SDK durable model check, four parts that run
 # scripts/sdk-model-check.sh side by side, model-checks tests/tla/sdk/ and
-# drives libfx along its state graphs, which takes about 45 minutes in all. A
-# pull request runs it only when it touches code libfx owns: sdk/, the SDK
+# drives libtx along its state graphs, which takes about 45 minutes in all. A
+# pull request runs it only when it touches code libtx owns: sdk/, the SDK
 # models in tests/tla/sdk/, their drivers in tests/tla/drivers/*.mjs and
 # tests/tla/drivers/sdk/, the shared driver code in tests/tla/drivers/lib/,
 # the shared TLC code in tests/tla/lib/, the Node-API and WebAssembly core
@@ -16,7 +16,7 @@
 # mcp: the TLA+ MCP jobs, the engine models and driver and the host models and
 # drivers (three parts of one job: the SignIn model, the other models, and the
 # drivers), model-check tests/tla/mcp/ and tests/tla/mcp_host/ and drive the
-# MCP engine and fx along them. They run in parallel and take 7 to 28 minutes.
+# MCP engine and tx along them. They run in parallel and take 7 to 28 minutes.
 # A pull request runs them only when it touches src/mcp/,
 # src/core/mcp_host/, src/core/mcp/, src/core/shared/net_connect.zig (the
 # connect its model Connect.tla checks), those models, their drivers in
@@ -36,7 +36,7 @@
 # its accepted-input driver loads it. Files that only call into the host, such
 # as src/main.zig and src/core/tooling/tool_runtime.zig, are checked by the run
 # on main. src/acp/sessions.zig (appendMcpConfigs) is also modeled by
-# ConfigEdit.tla, but a change to it starts only the libfx and ACP jobs, not
+# ConfigEdit.tla, but a change to it starts only the libtx and ACP jobs, not
 # these MCP jobs, so when you change appendMcpConfigs, run
 # tests/tla/mcp_host/check.sh --model ConfigEdit and
 # bun test ./tests/tla/drivers/mcp_host/config-edit.test.ts by hand, or run
@@ -53,7 +53,7 @@
 #
 # subagent: the TLA+ subagent and session-write models job model-checks the
 # design configs of tests/tla/subagent/ and the session-write, live sessions,
-# and accepted-input models in tests/tla/session/, and drives a built fx along
+# and accepted-input models in tests/tla/session/, and drives a built tx along
 # them, which takes a few minutes. A pull request runs it only when it touches
 # src/core/subagent/, src/core/session/, src/core/agent/worker_runtime.zig,
 # src/core/agent/runtime/parallel_execution.zig,
@@ -67,7 +67,7 @@
 #
 # managed_execution: the TLA+ shell quiet notice model job model-checks the
 # design configs of tests/tla/managed_execution/ and drives quiet_notice.zig
-# and a built fx along the model. A pull request runs it only when it touches
+# and a built tx along the model. A pull request runs it only when it touches
 # src/core/execution/quiet_notice.zig,
 # src/core/execution/managed_execution.zig, src/tools/shell/, that model, its
 # drivers in tests/tla/drivers/managed_execution/, the shared code in
@@ -76,7 +76,7 @@
 # tests/evals/eval-helpers.ts.
 #
 # acp: the TLA+ ACP models and drivers job model-checks tests/tla/acp/ and
-# drives the built fx acp along those models. A pull request runs it only when
+# drives the built tx acp along those models. A pull request runs it only when
 # it touches src/acp/, those models, their drivers in tests/tla/drivers/acp/,
 # the code they share: tests/tla/drivers/lib/ and tests/tla/lib/, or the
 # helpers the drivers load: the fake Gateway in tests/e2e/tmux-helpers.ts,
@@ -92,7 +92,7 @@
 # as the agent loop, is checked by the run on main. Set CI_NEED_REQUESTED to a
 # reason to force every check.
 #
-# Writes libfx, mcp, transcript_window, subagent, managed_execution, and acp,
+# Writes libtx, mcp, transcript_window, subagent, managed_execution, and acp,
 # each true or false, to $GITHUB_OUTPUT and the reasons to $GITHUB_STEP_SUMMARY
 # when those files are set. Exits non-zero when either revision cannot be read,
 # so the checks fail instead of passing without having looked at the change.
@@ -106,22 +106,22 @@ fi
 base="$1"
 head="$2"
 
-libfx=false
+libtx=false
 mcp=false
 transcript_window=false
 subagent=false
 managed_execution=false
 acp=false
-libfx_reasons=()
+libtx_reasons=()
 mcp_reasons=()
 transcript_window_reasons=()
 subagent_reasons=()
 managed_execution_reasons=()
 acp_reasons=()
 
-require_libfx() {
-  libfx=true
-  libfx_reasons+=("$1")
+require_libtx() {
+  libtx=true
+  libtx_reasons+=("$1")
 }
 
 require_mcp() {
@@ -150,7 +150,7 @@ require_acp() {
 }
 
 require_all() {
-  require_libfx "$1"
+  require_libtx "$1"
   require_mcp "$1"
   require_transcript_window "$1"
   require_subagent "$1"
@@ -185,19 +185,19 @@ while IFS= read -r -d '' path; do
     build.zig | build.zig.zon)
       require_all "$path: build configuration changed" ;;
     sdk/*)
-      require_libfx "$path: libfx SDK changed" ;;
+      require_libtx "$path: libtx SDK changed" ;;
     tests/tla/sdk/* | scripts/sdk-model-check.sh)
-      require_libfx "$path: libfx model or its check changed" ;;
-    # Before the libfx drivers: in a case pattern * also matches /, so the
+      require_libtx "$path: libtx model or its check changed" ;;
+    # Before the libtx drivers: in a case pattern * also matches /, so the
     # *.mjs pattern below would take these folders' .mjs files too.
     tests/tla/drivers/mcp/* | tests/tla/drivers/mcp_host/*)
       require_mcp "$path: MCP driver changed" ;;
     tests/tla/drivers/acp/*)
       require_acp "$path: ACP driver changed" ;;
     tests/tla/drivers/sdk/*)
-      require_libfx "$path: libfx driver changed" ;;
+      require_libtx "$path: libtx driver changed" ;;
     tests/tla/drivers/lib/*)
-      require_libfx "$path: shared driver code changed"
+      require_libtx "$path: shared driver code changed"
       require_mcp "$path: shared driver code changed"
       require_transcript_window "$path: shared driver code changed"
       require_subagent "$path: shared driver code changed"
@@ -210,25 +210,25 @@ while IFS= read -r -d '' path; do
     tests/tla/drivers/transcript_window/*)
       require_transcript_window "$path: transcript window driver changed" ;;
     tests/tla/drivers/graph.mjs)
-      require_libfx "$path: shared driver code changed"
+      require_libtx "$path: shared driver code changed"
       require_transcript_window "$path: shared driver code changed"
       require_managed_execution "$path: shared driver code changed" ;;
     tests/tla/drivers/*.mjs)
       # The other drivers' folders hold other models' code.
       if [[ "${path#tests/tla/drivers/}" != */* ]]; then
-        require_libfx "$path: libfx driver changed"
+        require_libtx "$path: libtx driver changed"
       fi ;;
     src/napi_*.zig | src/wasm_core_main.zig)
-      require_libfx "$path: libfx entry point changed" ;;
+      require_libtx "$path: libtx entry point changed" ;;
     src/acp/*)
-      require_libfx "$path: code libfx owns changed"
+      require_libtx "$path: code libtx owns changed"
       require_acp "$path: ACP code changed" ;;
     # Before the src/core/hosts/* arm below, which would match this file and stop there.
     src/core/hosts/native_keychain.zig)
-      require_libfx "$path: code libfx owns changed"
+      require_libtx "$path: code libtx owns changed"
       require_mcp "$path: the keychain timeout StoreLockBudget.tla checks changed" ;;
     src/core/hosts/* | src/core/session_manager/*)
-      require_libfx "$path: code libfx owns changed" ;;
+      require_libtx "$path: code libtx owns changed" ;;
     src/mcp/* | src/core/mcp_host/* | src/core/mcp/* | src/core/shared/net_connect.zig)
       require_mcp "$path: MCP code changed" ;;
     # Each on a line of its own, so that a change to the list above never meets one to this.
@@ -253,7 +253,7 @@ while IFS= read -r -d '' path; do
     tests/tla/acp/*)
       require_acp "$path: ACP model changed" ;;
     tests/tla/lib/*)
-      require_libfx "$path: shared model-check code changed"
+      require_libtx "$path: shared model-check code changed"
       require_mcp "$path: shared model-check code changed"
       require_subagent "$path: shared model-check code changed"
       require_managed_execution "$path: shared model-check code changed"
@@ -308,7 +308,7 @@ report() {
 
 # The ${array[@]+...} form keeps an empty array from tripping set -u in bash
 # 3.2, which macOS ships.
-report libfx "$libfx" ${libfx_reasons[@]+"${libfx_reasons[@]}"}
+report libtx "$libtx" ${libtx_reasons[@]+"${libtx_reasons[@]}"}
 report MCP "$mcp" ${mcp_reasons[@]+"${mcp_reasons[@]}"}
 report "transcript window" "$transcript_window" ${transcript_window_reasons[@]+"${transcript_window_reasons[@]}"}
 report "subagent and session-write" "$subagent" ${subagent_reasons[@]+"${subagent_reasons[@]}"}
@@ -317,7 +317,7 @@ report ACP "$acp" ${acp_reasons[@]+"${acp_reasons[@]}"}
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
-    printf 'libfx=%s\n' "$libfx"
+    printf 'libtx=%s\n' "$libtx"
     printf 'mcp=%s\n' "$mcp"
     printf 'transcript_window=%s\n' "$transcript_window"
     printf 'subagent=%s\n' "$subagent"

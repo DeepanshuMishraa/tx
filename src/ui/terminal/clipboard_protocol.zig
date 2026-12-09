@@ -1,11 +1,11 @@
 //! Reads a clipboard image through the terminal with the kitty clipboard
 //! protocol, OSC 5522: https://sw.kovidgoyal.net/kitty/clipboard/
 //!
-//! fx reads the clipboard itself only in a local macOS session. Over SSH, and
-//! on Linux, only the terminal can reach the user's clipboard, so fx asks it
+//! tx reads the clipboard itself only in a local macOS session. Over SSH, and
+//! on Linux, only the terminal can reach the user's clipboard, so tx asks it
 //! for `image/png` and decodes the reply from the input stream. A DECRQM query
 //! for mode 5522 goes first, so a terminal that lacks the protocol says so at
-//! once instead of leaving fx to wait for a reply that never comes.
+//! once instead of leaving tx to wait for a reply that never comes.
 //!
 //! `theme_monitor.Monitor` sees every terminal reply first and reports where a
 //! clipboard reply starts. `Reader` then owns the packet bytes that follow and
@@ -19,7 +19,7 @@
 //! any start of two bytes or more. A stall right after a reply's ESC, or after
 //! `ESC [`, which start the Escape and arrow keys, is handled like any other
 //! partial terminal reply: after the monitor's short timeout those bytes reach
-//! fx as keys.
+//! tx as keys.
 
 const std = @import("std");
 const debug_trace = @import("../../core/shared/debug_trace.zig");
@@ -42,14 +42,14 @@ pub const max_paste_password_bytes: usize = 128;
 /// Maximum decoded MIME-list bytes accepted on a paste-event listing.
 pub const max_paste_mime_list_bytes: usize = 4096;
 
-/// The bytes fx writes to ask the terminal for the clipboard image.
+/// The bytes tx writes to ask the terminal for the clipboard image.
 pub const image_read_request = mode_query ++ packet_prefix ++ "type=read;" ++ png_mime_base64 ++ "\x1b\\";
 
-/// How long fx waits for the answer to its mode query: one round trip, which
+/// How long tx waits for the answer to its mode query: one round trip, which
 /// over SSH can take a while. A terminal that ignores DECRQM, such as tmux,
 /// is reported unsupported when it ends.
 pub const mode_report_timeout_ms: i64 = 2_000;
-/// How long fx waits for the reply once the terminal reports the protocol.
+/// How long tx waits for the reply once the terminal reports the protocol.
 /// The terminal may first ask the user to allow the read.
 pub const reply_timeout_ms: i64 = 60_000;
 /// The longest pause between two packets of one transfer.
@@ -204,7 +204,7 @@ pub const Outcome = union(enum) {
     image: std.ArrayList(u8),
     /// The clipboard holds no PNG.
     no_image,
-    /// The terminal cannot read the clipboard for fx.
+    /// The terminal cannot read the clipboard for tx.
     unsupported,
     /// The user or the system refused the read.
     denied,
@@ -212,7 +212,7 @@ pub const Outcome = union(enum) {
     busy,
     /// The terminal reported the protocol but sent no complete reply in time.
     timed_out,
-    /// The image is larger than the reader's limit, or than fx could hold.
+    /// The image is larger than the reader's limit, or than tx could hold.
     too_large,
     /// The reply broke the protocol.
     malformed,
@@ -263,7 +263,7 @@ pub const TextOutcome = union(enum) {
     text: std.ArrayList(u8),
     /// The clipboard holds no text for the requested MIME type.
     no_text,
-    /// The terminal cannot read the clipboard for fx.
+    /// The terminal cannot read the clipboard for tx.
     unsupported,
     /// The user or the system refused the read.
     denied,
@@ -271,7 +271,7 @@ pub const TextOutcome = union(enum) {
     busy,
     /// The terminal reported the protocol but sent no complete reply in time.
     timed_out,
-    /// The text is larger than the reader's limit, or than fx could hold.
+    /// The text is larger than the reader's limit, or than tx could hold.
     too_large,
     /// The reply broke the protocol.
     malformed,
@@ -784,7 +784,7 @@ pub const Reader = struct {
             }
             self.saved_awaiting_phase = null;
             self.phase = .{ .receiving = io_mod.addMillis(now_ms, transfer_idle_timeout_ms) };
-            // fx asks only for one MIME; a terminal may still send other types.
+            // tx asks only for one MIME; a terminal may still send other types.
             const mime = packet.mime orelse return;
             if (!std.mem.eql(u8, mime, mimeBase64(self.request_mime))) return;
             self.appendData(alloc, packet.payload, now_ms);

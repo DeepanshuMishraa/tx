@@ -1,5 +1,5 @@
-//! Builds the JSON fx writes to a hook's stdin, and reads what a command hook
-//! printed into the answer fx acts on.
+//! Builds the JSON tx writes to a hook's stdin, and reads what a command hook
+//! printed into the answer tx acts on.
 
 const std = @import("std");
 const event = @import("event.zig");
@@ -12,7 +12,7 @@ const Exit = struct {
     stderr: []const u8,
 };
 
-/// Builds the JSON object fx writes to a hook's stdin. The caller owns the result.
+/// Builds the JSON object tx writes to a hook's stdin. The caller owns the result.
 pub fn buildInput(alloc: std.mem.Allocator, ev: event.Event) std.mem.Allocator.Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(alloc);
     defer out.deinit();
@@ -36,10 +36,10 @@ fn writeInputObject(json: *std.json.Stringify, ev: event.Event) std.Io.Writer.Er
     try json.write(ev.scope.permission_mode);
     try json.objectField("hook_event_name");
     try json.write(ev.name.fileName());
-    try json.objectField("fx_surface");
+    try json.objectField("tx_surface");
     try json.write(@tagName(ev.scope.surface));
     if (ev.scope.turn_id) |turn| {
-        try json.objectField("fx_turn_id");
+        try json.objectField("tx_turn_id");
         try json.write(turn);
     }
     if (ev.scope.subagent_id) |subagent| {
@@ -138,7 +138,7 @@ fn exit2Answer(name: event.EventName, err: []const u8) answer.Answer {
             return .{ .decision = .deny, .reason = if (err.len > 0) err else "blocked by a hook" };
         },
         .stop, .subagent_stop => {
-            return .{ .continue_reason = if (err.len > 0) err else "A Stop hook asked fx to keep going." };
+            return .{ .continue_reason = if (err.len > 0) err else "A Stop hook asked tx to keep going." };
         },
         .post_tool_use, .post_tool_use_failure => {
             return .{ .additional_context = if (err.len > 0) err else null };
@@ -213,7 +213,7 @@ fn jsonResult(
                     if (reason) |text| a.additional_context = text;
                 },
                 .post_tool_batch => a.stop_reason = reason orelse "A hook stopped the turn.",
-                .stop, .subagent_stop => a.continue_reason = reason orelse "A Stop hook asked fx to keep going.",
+                .stop, .subagent_stop => a.continue_reason = reason orelse "A Stop hook asked tx to keep going.",
                 // A permission request takes its decision only from hookSpecificOutput.decision,
                 // so a top-level block there is ignored.
                 .permission_request => {},
@@ -359,7 +359,7 @@ fn jsonResult(
 /// The most arrays and objects one value may nest and still be stringified:
 /// std.json.Stringify asserts this depth in safe builds (its private
 /// `checked_to_fixed_depth` is 256). src/core/shared/json_depth.zig keeps the
-/// same number for the rest of fx, but the hooks engine may not import it, so
+/// same number for the rest of tx, but the hooks engine may not import it, so
 /// it keeps its own copy here.
 const stringify_max_depth: usize = 256;
 

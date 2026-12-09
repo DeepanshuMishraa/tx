@@ -18,7 +18,7 @@ const provider_set = @import("../core/gateway/provider_set.zig");
 
 const Allocator = std.mem.Allocator;
 const endpoint = "https://chatgpt.com/backend-api/codex/responses";
-const e2e_endpoint_env = "FX_TEST_OPENAI_CODEX_RESPONSES_URL";
+const e2e_endpoint_env = "TX_TEST_OPENAI_CODEX_RESPONSES_URL";
 const max_error_body_bytes: usize = 1024 * 1024;
 const max_sse_line_bytes: usize = 32 * 1024 * 1024;
 const max_sse_aggregate_bytes: usize = 64 * 1024 * 1024;
@@ -57,7 +57,7 @@ fn validateModel(model: []const u8) !void {
 }
 
 /// The capabilities every Codex provider bundle declares, in the CLI and in
-/// libfx. `buildRequest` never writes an output limit, so a resend that only
+/// libtx. `buildRequest` never writes an output limit, so a resend that only
 /// raises the limit would repeat the request. The Codex models catalog lists
 /// every model the account can use, so it checks subagent overrides.
 pub const bundle_capabilities: provider_set.Bundle.Capabilities = .{
@@ -243,7 +243,7 @@ pub fn extraHeaders(
         buf[count] = .{ .name = "chatgpt-account-id", .value = value };
         count += 1;
     }
-    buf[count] = .{ .name = "originator", .value = "fx" };
+    buf[count] = .{ .name = "originator", .value = "tx" };
     count += 1;
     buf[count] = .{ .name = "OpenAI-Beta", .value = "responses=experimental" };
     count += 1;

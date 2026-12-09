@@ -64,7 +64,7 @@ pub const Projection = struct {
                 const attempts = try std.math.add(usize, self.ids.count(), 1);
                 for (0..attempts) |attempt| {
                     var buffer: [max_id_bytes]u8 = undefined;
-                    const candidate = try fmt_rt.bufPrint(&buffer, "fx_{s}_{d}", .{ &hex, attempt });
+                    const candidate = try fmt_rt.bufPrint(&buffer, "tx_{s}_{d}", .{ &hex, attempt });
                     if (self.ids.contains(candidate)) {
                         // Opaque state may refer to an alias from an earlier request.
                         if (opaque_history) return error.ProtectedToolCallId;
@@ -118,12 +118,12 @@ pub const Conversation = struct {
     current_turn_messages: []const types.ChatMessage = &.{},
 };
 
-const fx_id_prefix = "fx_call_";
+const tx_id_prefix = "tx_call_";
 
-/// Gives each call of one reply the id it keeps in fx. A call keeps the
-/// provider's id when fx can store it and no call in the conversation, or
+/// Gives each call of one reply the id it keeps in tx. A call keeps the
+/// provider's id when tx can store it and no call in the conversation, or
 /// earlier in this reply, has it, or when it is a call from an earlier reply
-/// sent again (`sameCallAgain`); any other call gets a new `fx_call_<n>`.
+/// sent again (`sameCallAgain`); any other call gets a new `tx_call_<n>`.
 /// It borrows the conversation's messages until deinit, and owns every id it
 /// returns until then.
 pub const ReplyIds = struct {
@@ -156,7 +156,7 @@ pub const ReplyIds = struct {
         self.arena.deinit();
     }
 
-    /// The id of a call that fx runs. `source` is the id the provider sent,
+    /// The id of a call that tx runs. `source` is the id the provider sent,
     /// or null when it sent none.
     pub fn assign(self: *ReplyIds, source: ?[]const u8) std.mem.Allocator.Error![]const u8 {
         if (source) |id| {
@@ -213,7 +213,7 @@ pub const ReplyIds = struct {
         var buffer: [max_id_bytes]u8 = undefined;
         while (true) {
             // The buffer holds the prefix and the digits of any usize.
-            const candidate = std.mem.print(&buffer, fx_id_prefix ++ "{d}", .{self.next_number}) catch unreachable;
+            const candidate = std.mem.print(&buffer, tx_id_prefix ++ "{d}", .{self.next_number}) catch unreachable;
             self.next_number += 1;
             if (!self.taken.contains(candidate)) return self.take(candidate);
         }
@@ -224,7 +224,7 @@ pub const ReplyIds = struct {
 /// parse to the same JSON value (`json_comparison.serializedEqual`: any key
 /// order and whitespace, equal escapes; text that is not JSON matches only
 /// byte for byte), as sent or with an exact `{"request": ...}` wrapper taken
-/// off, as fx takes it off before it stores some calls (`tool_args.unwrapRequest`).
+/// off, as tx takes it off before it stores some calls (`tool_args.unwrapRequest`).
 fn sameArguments(arena: std.mem.Allocator, stored: []const u8, sent: []const u8) std.mem.Allocator.Error!bool {
     if (try json_comparison.serializedEqual(arena, stored, sent)) return true;
     const stored_request = try requestArguments(arena, stored);
@@ -247,7 +247,7 @@ fn requestArguments(arena: std.mem.Allocator, arguments_json: []const u8) std.me
     return try std.json.Stringify.valueAlloc(arena, std.json.Value{ .object = request }, .{});
 }
 
-/// An id fx can store and admit as a call's own: the same rules
+/// An id tx can store and admit as a call's own: the same rules
 /// `types.authoritativeToolAdmission` checks.
 fn usable(id: []const u8) bool {
     return types.ConversationIdentity.invalidReason(id) == null and

@@ -1,7 +1,7 @@
 //! When a running shell command's result asks the model to check the command,
 //! and whether a wait ended past the quiet limit after seeing the command
 //! under it. A command that prints nothing for the quiet limit may have hung,
-//! or may be a server or watcher at rest; fx never stops it and never cuts a
+//! or may be a server or watcher at rest; tx never stops it and never cuts a
 //! requested wait short for quiet, so the wait runs to its ceiling, command
 //! exit, or steering yield.
 //!
@@ -15,7 +15,7 @@ const std = @import("std");
 /// check it.
 pub const default_limit_ms: u64 = 2 * std.time.ms_per_min;
 
-/// The shortest limit `FX_TEST_SHELL_QUIET_NOTICE_MS` may set.
+/// The shortest limit `TX_TEST_SHELL_QUIET_NOTICE_MS` may set.
 pub const min_test_limit_ms: u64 = 100;
 
 /// One wait on a running command, such as an `interact` call.
@@ -124,7 +124,7 @@ pub fn poll(wait: Wait, now_ms: i64, last_output_ms: i64, limit_ms: u64) Poll {
 }
 
 /// The quiet limit: the default, or the value of
-/// `FX_TEST_SHELL_QUIET_NOTICE_MS` when it is a whole number of milliseconds
+/// `TX_TEST_SHELL_QUIET_NOTICE_MS` when it is a whole number of milliseconds
 /// from `min_test_limit_ms` to the default.
 pub fn limitFromValue(value: ?[]const u8) u64 {
     const text = value orelse return default_limit_ms;

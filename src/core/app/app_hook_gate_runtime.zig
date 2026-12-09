@@ -291,7 +291,7 @@ pub fn sameSession(taken: *const Taken, current_session: ?[]const u8) bool {
 
 const testing = std.testing;
 
-/// Approves the hook files under `home`, as `fx hook trust` does, so the check can run their hooks.
+/// Approves the hook files under `home`, as `tx hook trust` does, so the check can run their hooks.
 fn trustHooks(alloc: std.mem.Allocator, home: []const u8) !void {
     var listed = try hooks_host.folder_trust.review(alloc, .{ .home = home, .workspace_root = home });
     defer listed.deinit();
@@ -314,7 +314,7 @@ const TestHooks = struct {
         errdefer env.deinit();
         try env.put("PATH", "/usr/bin:/bin");
         var hooks: TestHooks = .{ .tmp = tmp, .home = home, .env = env };
-        try hooks.tmp.dir.createDirPath(io_mod.getIo(), ".fx");
+        try hooks.tmp.dir.createDirPath(io_mod.getIo(), ".tx");
         const file_path = try profile_paths.rootPath(alloc, home, &.{"hooks.json"});
         defer alloc.free(file_path);
         try io_mod.writeFileAtomic(alloc, file_path, text);

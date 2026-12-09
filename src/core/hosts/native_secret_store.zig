@@ -49,7 +49,7 @@ fn store(alloc: Allocator, value: []const u8) StoreError!void {
 }
 
 /// Let the platform credential store own terminal input when it supports a
-/// secure prompt, keeping plaintext out of the fx process.
+/// secure prompt, keeping plaintext out of the tx process.
 fn storeInteractive() StoreError!bool {
     if (comptime builtin.target.os.tag == .macos) {
         keychain.storeInteractive() catch |err| return writeFailed("keychain_interactive", err);
@@ -75,15 +75,15 @@ fn presenceInProfile() host.SecretStorePresence {
     var home_dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), profile_paths.rootParent(home), .{}) catch
         return .unavailable;
     defer home_dir.close(io_mod.getIo());
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .follow_symlinks = false,
     }) catch |err| return if (err == error.FileNotFound) .missing else .unavailable;
-    defer fx_dir.close(io_mod.getIo());
-    return presenceInDir(fx_dir);
+    defer tx_dir.close(io_mod.getIo());
+    return presenceInDir(tx_dir);
 }
 
-fn presenceInDir(fx_dir: std.Io.Dir) host.SecretStorePresence {
-    const stat = fx_dir.statFile(io_mod.getIo(), profile_paths.api_key_file_name, .{
+fn presenceInDir(tx_dir: std.Io.Dir) host.SecretStorePresence {
+    const stat = tx_dir.statFile(io_mod.getIo(), profile_paths.api_key_file_name, .{
         .follow_symlinks = false,
     }) catch |err| return if (err == error.FileNotFound) .missing else .unavailable;
     if (stat.kind != .file or stat.permissions.toMode() & 0o077 != 0) return .unavailable;
@@ -127,7 +127,7 @@ fn loadFromProfile(alloc: Allocator) LoadError!?[]u8 {
     };
     defer home_dir.close(io_mod.getIo());
 
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .iterate = true,
         .follow_symlinks = false,
     }) catch |err| switch (err) {
@@ -137,15 +137,15 @@ fn loadFromProfile(alloc: Allocator) LoadError!?[]u8 {
             return error.StoredKeyUnreadable;
         },
     };
-    defer fx_dir.close(io_mod.getIo());
+    defer tx_dir.close(io_mod.getIo());
 
-    return loadFromDir(alloc, &fx_dir);
+    return loadFromDir(alloc, &tx_dir);
 }
 
-fn loadFromDir(alloc: Allocator, fx_dir: *std.Io.Dir) LoadError!?[]u8 {
+fn loadFromDir(alloc: Allocator, tx_dir: *std.Io.Dir) LoadError!?[]u8 {
     // Opens only a regular file, so a FIFO or device there fails at once
     // instead of blocking the open.
-    var file = io_mod.openExistingReadOnlyRegularFile(fx_dir.*, profile_paths.api_key_file_name, .no_follow) catch |err| switch (err) {
+    var file = io_mod.openExistingReadOnlyRegularFile(tx_dir.*, profile_paths.api_key_file_name, .no_follow) catch |err| switch (err) {
         error.FileNotFound => return null,
         else => {
             debug_trace.logf("stored_key", "load failed step=open_file err={t}", .{err});
@@ -193,18 +193,18 @@ fn storeInProfile(alloc: Allocator, value: []const u8) StoreError!void {
     };
     defer home_dir.close();
 
-    var fx_dir = io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName()) catch |err| {
+    var tx_dir = io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName()) catch |err| {
         return writeFailed("open_profile", err);
     };
-    defer fx_dir.close();
+    defer tx_dir.close();
 
-    return storeInDir(alloc, &fx_dir, value);
+    return storeInDir(alloc, &tx_dir, value);
 }
 
 /// `durableReplaceVerified` creates the file at 0600 and re-stats it after the rename,
 /// so the mode this store depends on is enforced rather than assumed.
-fn storeInDir(alloc: Allocator, fx_dir: *io_mod.VerifiedDir, value: []const u8) StoreError!void {
-    io_mod.durableReplaceVerified(alloc, fx_dir, profile_paths.api_key_file_name, value) catch |err| switch (err) {
+fn storeInDir(alloc: Allocator, tx_dir: *io_mod.VerifiedDir, value: []const u8) StoreError!void {
+    io_mod.durableReplaceVerified(alloc, tx_dir, profile_paths.api_key_file_name, value) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return writeFailed("replace", err),
     };

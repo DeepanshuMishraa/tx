@@ -1,6 +1,6 @@
 //! Program Status Protocol (OSC 7501) reports for the interactive shell.
 //!
-//! fx tells the terminal whether it is idle, working, waiting on the user,
+//! tx tells the terminal whether it is idle, working, waiting on the user,
 //! finished, or failed. Terminals that do not implement the protocol ignore
 //! the sequence, so reports need no feature detection. Specification:
 //! https://www.superlogical.com/rex/docs/build/program-status
@@ -13,14 +13,14 @@ const question_prompt = @import("../../core/agent/question_prompt.zig");
 const text_utils = @import("../../core/shared/text_utils.zig");
 const types = @import("../../core/shared/types.zig");
 
-/// Removes every record on the terminal, not only fx's. fx reports on the
+/// Removes every record on the terminal, not only tx's. tx reports on the
 /// root record and on one record for each subagent while it owns the
 /// terminal, and writes this when it exits or suspends.
 pub const clear_sequence = prefix ++ "state=clear" ++ terminator;
 
 const prefix = "\x1b]7501;";
 const terminator = "\x1b\\";
-const app_name = "fx";
+const app_name = "tx";
 /// The protocol's limits: a terminal discards a report that breaks one.
 const protocol_max_message_bytes = 2048;
 const protocol_max_encoded_message_bytes = 2732;
@@ -115,7 +115,7 @@ pub const Reporter = struct {
     }
 
     /// Sends the next report even when it matches the last one, for example
-    /// after the terminal dropped fx's record while fx was suspended. A
+    /// after the terminal dropped tx's record while tx was suspended. A
     /// result that was already reported comes back as idle.
     pub fn invalidate(self: *Reporter) void {
         self.last_len = 0;
@@ -155,7 +155,7 @@ pub const Reporter = struct {
 pub const SubagentReportBuffer = [max_subagent_report_bytes]u8;
 
 /// Terminals keep at least 64 records and drop the one updated least
-/// recently to make room, so fx holds at most 63 subagent records and the
+/// recently to make room, so tx holds at most 63 subagent records and the
 /// root record is never the one dropped.
 pub const max_subagent_records = 63;
 
@@ -206,7 +206,7 @@ pub const SubagentRecord = struct {
         return writer.buffered();
     }
 
-    /// The terminal dropped every record, as when fx suspends, so the next
+    /// The terminal dropped every record, as when tx suspends, so the next
     /// report is written even when it matches the last one.
     pub fn invalidate(self: *SubagentRecord) void {
         self.last_hash = null;

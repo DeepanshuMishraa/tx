@@ -124,14 +124,14 @@ pub const Added = struct {
     /// Tools with no `name`, an empty or non-string one, or whose `inputSchema` isn't an object. Such a tool takes no
     /// name, so a later tool of the same name is kept.
     invalid: u32 = 0,
-    /// Tools whose `inputSchema` is an object and whose `name` is a string written with an escape. fx does not decode
+    /// Tools whose `inputSchema` is an object and whose `name` is a string written with an escape. tx does not decode
     /// it: a stored tool's name is a slice of the server's own bytes. Such a tool takes no name either.
     escaped_name: u32 = 0,
     /// Tools the host's reading (`Store.judge`) left out, by the reason it gave. Such a tool takes no name either.
     refused: Dropped = .{},
     /// Tools with a field written twice, `name` included: no copy of it is trusted over the other.
     repeated_field: u32 = 0,
-    /// Tools that are no JSON object, or that fx could not read for another reason.
+    /// Tools that are no JSON object, or that tx could not read for another reason.
     unreadable: u32 = 0,
     /// Tools named like one kept earlier: the first tool that passes the structure check and the host's reading wins.
     duplicate: u32 = 0,
@@ -166,7 +166,7 @@ fn isEscapedString(raw: []const u8) bool {
     return raw.len >= 2 and raw[0] == '"' and wire.plainString(raw) == null;
 }
 
-/// Why fx leaves one tool out of what a server listed. The set is closed and `words` gives each its fixed words, so
+/// Why tx leaves one tool out of what a server listed. The set is closed and `words` gives each its fixed words, so
 /// nothing the server wrote reaches a screen; the host shows them beside a server's status.
 pub const Drop = enum {
     /// No `name`, an empty one or one that is not a string, or an `inputSchema` that is not an object (`Store.addPage`).
@@ -180,9 +180,9 @@ pub const Drop = enum {
     repeated_name,
     /// An `x-mcp-header` annotation that is not valid (`Store.addPage`).
     bad_header,
-    /// A schema or another field past fx's size or nesting limits.
+    /// A schema or another field past tx's size or nesting limits.
     over_limit,
-    /// A definition fx cannot use for another reason: a field of the wrong type, a schema dialect it doesn't read.
+    /// A definition tx cannot use for another reason: a field of the wrong type, a schema dialect it doesn't read.
     unusable,
 
     pub fn words(why: Drop) []const u8 {
@@ -198,7 +198,7 @@ pub const Drop = enum {
     }
 };
 
-/// How many tools of one list fx left out, by reason. A value with no words in it: it copies like a number.
+/// How many tools of one list tx left out, by reason. A value with no words in it: it copies like a number.
 pub const Dropped = struct {
     counts: [drop_reasons]u32 = @splat(0),
 
@@ -230,7 +230,7 @@ pub const Dropped = struct {
     }
 };
 
-/// Why fx refused the server's answer to `tools/list`. The set is closed, and `words` gives each its fixed
+/// Why tx refused the server's answer to `tools/list`. The set is closed, and `words` gives each its fixed
 /// words, so nothing the server wrote reaches a screen: the host shows them beside a server's status.
 pub const Refusal = enum {
     /// A JSON-RPC error reply.
@@ -264,7 +264,7 @@ pub const Refusal = enum {
         };
     }
 
-    /// The words of a refusal, with the status number for the HTTP ones (a number fx read, never server text).
+    /// The words of a refusal, with the status number for the HTTP ones (a number tx read, never server text).
     /// They fit `text_max` bytes.
     pub fn text(refusal: Refusal, status: u16, buf: *[text_max]u8) []const u8 {
         if (status == 0) return refusal.words();
@@ -283,7 +283,7 @@ pub const Refusal = enum {
 };
 
 /// The HTTP statuses that say the server can't answer now but may later: 429 (too many requests) and 503
-/// (unavailable). `fx mcp show` names each in the words it has for them (`verbs.zig`).
+/// (unavailable). `tx mcp show` names each in the words it has for them (`verbs.zig`).
 pub const temporary_statuses = [_]u16{ 429, 503 };
 
 fn temporaryStatus(status: u16) bool {

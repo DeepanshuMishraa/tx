@@ -57,7 +57,7 @@ pub const Config = struct {
     /// `child_env` gives the command. Borrowed for the run.
     identity: child_env.Identity = .{},
     /// Variables added to the command's environment after `child_env`'s,
-    /// such as the `fx mcp call` bridge's address. Borrowed for the run.
+    /// such as the `tx mcp call` bridge's address. Borrowed for the run.
     extra_environment: []const EnvironmentVariable = &.{},
     /// Optional lifecycle hooks for the spawned command process (`pid` is valid
     /// between `on_process_started` and `on_process_exited`).
@@ -81,8 +81,8 @@ pub const CallbackProjection = enum {
     raw,
 };
 
-const command_artifact_file_prefix = "fx-command-";
-const command_artifact_fallback_dir_name = "fx-command-output";
+const command_artifact_file_prefix = "tx-command-";
+const command_artifact_fallback_dir_name = "tx-command-output";
 const command_artifact_log_suffix = ".log";
 const command_artifact_stdout_suffix = ".stdout.log";
 const command_artifact_stderr_suffix = ".stderr.log";
@@ -112,7 +112,7 @@ pub const supports_foreground_session = builtin.link_libc and
     std.process.can_replace and
     builtin.target.os.tag != .windows and
     builtin.target.os.tag != .wasi;
-const foreground_session_token = "__fx_foreground_session__";
+const foreground_session_token = "__tx_foreground_session__";
 const foreground_session_ready_byte: u8 = 0x1e;
 const foreground_session_release_byte: u8 = 0x06;
 const foreground_session_setup_timeout_ms: i64 = 5000;
@@ -136,7 +136,7 @@ const foreground_session_release_index = foreground_session_failure_nonce_hex_by
 const foreground_session_script_length_index = foreground_session_release_index + 1;
 const foreground_session_control_bytes = foreground_session_script_length_index +
     foreground_session_script_length_bytes;
-const foreground_session_replace_failure_prefix = "\x00FX_FOREGROUND_EXEC_FAILED:";
+const foreground_session_replace_failure_prefix = "\x00TX_FOREGROUND_EXEC_FAILED:";
 const foreground_session_replace_failure_marker_bytes =
     foreground_session_replace_failure_prefix.len +
     foreground_session_failure_nonce_hex_bytes + 1;
@@ -967,7 +967,7 @@ pub fn executeCommandInEnvironment(
 }
 
 /// Runs a placed command's launch text (spec L3) as `/bin/sh -c` without `-l`. The
-/// runner keeps fx's own environment: no clean start, no zsh prelude and no snapshot
+/// runner keeps tx's own environment: no clean start, no zsh prelude and no snapshot
 /// replay, so no startup file can change it.
 pub fn executeRunnerLaunch(
     cfg: Config,
@@ -1009,7 +1009,7 @@ fn approvalResetResult(
         cwd,
         .{ .exit_code = 126 },
         "",
-        "fx did not run this command: the shell startup files changed after it was approved. Request it again to ask for approval.\n",
+        "tx did not run this command: the shell startup files changed after it was approved. Request it again to ask for approval.\n",
         null,
         false,
     );
@@ -1854,7 +1854,7 @@ fn executeProcessWithDetachedSession(
 
 /// Starts `argv` in a new session through the foreground supervisor, so it
 /// has no controlling terminal: an interactive login shell can neither stop
-/// on nor draw over the terminal fx runs in. The target's stdin is empty;
+/// on nor draw over the terminal tx runs in. The target's stdin is empty;
 /// stdout and stderr are pipes. `child.stdin` stays open as the supervisor's
 /// lifeline: closing it ends the session. The caller owns the session and
 /// ends it with `finishDetachedSession`.
@@ -1923,7 +1923,7 @@ pub const DetachedSession = struct {
 
 /// Ends a live session from `spawnDetachedSession` and returns how its
 /// supervisor exited. Closing the lifeline makes the supervisor stop the
-/// target and every descendant it tracks, then exit on its own. fx does not
+/// target and every descendant it tracks, then exit on its own. tx does not
 /// signal the supervisor first: it is a child subreaper, and on gVisor
 /// killing a subreaper that still has children ends the whole sandbox. Its
 /// process group is killed only if it is still running after
@@ -2871,7 +2871,7 @@ const ProcessObserver = struct {
     fn statusFromTerm(
         term: std.process.Child.Term,
     ) command_contract.CommandStatus {
-        if (indeterminateAfterExitForced(io_mod.getenv("FX_TEST_COMMAND_INDETERMINATE_AFTER_EXIT"))) {
+        if (indeterminateAfterExitForced(io_mod.getenv("TX_TEST_COMMAND_INDETERMINATE_AFTER_EXIT"))) {
             debug_trace.logf(
                 "core",
                 "command termination became indeterminate reason=injected_after_exit",
@@ -3401,7 +3401,7 @@ fn collectSpawnedProcess(
         process_notified = false;
     }
     var output_incomplete = collected_output.output_incomplete;
-    if (outputIncompleteAfterExitForced(io_mod.getenv("FX_TEST_COMMAND_OUTPUT_INCOMPLETE_AFTER_EXIT"))) {
+    if (outputIncompleteAfterExitForced(io_mod.getenv("TX_TEST_COMMAND_OUTPUT_INCOMPLETE_AFTER_EXIT"))) {
         recordOutputDrainFailure(
             &output_incomplete,
             "injected_after_exit",
@@ -3416,14 +3416,14 @@ fn collectSpawnedProcess(
     };
 }
 
-/// Whether `raw`, the value of `FX_TEST_COMMAND_INDETERMINATE_AFTER_EXIT`,
+/// Whether `raw`, the value of `TX_TEST_COMMAND_INDETERMINATE_AFTER_EXIT`,
 /// makes a finished command's status indeterminate. Only an on value such as
 /// `1` turns it on.
 fn indeterminateAfterExitForced(raw: ?[]const u8) bool {
     return env_settings.testSwitchOn(raw);
 }
 
-/// Whether `raw`, the value of `FX_TEST_COMMAND_OUTPUT_INCOMPLETE_AFTER_EXIT`,
+/// Whether `raw`, the value of `TX_TEST_COMMAND_OUTPUT_INCOMPLETE_AFTER_EXIT`,
 /// makes a finished command's output incomplete. Only an on value such as `1`
 /// turns it on.
 fn outputIncompleteAfterExitForced(raw: ?[]const u8) bool {

@@ -1,6 +1,6 @@
-//! fx's side of the MCP engine. One thread owns the engine, which is
+//! tx's side of the MCP engine. One thread owns the engine, which is
 //! single-threaded: other threads send it requests through a queue, wake it,
-//! and read copied status snapshots. The owner turns fx's MCP config into the
+//! and read copied status snapshots. The owner turns tx's MCP config into the
 //! engine's servers (`config.zig`), keeps sign-in credentials
 //! (`credentials.zig`), and runs logins on a loopback listener (`login.zig`).
 //!
@@ -19,7 +19,7 @@ const tls_roots = @import("../shared/tls_roots.zig");
 const mcp_contract = @import("../mcp/mcp_contract.zig");
 const io_mod = @import("../shared/io.zig");
 const host_target = @import("../hosts/target.zig");
-const mods = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 const debug_trace = @import("../shared/debug_trace.zig");
 const net_proxy = @import("../shared/net_proxy.zig");
 const text_utils = @import("../shared/text_utils.zig");
@@ -50,7 +50,7 @@ const login_timeout_ms: i64 = 5 * 60 * 1000;
 const confirm_wait_ms: i64 = 45 * 1000;
 /// How long after a refused new login the saved login that the host takes back is the one from
 /// before it. The next request, status or verb takes it back within moments; a login saved by
-/// another fx after this long is a new login, and fx says so.
+/// another tx after this long is a new login, and tx says so.
 const refusal_pickup_ms: i64 = 30 * 1000;
 /// The longest the owner sleeps; a `wake` ends it sooner.
 const idle_wait_ms: u32 = 1000;
@@ -133,19 +133,19 @@ pub const Status = struct {
     version: ?[]const u8 = null,
     tools: usize = 0,
     last_error: ?[]const u8 = null,
-    /// Why fx refused the last tool list the server answered, in the words of `mcp.tools.Refusal`, which may name
-    /// the HTTP status fx read: set only for a server that is `ready`. It is no failure of the server, so
+    /// Why tx refused the last tool list the server answered, in the words of `mcp.tools.Refusal`, which may name
+    /// the HTTP status tx read: set only for a server that is `ready`. It is no failure of the server, so
     /// `last_error` stays empty. An older accepted list is still served: `tools` counts it. The engine only lends
     /// the words, so `publish` copies them into the snapshot and `statusesNow` copies them into each caller's
     /// allocator, like the other strings.
     tools_error: ?[]const u8 = null,
     /// The HTTP status behind `tools_error` when its words say the server is temporarily unavailable (429, 503), else
-    /// 0: `fx mcp show` and the `/mcp` screen say "unavailable (HTTP n)" for it. A number, so every copy carries it.
+    /// 0: `tx mcp show` and the `/mcp` screen say "unavailable (HTTP n)" for it. A number, so every copy carries it.
     tools_unavailable: u16 = 0,
     /// A `ready` server's first tool list is on its way: `tools` says 0 only because none came yet. The `/mcp` menu
     /// shows its row as loading.
     tools_pending: bool = false,
-    /// How many tools of the list fx left out of what the model gets, by reason, for a server that is `ready`: the ones
+    /// How many tools of the list tx left out of what the model gets, by reason, for a server that is `ready`: the ones
     /// the engine skipped (`mcp.tools.Store.addPage`) and the ones the host's reading refuses (`dropped_tools`). Plain
     /// counts, so every copy of a `Status` carries them as it is.
     dropped: mcp.tools.Dropped = .{},
@@ -160,7 +160,7 @@ pub const Status = struct {
     reason: login_words.Reason = .{},
     /// The variable a `missing_env` or `invalid_env` server names.
     missing: ?[]const u8 = null,
-    /// What the server told fx to tell the model about it.
+    /// What the server told tx to tell the model about it.
     instructions: ?[]const u8 = null,
 };
 
@@ -168,11 +168,11 @@ pub const Tool = struct { name: []const u8, raw: []const u8 };
 
 /// How a logout ended.
 pub const Logout = struct {
-    /// Why the saved login couldn't be removed, if it couldn't: this fx is
-    /// signed out, but every other fx, and the next one, still has it.
+    /// Why the saved login couldn't be removed, if it couldn't: this tx is
+    /// signed out, but every other tx, and the next one, still has it.
     kept: ?anyerror = null,
     revocation: Revocation = .none,
-    /// An `.unconfirmed` revocation is kept, and fx sends it again later
+    /// An `.unconfirmed` revocation is kept, and tx sends it again later
     /// (`kept_sign_outs.zig`).
     retry_later: bool = false,
 
@@ -206,16 +206,16 @@ pub const CallResult = union(enum) {
     failure: struct { code: i64, message: []const u8, data: ?[]const u8 = null },
     /// The call ended without an answer. `why`: the server's failure, when
     /// the call ended because its start failed. `too_large`: the server
-    /// answered with more than fx reads in one message, so fx kept none of
+    /// answered with more than tx reads in one message, so tx kept none of
     /// it, and restarted a stdio server or dropped an HTTP reply.
     ended: struct { outcome: engine.Outcome, maybe_ran: bool, timed_out: bool, why: ?[]const u8 = null, too_large: ?TooLarge = null },
     unknown_server,
 
-    /// What fx did with a reply larger than it reads in one message.
+    /// What tx did with a reply larger than it reads in one message.
     pub const TooLarge = enum { restarted, dropped };
 };
 
-/// A question an MCP server asks during a call, for fx's question UI.
+/// A question an MCP server asks during a call, for tx's question UI.
 pub const Question = struct {
     server: []const u8,
     /// MCP's `inputRequests` object: each key with its `elicitation/create`
@@ -258,11 +258,11 @@ pub const Notify = struct {
     notice: *const fn (context: *anyopaque, notice: Notice) void,
 };
 
-// libfx has no mods. Every `struct {}` is its own type, so the stub is named
+// libtx has no mods. Every `struct {}` is its own type, so the stub is named
 // once and every signature that passes a mod pin set or the mods root uses it.
-const LibfxNone = struct {};
-pub const ModPinsArg = if (build_options.libfx) LibfxNone else ?*mods.ModPins;
-pub const ModsRootArg = if (build_options.libfx) LibfxNone else ?[]const u8;
+const LibtxNone = struct {};
+pub const ModPinsArg = if (build_options.libtx) LibtxNone else ?*mods.ModPins;
+pub const ModsRootArg = if (build_options.libtx) LibtxNone else ?[]const u8;
 
 pub const Options = struct {
     client_version: []const u8,
@@ -274,29 +274,29 @@ pub const Options = struct {
     /// The workspace whose `.mcp.json` servers keep their own logins.
     workspace_root: []const u8 = "",
     notify: ?Notify = null,
-    /// The questions fx's UI on this surface can ask, declared to servers so
+    /// The questions tx's UI on this surface can ask, declared to servers so
     /// they only ask those.
     questions: elicitation.Capabilities = .{},
     /// Where a 2025 server's URL completions go: ACP sends the editor
     /// `elicitation/complete`.
     url_completions: ?tool_mcp_runtime.LegacyUrlCompletionSink = null,
-    /// The surface takes slash commands, as fx's shell does, so the model
+    /// The surface takes slash commands, as tx's shell does, so the model
     /// tells the user to sign in with `/mcp login NAME`, not in a terminal.
     slash_commands: bool = false,
     /// How long a server may hold nothing before it stops; 0 never.
     idle_ms: u32 = 0,
-    /// Sharing MCP servers with other fx sessions through one owner process.
+    /// Sharing MCP servers with other tx sessions through one owner process.
     /// Null runs every server here, as before.
     share: ?Share = null,
     /// Enabled mod pins held by the runtime while loaded or serving (`tests/tla/mods/ModServe.tla` ServersPinned).
-    mod_pins: ModPinsArg = if (build_options.libfx) .{} else null,
-    mods_root: ModsRootArg = if (build_options.libfx) .{} else null,
+    mod_pins: ModPinsArg = if (build_options.libtx) .{} else null,
+    mods_root: ModsRootArg = if (build_options.libtx) .{} else null,
 };
 
 /// Where this session's shared servers come from.
 pub const Share = struct {
-    /// The profile's folder: `~/.fx`, or `$FX_HOME`.
-    fx_home: []const u8,
+    /// The profile's folder: `~/.tx`, or `$TX_HOME`.
+    tx_home: []const u8,
     /// Whether this session may start an owner; a test serves one instead.
     spawn_owner: bool = true,
 };
@@ -323,7 +323,7 @@ pub const Error = Allocator.Error || error{
     /// The server already runs as many calls as its engine takes at once, so
     /// the call was not sent and can go again once one ends.
     ServerFull,
-    /// The saved sign-ins can't be read, damaged or saved by a newer fx, so a
+    /// The saved sign-ins can't be read, damaged or saved by a newer tx, so a
     /// sign-in or sign-out changes nothing.
     CredentialStoreUnreadable,
     /// Another program holds the sign-in's fixed callback port.
@@ -341,7 +341,7 @@ const PendingLogout = struct {
     kept: ?KeptSignOut = null,
 };
 
-/// A sign-out a logout kept before it sent its revocation, with this fx's
+/// A sign-out a logout kept before it sent its revocation, with this tx's
 /// lease on it (`kept_sign_outs.keep`).
 const KeptSignOut = struct {
     /// Owned by the runtime's allocator; free it with `deinit`.
@@ -382,8 +382,8 @@ const Request = struct {
     /// Set by the caller of `logout`: what a refused revocation does with its
     /// kept sign-out's lease.
     logout_failed_lease: kept_sign_outs.FailedLease = .hold,
-    /// Owner thread only: fx declined the server's question, so the call's
-    /// cancellation is fx's answer, not the user's.
+    /// Owner thread only: tx declined the server's question, so the call's
+    /// cancellation is tx's answer, not the user's.
     declined: bool = false,
     /// Owner thread only: the URLs a 2025 server's -32042 answer listed,
     /// held with the call while the user opens them and the server
@@ -406,7 +406,7 @@ const Request = struct {
         login: struct { server: []const u8, open_browser: bool },
         finish_login: struct { server: []const u8, url: []const u8 },
         logout: []const u8,
-        /// Servers that need a login take one another fx saved since.
+        /// Servers that need a login take one another tx saved since.
         pick_up,
         /// What the user answered, posted by the caller that asked. `hung_up`:
         /// the terminal hung up at this question, so the answer is the null one.
@@ -415,8 +415,8 @@ const Request = struct {
         reload: struct {
             configs: []const mcp_contract.McpServerConfig,
             inherited: *const std.process.Environ.Map,
-            mod_pins: ModPinsArg = if (build_options.libfx) .{} else null,
-            mods_root: ModsRootArg = if (build_options.libfx) .{} else null,
+            mod_pins: ModPinsArg = if (build_options.libtx) .{} else null,
+            mods_root: ModsRootArg = if (build_options.libtx) .{} else null,
         },
 
         /// Whether handling it could start a server.
@@ -613,7 +613,7 @@ pub const Runtime = struct {
     /// serving a live/retired slot (`tests/tla/mods/ModServe.tla` ServersPinned).
     pin_tracker: PinTracker = .{},
 
-    const PinTracker = if (build_options.libfx) struct {
+    const PinTracker = if (build_options.libtx) struct {
         fn deinit(_: *@This(), _: Allocator) void {}
         fn releaseAll(_: *@This(), _: Allocator, _: bool) void {}
         fn onSlotDestroyed(_: *@This(), _: Allocator, _: u64) void {}
@@ -930,11 +930,11 @@ pub const Runtime = struct {
         if (r.options.share) |share| {
             // The runtime keeps its copy of the folder: the caller's string
             // is only read while this returns.
-            r.options.share = .{ .fx_home = try arena.dupe(u8, share.fx_home), .spawn_owner = share.spawn_owner };
+            r.options.share = .{ .tx_home = try arena.dupe(u8, share.tx_home), .spawn_owner = share.spawn_owner };
             r.shared = shared_servers.Shared.init(.{
                 .io = io,
                 .gpa = gpa,
-                .fx_home = r.options.share.?.fx_home,
+                .tx_home = r.options.share.?.tx_home,
                 .spawn_owner = share.spawn_owner,
                 .ask_form = options.questions.form,
                 .ask_url = options.questions.url,
@@ -973,7 +973,7 @@ pub const Runtime = struct {
         errdefer r.pin_tracker.deinit(gpa);
         const proxies = net_proxy.proxies();
         try r.engine.init(io, gpa, .{ .context = r, .prepare_tls = &tls_roots.prepareAnyClient, .allow = allow, .log = log, .slot_destroyed = onSlotDestroyed, .proxy = .{ .http = proxies.http, .https = proxies.https, .request = net_proxy.open }, .spawner = process_door.spawner }, .{
-            .client = .{ .info = .{ .name = "fx", .version = options.client_version }, .capabilities = declaredCapabilities(options.questions) },
+            .client = .{ .info = .{ .name = "tx", .version = options.client_version }, .capabilities = declaredCapabilities(options.questions) },
             .gate = mcp.core.engine.limitsFor(options.idle_ms),
             .judge = dropped_tools.judge(&r.gpa),
         }, local_engine.items);
@@ -1148,7 +1148,7 @@ pub const Runtime = struct {
     /// `configs` and `inherited` are read only during the call. The host's
     /// lifecycle is modeled in `tests/tla/mcp_host/HostLifecycle.tla`.
     pub fn reload(r: *Runtime, configs: []const mcp_contract.McpServerConfig, inherited: *const std.process.Environ.Map) Error!Reloaded {
-        return r.reloadWithPins(configs, inherited, if (build_options.libfx) .{} else null, if (build_options.libfx) .{} else null);
+        return r.reloadWithPins(configs, inherited, if (build_options.libtx) .{} else null, if (build_options.libtx) .{} else null);
     }
 
     pub fn reloadWithPins(
@@ -1167,7 +1167,7 @@ pub const Runtime = struct {
         };
     }
 
-    /// Calls `tool` with a JSON object (or null), after fx's permission
+    /// Calls `tool` with a JSON object (or null), after tx's permission
     /// allowed it; blocks until it ends. Setting `cancel` cancels it. The
     /// server's questions go to `asker`, and are declined without one.
     pub fn call(
@@ -1215,7 +1215,7 @@ pub const Runtime = struct {
         return .{ .kept = req.logout_kept, .revocation = req.logout_revocation, .retry_later = req.logout_retry_later };
     }
 
-    /// Every server that needs a login takes one saved since by another fx,
+    /// Every server that needs a login takes one saved since by another tx,
     /// if there is one, before a status is shown.
     pub fn pickUpLogins(r: *Runtime) Error!void {
         var req: Request = .{ .kind = .pick_up, .alloc = r.gpa };
@@ -1635,7 +1635,7 @@ pub const Runtime = struct {
                 const i = r.engineServer(name) orelse return r.finish(req, .{ .failed = error.UnknownServer });
                 const s = r.resolved.servers[i];
                 if (s.transport != .http) return r.finish(req, .{ .failed = error.NotHttp });
-                // The saved login is the one every other fx uses, and another fx
+                // The saved login is the one every other tx uses, and another tx
                 // may have saved it after this one took its own: it's revoked
                 // too, or it would stay valid at the server
                 // (`tests/tla/mcp_host/SharedLogins.tla` LogoutRevokesSaved).
@@ -1674,7 +1674,7 @@ pub const Runtime = struct {
                 // The engine waits for its latest revocation only.
                 var last = &held_token;
                 if (saved) |c| if (revokes_saved and try r.engine.adoptCredential(s.name, c)) {
-                    debug_trace.logf("mcp", "MCP logout also revokes server={s} reason=another fx saved a newer login", .{s.name});
+                    debug_trace.logf("mcp", "MCP logout also revokes server={s} reason=another tx saved a newer login", .{s.name});
                     try r.engine.signOut(s.name);
                     last = &saved_token;
                 };
@@ -1791,7 +1791,7 @@ pub const Runtime = struct {
     /// couldn't (`SignInEnd`). An accepted login, and one that couldn't be
     /// checked, is saved, then reported. A refused one is forgotten with
     /// nothing saved, and the sign-in fails with the server's words, so no
-    /// other fx can take it (`tests/tla/mcp_host/SignIn.tla`
+    /// other tx can take it (`tests/tla/mcp_host/SignIn.tla`
     /// `SignedInOnlyAfterCheck`, `RefusedNeverSaved`, `NeverTakeRefused`).
     /// A 401 refuses the login whatever the refresh it started does after
     /// (`checkFailed`, the answer `refuse_unrenewed`).
@@ -1904,7 +1904,7 @@ pub const Runtime = struct {
                 // ends as any failed check does: refused when the engine holds a 401 for the token (a
                 // refresh or a retry that 401 started is still pending), else kept with a note. So a
                 // retry the server would accept, still waiting at this deadline, is refused too: the
-                // engine keeps the first 401 until a request carrying the token is answered, and fx
+                // engine keeps the first 401 until a request carrying the token is answered, and tx
                 // saves no login the server refused and has not accepted since. The person can sign
                 // in again.
                 debug_trace.logf("mcp", "MCP login check ended server={s} reason=no answer in time", .{name});
@@ -1990,7 +1990,7 @@ pub const Runtime = struct {
             .input => |q| {
                 const req = r.calls.get(q.call) orelse return r.cancelCall(q.call);
                 if (req.asker == null) {
-                    // Nobody can answer, so the call ends as one fx could not
+                    // Nobody can answer, so the call ends as one tx could not
                     // give input to: a cancel answer would let the server go on
                     // with nothing the user chose. A shared server runs in an
                     // owner that declares every question UI its sessions can
@@ -2030,22 +2030,22 @@ pub const Runtime = struct {
         };
         if (req.declined and result == .ended and result.ended.outcome == .cancelled) result.ended.outcome = .unsupported_input;
         if (i) |index| {
-            // fx dropped the reply, and a stdio server with it: the
+            // tx dropped the reply, and a stdio server with it: the
             // server didn't go away by itself.
             if (c.oversized and result == .ended) {
                 const s = r.resolved.servers[index];
                 debug_trace.logf("mcp", "MCP call reply dropped server={s} transport={s} reason=too_large", .{ s.name, @tagName(s.transport) });
                 result.ended.why = if (s.transport == .stdio)
-                    "its reply was larger than fx reads in one message, so fx restarted the server"
+                    "its reply was larger than tx reads in one message, so tx restarted the server"
                 else
-                    "its reply was larger than fx reads in one message, so fx dropped it";
+                    "its reply was larger than tx reads in one message, so tx dropped it";
                 result.ended.too_large = if (s.transport == .stdio) .restarted else .dropped;
             }
             if (result == .ended and result.ended.outcome == .transport_failed) {
                 const down = if (r.enginePhase(index)) |p| explainsFailure(p) else false;
                 if (down) result.ended.why = r.failureText(req.alloc, index) catch null;
             }
-            // The server sent something fx could not read: a 2xx body that is no JSON-RPC message,
+            // The server sent something tx could not read: a 2xx body that is no JSON-RPC message,
             // or a line that no request named, whose grace ran out. Nothing of it is logged,
             // only its length.
             if (result == .ended and result.ended.outcome == .malformed and (c.refused_body or c.refused_bytes > 0)) {
@@ -2108,7 +2108,7 @@ pub const Runtime = struct {
                     // The server wants more scopes than the new login has: it knew the token.
                     if (required.step_up) try r.concludeSignIn(i, .accepted) else return r.concludeSignIn(i, .{ .refused = reasonOf(required) });
                 }
-                // The store this fx couldn't read at the start may hold the
+                // The store this tx couldn't read at the start may hold the
                 // login: it's read again first. While it still can't be read,
                 // a sign-in couldn't be saved either, so the server is down
                 // for that reason, not waiting for a sign-in.
@@ -2478,12 +2478,12 @@ pub const Runtime = struct {
             // the store holds.
             r.flags[i].signed_in = false;
             const own = r.flags[i].tried orelse return debug_trace.logf("mcp", "MCP login dropped server={s} saved=none", .{s.name});
-            // Only this process's own login goes: one another fx saved since
+            // Only this process's own login goes: one another tx saved since
             // stays, for the next request to take.
             const removed = r.ensureCredentialStore().removeIfSame(r.gpa, s.credentialKey(), own) catch |err| {
                 return debug_trace.logf("mcp", "MCP credential not removed server={s} err={s}", .{ s.name, @errorName(err) });
             };
-            debug_trace.logf("mcp", "MCP login dropped server={s} saved={s}", .{ s.name, if (removed) "removed" else "kept, another fx saved a newer one" });
+            debug_trace.logf("mcp", "MCP login dropped server={s} saved={s}", .{ s.name, if (removed) "removed" else "kept, another tx saved a newer one" });
         }
     }
 
@@ -2668,7 +2668,7 @@ pub const Runtime = struct {
                 .outcome = .cancelled,
                 .maybe_ran = r.callSentOf(waiting.handle),
                 .timed_out = false,
-                .why = "the MCP config changed, and fx stopped the server",
+                .why = "the MCP config changed, and tx stopped the server",
             } } });
         }
         r.requeueToolWaiters(i);
@@ -2705,7 +2705,7 @@ pub const Runtime = struct {
                 k += 1;
                 continue;
             }
-            r.endHeld(req, .{ .call = .{ .ended = .{ .outcome = .cancelled, .maybe_ran = false, .timed_out = false, .why = "the MCP config changed, and fx stopped the server" } } });
+            r.endHeld(req, .{ .call = .{ .ended = .{ .outcome = .cancelled, .maybe_ran = false, .timed_out = false, .why = "the MCP config changed, and tx stopped the server" } } });
         }
         k = 0;
         while (k < r.required.items.len) {
@@ -2811,7 +2811,7 @@ pub const Runtime = struct {
         // Before the engine: the adapter's reader thread wakes it.
         if (r.shared) |*s| s.deinit();
         r.engine.deinit();
-        // A retired host was replaced while fx may stay running (including when
+        // A retired host was replaced while tx may stay running (including when
         // loadHost returns null for zero servers), so collect its dropped mod
         // versions once its servers stop (`tests/tla/mods/ModServe.tla`
         // RemovedVersionsGo, `tests/tla/mcp_host/HostSwap.tla` Destroyed).
@@ -3148,7 +3148,7 @@ pub const Runtime = struct {
         return try alloc.dupe(u8, "the server is unavailable");
     }
 
-    /// Why fx refused server `i`'s last tool list, in `alloc`: the words `Status.tools_error` has, so a screen, a
+    /// Why tx refused server `i`'s last tool list, in `alloc`: the words `Status.tools_error` has, so a screen, a
     /// status and what the model is told all give one reason. Null when it refused none.
     fn refusalText(r: *Runtime, alloc: Allocator, i: usize) Allocator.Error!?[]u8 {
         const st = r.statusOf(i) orelse return null;
@@ -3223,7 +3223,7 @@ pub const Runtime = struct {
         return out.items;
     }
 
-    /// A login saved since by another fx, taken in place of asking for one;
+    /// A login saved since by another tx, taken in place of asking for one;
     /// true when server `i` took it. One already had or tried is skipped,
     /// and so is a server signing in here.
     fn pickUpLogin(r: *Runtime, i: usize) !bool {
@@ -3234,7 +3234,7 @@ pub const Runtime = struct {
         if (!try r.takeSaved(i)) return false;
         // A new login was just refused: the saved login back in use is the one from before it.
         // That is no sign-in, and "Signed in to NAME." after "Couldn't sign in to NAME" would be
-        // false. A login another fx saved within `refusal_pickup_ms` of it is taken the same way,
+        // false. A login another tx saved within `refusal_pickup_ms` of it is taken the same way,
         // without the notice; one saved later is a new login, and is announced.
         const after_refusal = refusalRecent(r.flags[i].refused_new_ms, r.nowMs());
         r.flags[i].needs_login = false;
@@ -3245,7 +3245,7 @@ pub const Runtime = struct {
             debug_trace.logf("mcp", "MCP saved login taken again after a refused new login server={s}", .{s.name});
             return true;
         }
-        debug_trace.logf("mcp", "MCP login saved by another fx taken server={s}", .{s.name});
+        debug_trace.logf("mcp", "MCP login saved by another tx taken server={s}", .{s.name});
         r.signInEnded(.{ .signed_in = s.name }, .none);
         return true;
     }
@@ -3258,9 +3258,9 @@ pub const Runtime = struct {
         try r.tryRefresh(&r.refreshes.items[r.refreshes.items.len - 1]);
     }
 
-    /// Under the login's refresh lock, one fx refreshes it at a time: this one
-    /// takes the login another fx saved meanwhile, or refreshes its own. It
-    /// waits for as long as the fx holding the lock is still refreshing;
+    /// Under the login's refresh lock, one tx refreshes it at a time: this one
+    /// takes the login another tx saved meanwhile, or refreshes its own. It
+    /// waits for as long as the tx holding the lock is still refreshing;
     /// behind one that stopped (ctrl+z), or without the lock at all, it
     /// refreshes anyway.
     fn tryRefresh(r: *Runtime, f: *Refresh) !void {
@@ -3271,7 +3271,7 @@ pub const Runtime = struct {
                 f.lock = lock;
             } else if (!store.refreshHolderStopped(s.credentialKey(), f.started_ms, refresh_answer_ms)) {
                 return;
-            } else debug_trace.logf("mcp", "MCP refresh went ahead server={s} reason=another fx stopped refreshing started={d} at={d}", .{ s.name, f.started_ms, r.nowMs() });
+            } else debug_trace.logf("mcp", "MCP refresh went ahead server={s} reason=another tx stopped refreshing started={d} at={d}", .{ s.name, f.started_ms, r.nowMs() });
         } else |err| debug_trace.logf("mcp", "MCP refresh went ahead server={s} reason=no refresh lock err={s}", .{ s.name, @errorName(err) });
         f.sent = true;
         const saved = store.lookup(r.gpa, s.credentialKey()) catch |err| switch (err) {
@@ -3284,13 +3284,13 @@ pub const Runtime = struct {
         };
         if (saved) |c| {
             defer secret.zeroAndFree(r.gpa, c);
-            if (try r.take(f.server, c)) debug_trace.logf("mcp", "MCP refresh replaced server={s} reason=another fx refreshed", .{s.name});
+            if (try r.take(f.server, c)) debug_trace.logf("mcp", "MCP refresh replaced server={s} reason=another tx refreshed", .{s.name});
         } else if (r.flags[f.server].tried != null) {
-            // This fx's login was saved and is gone: another fx logged out of
+            // This tx's login was saved and is gone: another tx logged out of
             // it, or removed the server. Refreshing would save it back and
-            // undo that, so this fx signs out too
+            // undo that, so this tx signs out too
             // (`tests/tla/mcp_host/SharedLogins.tla` LogoutStays).
-            debug_trace.logf("mcp", "MCP login ended server={s} reason=signed out in another fx", .{s.name});
+            debug_trace.logf("mcp", "MCP login ended server={s} reason=signed out in another tx", .{s.name});
             if (f.lock) |*l| l.release();
             f.lock = null;
             try r.engine.signOut(s.name);
@@ -3332,7 +3332,7 @@ pub const Runtime = struct {
             return null;
         };
         const tokens = found orelse {
-            debug_trace.logf("mcp", "MCP sign-out not kept reason=its login has no revocation endpoint fx may use", .{});
+            debug_trace.logf("mcp", "MCP sign-out not kept reason=its login has no revocation endpoint tx may use", .{});
             return null;
         };
         const lease = kept_sign_outs.keep(r.gpa, r.ensureCredentialStore(), tokens) orelse return null;
@@ -3365,7 +3365,7 @@ pub const Runtime = struct {
         };
     }
 
-    /// The login another fx saved under server `i`'s key, given to it; false
+    /// The login another tx saved under server `i`'s key, given to it; false
     /// when there is none, it's one `i` had or tried already, or the server
     /// can't use it.
     fn takeSaved(r: *Runtime, i: usize) !bool {
@@ -3441,13 +3441,13 @@ pub const Runtime = struct {
             };
             r.flags[i].signed_in = true;
             // The login this process starts with, so a refusal removes only
-            // its own and a login another fx saves since is taken.
+            // its own and a login another tx saves since is taken.
             r.flags[i].tried = credentials.digest(credential);
         }
         r.publish() catch |err| debug_trace.logf("mcp", "MCP status not published err={s}", .{@errorName(err)});
     }
 
-    /// Permission is fx's tool admission, before the call reaches the
+    /// Permission is tx's tool admission, before the call reaches the
     /// runtime, and only the runtime calls the engine.
     fn allow(_: *anyopaque, _: []const u8, _: []const u8, _: ?[]const u8) bool {
         return true;
@@ -3503,15 +3503,15 @@ fn signInEvent(notice: Notice) ?struct { server: []const u8, kind: sign_in_event
 /// it gave some.
 fn signInFailure(buffer: []u8, why: mcp.auth.client.Failure, message: ?[]const u8) []const u8 {
     const what = switch (why) {
-        .discovery => "fx couldn't find how to sign in to it",
-        .registration => "it didn't register fx as a client; set oauth.client_id for it in mcp.json",
+        .discovery => "tx couldn't find how to sign in to it",
+        .registration => "it didn't register tx as a client; set oauth.client_id for it in mcp.json",
         .response => "the sign-in page returned an error",
         .mismatch => "the answer that came back wasn't for this sign-in",
         .redemption => "it didn't accept the sign-in",
         .cancelled => "the sign-in was cancelled",
-        .refused => "fx has tried to sign in to it too many times; restart fx to try again",
+        .refused => "tx has tried to sign in to it too many times; restart tx to try again",
         .insecure_endpoint => "its sign-in server uses plain HTTP, not HTTPS",
-        .internal_endpoint => "its sign-in server points at an internal address fx won't contact",
+        .internal_endpoint => "its sign-in server points at an internal address tx won't contact",
         .metadata_not_json => "its sign-in metadata isn't JSON",
     };
     // Every byte the terminal-safe encoding turns into a space, at either end,
@@ -3576,19 +3576,19 @@ fn refusalRecent(refused_ms: ?i64, now_ms: i64) bool {
     return now_ms - at <= refusal_pickup_ms;
 }
 
-/// The engine names why a server is down; fx says it in words. Anything else,
+/// The engine names why a server is down; tx says it in words. Anything else,
 /// such as an HTTP failure's own text, is shown as it is.
 fn describeFailure(why: []const u8) []const u8 {
     const known = [_]struct { []const u8, []const u8 }{
-        .{ "no_shared_version", "it supports no MCP version fx speaks" },
-        .{ "rejected", "it refused fx's MCP version" },
+        .{ "no_shared_version", "it supports no MCP version tx speaks" },
+        .{ "rejected", "it refused tx's MCP version" },
         .{ "went_quiet", "it stopped answering while starting" },
-        .{ "unsupported_version", "it answered with an MCP version fx doesn't support (fx speaks 2025-03-26 and newer)" },
-        .{ "initialize_failed", "it refused or never answered fx's initialize request" },
+        .{ "unsupported_version", "it answered with an MCP version tx doesn't support (tx speaks 2025-03-26 and newer)" },
+        .{ "initialize_failed", "it refused or never answered tx's initialize request" },
         .{ "session", "its session ended" },
-        .{ "initialized_timed_out", "it never answered fx's initialized notification" },
+        .{ "initialized_timed_out", "it never answered tx's initialized notification" },
         .{ "needs_auth", "it needs a login" },
-        .{ "auth_unavailable", "its login couldn't be renewed: the sign-in server didn't answer; fx tries again" },
+        .{ "auth_unavailable", "its login couldn't be renewed: the sign-in server didn't answer; tx tries again" },
         .{ "process", "its process exited" },
         .{ "FileNotFound", "its command was not found" },
         .{ "AccessDenied", "its command could not be run (permission denied)" },
@@ -3671,12 +3671,12 @@ fn copyInto(bytes: []u8, at: *usize, from: []const u8) []const u8 {
     return out;
 }
 
-/// A held call that ended with its -32042 answer because fx failed at `step`.
+/// A held call that ended with its -32042 answer because tx failed at `step`.
 fn logUrlCallEnded(server: []const u8, step: []const u8, err: anyerror) void {
     debug_trace.logf("mcp", "MCP URL call ended server={s} step={s} err={s}", .{ server, step, @errorName(err) });
 }
 
-/// The user's choice for a held call's `n` URLs, from fx's `inputResponses`
+/// The user's choice for a held call's `n` URLs, from tx's `inputResponses`
 /// object: accepted only when every URL was.
 fn urlChoice(a: Allocator, json: ?[]const u8, n: usize) enum { accepted, declined, cancelled } {
     const answers = std.json.parseFromSliceLeaky(std.json.Value, a, json orelse return .cancelled, .{ .parse_numbers = false }) catch return .cancelled;
@@ -3693,7 +3693,7 @@ fn urlChoice(a: Allocator, json: ?[]const u8, n: usize) enum { accepted, decline
     return if (declined) .declined else .accepted;
 }
 
-/// A 2025 elicitation's answer from fx's `inputResponses` object.
+/// A 2025 elicitation's answer from tx's `inputResponses` object.
 fn elicitAnswer(a: Allocator, json: ?[]const u8) ?mcp.elicitation.Answer {
     const answers = std.json.parseFromSliceLeaky(std.json.Value, a, json orelse return null, .{ .parse_numbers = false }) catch return null;
     if (answers != .object) return null;
@@ -3727,7 +3727,7 @@ const data_parse_max = 2 * data_cap;
 const data_hold_max = 2 * data_cap;
 /// Data nested deeper than this is left out: `std.json` keeps the nesting of what it
 /// writes in a stack of 256 levels and core writes the data again, so the 2,000
-/// levels the engine reads would crash fx.
+/// levels the engine reads would crash tx.
 const data_depth_max = 128;
 
 /// The host's copy of a server's error data, bounded as `data_cap` says and

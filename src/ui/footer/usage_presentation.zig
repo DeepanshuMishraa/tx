@@ -397,7 +397,7 @@ fn appendCells(alloc: Allocator, row: *std.ArrayList(u8), cells: []const Cell, k
 }
 
 /// Model names and labels come from the network and the credential: keep
-/// them on one line, and show `?` for anything fx would escape on a terminal
+/// them on one line, and show `?` for anything tx would escape on a terminal
 /// (control bytes, C1 controls, bidi and zero-width characters, invalid
 /// UTF-8). Cuts only between characters, so `buf` always holds whole ones.
 fn safeText(buf: []u8, text: []const u8) []const u8 {
@@ -610,7 +610,7 @@ fn headingLeft(buf: []u8, p: Projection) []const u8 {
     const s = p.snapshot orelse return "AI Gateway";
     if (s.status == .unavailable) return switch (s.status.unavailable) {
         .no_gateway_sign_in => "not signed in to AI Gateway",
-        .no_team => "fx login has no team",
+        .no_team => "tx login has no team",
         .unsupported_provider => "this provider's usage isn't shown yet",
         .refresh_needed => "the sign-in needs a refresh",
     };

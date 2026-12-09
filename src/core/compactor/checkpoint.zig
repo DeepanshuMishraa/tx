@@ -22,7 +22,7 @@ const json_decode = @import("../shared/json_decode.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const marker = "fx-compactor-v1\n";
+pub const marker = "tx-compactor-v1\n";
 /// How checkpoints written by the previous compactor begin.
 const legacy_handoff_open = "<context_handoff>";
 
@@ -156,7 +156,7 @@ pub const Payload = struct {
     /// wrote one: requests to that model send it in place of the compacted
     /// turns, and requests to any other model read the rest of this payload.
     provider: ?ProviderBlock = null,
-    /// The runtime context the requests after fx's own summary are sent
+    /// The runtime context the requests after tx's own summary are sent
     /// with, one system message text each, when the summary starts a new
     /// copy. Later requests send it unchanged, so nothing after the summary
     /// changes (D94). Empty when the copy is kept elsewhere: in `provider`'s
@@ -165,7 +165,7 @@ pub const Payload = struct {
     /// The toolbox menu the conversation sent before this compaction, which
     /// every later request sends unchanged (D103,
     /// `tests/tla/toolbox/Toolbox.tla` MenuFixed). Null in checkpoints written
-    /// before it, and for a conversation that sent none; an older fx ignores
+    /// before it, and for a conversation that sent none; an older tx ignores
     /// it.
     toolbox_menu: ?ToolboxMenu = null,
 };
@@ -199,7 +199,7 @@ pub const ProviderBlock = struct {
     /// The reply's parts as its provider replay records them.
     parts_json: []const u8,
     /// How many whole turns the compaction kept right after the block. Their
-    /// reasoning from any other model goes as text: that model reads fx's
+    /// reasoning from any other model goes as text: that model reads tx's
     /// summary in place of the block, so the reasoning would follow a prefix
     /// it was never written after (ProviderCompaction.tla KeptAfterBlock).
     kept_turns: usize = 0,
@@ -213,7 +213,7 @@ pub const ProviderBlock = struct {
     reasoning_anchor: ?[]const u8 = null,
 
     /// Leaves out an absent anchor, so a block without one keeps the bytes an
-    /// fx from before anchors wrote.
+    /// tx from before anchors wrote.
     pub fn jsonStringify(self: ProviderBlock, writer: anytype) !void {
         try writer.beginObject();
         inline for (.{ "provider", "model", "text", "parts_json", "kept_turns", "runtime_context" }) |name| {
@@ -228,14 +228,14 @@ pub const ProviderBlock = struct {
     }
 };
 
-/// The provider block a checkpoint holds, or null for fx's own summary.
+/// The provider block a checkpoint holds, or null for tx's own summary.
 pub fn providerBlock(arena: Allocator, summary: []const u8) Allocator.Error!?ProviderBlock {
     const payload = try parse(arena, summary) orelse return null;
     return payload.provider;
 }
 
 /// The runtime context a checkpoint keeps for the requests after it: its
-/// provider block's, or the one fx's own summary saved. Empty when it keeps
+/// provider block's, or the one tx's own summary saved. Empty when it keeps
 /// none, as in a checkpoint written before either field. `arena` owns the
 /// result.
 pub fn savedRuntimeContext(arena: Allocator, summary: []const u8) Allocator.Error![]const []const u8 {
@@ -288,14 +288,14 @@ pub fn replacesPriorContext(summary: []const u8) bool {
 
 /// Checkpoints written by the previous compactor name a state file in the
 /// session's tool-results store that holds the user messages word for word
-/// and the summary, as `fx-compaction-state-v1 <handle> <bytes> <sha256>`.
+/// and the summary, as `tx-compaction-state-v1 <handle> <bytes> <sha256>`.
 pub const LegacyStateRef = struct {
     handle: []const u8,
     bytes: usize,
     sha256: [32]u8,
 };
 
-const legacy_state_tag = "fx-compaction-state-v1 ";
+const legacy_state_tag = "tx-compaction-state-v1 ";
 
 /// The state file named by an older checkpoint, if it names one.
 pub fn legacyStateRef(summary: []const u8) ?LegacyStateRef {
@@ -346,7 +346,7 @@ pub fn parseLegacyState(arena: Allocator, ref: LegacyStateRef, bytes: []const u8
 pub fn parse(arena: Allocator, summary: []const u8) Allocator.Error!?Payload {
     if (!isPayload(summary)) return null;
     // `encode` writes every text as a JSON string: each is UTF-8, cut only at
-    // a character boundary, so text saved as an array of numbers is not fx's.
+    // a character boundary, so text saved as an array of numbers is not tx's.
     const payload = json_decode.text_only.parseFromSliceLeaky(Payload, arena, summary[marker.len..], .{
         .allocate = .alloc_always,
         .ignore_unknown_fields = true,

@@ -1,4 +1,4 @@
-//! Saves each auto-mode safety review request and the reviewer's answer on this machine when FX_DEBUG_REVIEW_RECORD=1, so real reviews can be replayed. WebAssembly builds never record, so this code is compiled out there. fx never reads or uploads these files. They hold the exact request, which can include the action's full text and the tool results the reviewer saw.
+//! Saves each auto-mode safety review request and the reviewer's answer on this machine when TX_DEBUG_REVIEW_RECORD=1, so real reviews can be replayed. WebAssembly builds never record, so this code is compiled out there. tx never reads or uploads these files. They hold the exact request, which can include the action's full text and the tool results the reviewer saw.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -19,7 +19,7 @@ pub const Send = struct {
     review: []const u8,
     /// The reviewer model the request was sent to.
     model: []const u8,
-    /// The exact request body fx sent.
+    /// The exact request body tx sent.
     payload: []const u8,
     /// The send's outcome name, such as `answered` or `timed_out`.
     result: []const u8,
@@ -47,10 +47,10 @@ const format_version: u8 = 1;
 
 var write_mutex: std.Io.Mutex = .init;
 
-/// Whether `FX_DEBUG_REVIEW_RECORD` turns recording on. Only the exact value `1` does.
+/// Whether `TX_DEBUG_REVIEW_RECORD` turns recording on. Only the exact value `1` does.
 pub fn enabled() bool {
     if (comptime host_target.is_wasm) return false;
-    return isOn(io_mod.getenv("FX_DEBUG_REVIEW_RECORD"));
+    return isOn(io_mod.getenv("TX_DEBUG_REVIEW_RECORD"));
 }
 
 fn isOn(value: ?[]const u8) bool {

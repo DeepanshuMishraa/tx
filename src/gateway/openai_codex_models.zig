@@ -17,7 +17,7 @@ const max_model_id_bytes: usize = durable_model.max_bytes;
 pub const max_catalog_bytes: usize = 4 * 1024 * 1024;
 const fetch_timeout_ms: i64 = 30_000;
 const default_models_endpoint = "https://chatgpt.com/backend-api/codex/models";
-const e2e_models_endpoint_env = "FX_TEST_OPENAI_CODEX_MODELS_URL";
+const e2e_models_endpoint_env = "TX_TEST_OPENAI_CODEX_MODELS_URL";
 
 pub const reviewer_model = "gpt-5.6-luna";
 /// Title generation tracks the smallest catalog-backed fast model
@@ -191,7 +191,7 @@ const FetchOperation = struct {
             extra_headers[extra_len] = .{ .name = "chatgpt-account-id", .value = account_id };
             extra_len += 1;
         }
-        extra_headers[extra_len] = .{ .name = "originator", .value = "fx" };
+        extra_headers[extra_len] = .{ .name = "originator", .value = "tx" };
         extra_len += 1;
         extra_headers[extra_len] = .{ .name = "accept", .value = "application/json" };
         extra_len += 1;

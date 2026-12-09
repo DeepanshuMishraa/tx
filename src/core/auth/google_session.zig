@@ -4,10 +4,10 @@
 //! `subscription_session.Store` hardcodes a single-account profile-file JSON
 //! schema and millisecond deadlines, whereas Google plan logins store a
 //! multi-account map keyed by `sub` with DPoP keys and nonces, use second
-//! deadlines, and live in the macOS Keychain (`FX_GOOGLE_SESSION_V1`) when
+//! deadlines, and live in the macOS Keychain (`TX_GOOGLE_SESSION_V1`) when
 //! enabled with a private `google-auth.json` fallback. This module reuses
 //! `leased_lock`, `session_presence`, `io_mod.durableReplaceVerified`, and
-//! `subscription_session.openExistingPrivateFxDir`.
+//! `subscription_session.openExistingPrivateTxDir`.
 //!
 //! Concurrency follows Design A (`tests/tla/gemini_auth/GeminiDpopRefresh.tla`):
 //! `beginMutation` takes `google-auth.lock` and reads the saved record inside
@@ -343,7 +343,7 @@ pub fn requireSignInStorage() error{CredentialStorageUnavailable}!void {
 }
 
 pub const Mutation = struct {
-    fx_dir: io_mod.VerifiedDir,
+    tx_dir: io_mod.VerifiedDir,
     lock: io_mod.TimedAdvisoryLock,
     stamp_ms: i64,
     backend: StorageBackend,
@@ -359,7 +359,7 @@ pub const Mutation = struct {
         if (self.record) |*record| record.deinit(alloc);
         debug_trace.logf("auth", "Google login lock released stamp={d} at={d}", .{ self.stamp_ms, io_mod.awakeMilliTimestamp() });
         self.lock.release();
-        self.fx_dir.close();
+        self.tx_dir.close();
         self.* = undefined;
     }
 
@@ -369,7 +369,7 @@ pub const Mutation = struct {
         defer secret.zeroAndFree(alloc, text);
         switch (self.backend) {
             .macos_keychain => try publishAndVerifyKeychain(alloc, self.stamped(), text),
-            .profile_file => try io_mod.durableReplaceVerified(alloc, &self.fx_dir, auth_file_name, text),
+            .profile_file => try io_mod.durableReplaceVerified(alloc, &self.tx_dir, auth_file_name, text),
         }
     }
 
@@ -380,11 +380,11 @@ pub const Mutation = struct {
                 return if (deleted) .deleted else .missing;
             },
             .profile_file => {
-                self.fx_dir.dir.deleteFile(io_mod.getIo(), auth_file_name) catch |err| switch (err) {
+                self.tx_dir.dir.deleteFile(io_mod.getIo(), auth_file_name) catch |err| switch (err) {
                     error.FileNotFound => return .missing,
                     else => return err,
                 };
-                io_mod.syncVerifiedDir(self.fx_dir.dir) catch return .deleted_not_durable;
+                io_mod.syncVerifiedDir(self.tx_dir.dir) catch return .deleted_not_durable;
                 return .deleted;
             },
         }
@@ -437,7 +437,7 @@ fn loadProfileFile(alloc: Allocator) !?Record {
     };
     defer home_dir.close(io_mod.getIo());
 
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .iterate = true,
         .follow_symlinks = false,
     }) catch |err| {
@@ -447,8 +447,8 @@ fn loadProfileFile(alloc: Allocator) !?Record {
         if (err == error.FileNotFound) return null;
         return session_presence.storageError(auth_file_name, err);
     };
-    defer fx_dir.close(io_mod.getIo());
-    return loadFromDir(alloc, &fx_dir);
+    defer tx_dir.close(io_mod.getIo());
+    return loadFromDir(alloc, &tx_dir);
 }
 
 /// Loads only the active account for a request, zeroing and freeing any other
@@ -459,7 +459,7 @@ pub fn loadActiveAccount(alloc: Allocator) !?Account {
     return record.takeActiveAccount(alloc);
 }
 
-fn openPrivateFxDir(create: bool) !?io_mod.VerifiedDir {
+fn openPrivateTxDir(create: bool) !?io_mod.VerifiedDir {
     const home = io_mod.homeDir() orelse return error.HomeNotSet;
     var home_dir = io_mod.VerifiedDir{
         .dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), profile_paths.rootParent(home), .{ .iterate = true }) catch |err| {
@@ -473,7 +473,7 @@ fn openPrivateFxDir(create: bool) !?io_mod.VerifiedDir {
             return session_presence.storageError(auth_file_name, err);
         };
     }
-    return subscription_session.openExistingPrivateFxDir(&home_dir) catch |err| switch (err) {
+    return subscription_session.openExistingPrivateTxDir(&home_dir) catch |err| switch (err) {
         error.FileNotFound => return null,
         else => return session_presence.storageError(auth_file_name, err),
     };
@@ -484,17 +484,17 @@ fn openPrivateFxDir(create: bool) !?io_mod.VerifiedDir {
 /// holding both. Caller frees with `deinit`.
 pub fn beginMutation(alloc: Allocator) !Mutation {
     if (comptime host_target.is_wasm) return error.CredentialStorageUnavailable;
-    const fx_dir = (try openPrivateFxDir(true)).?;
-    return lockAndReadMutation(alloc, fx_dir, mutation_lock_wait_ms, .{}, storageBackend(), native_keychain_backend);
+    const tx_dir = (try openPrivateTxDir(true)).?;
+    return lockAndReadMutation(alloc, tx_dir, mutation_lock_wait_ms, .{}, storageBackend(), native_keychain_backend);
 }
 
 /// Like `beginMutation`, except on profile-file storage it returns null without
-/// creating `~/.fx` when the profile folder does not exist yet.
+/// creating `~/.tx` when the profile folder does not exist yet.
 pub fn beginExistingMutation(alloc: Allocator) !?Mutation {
     if (comptime host_target.is_wasm) return null;
     const backend = storageBackend();
-    const fx_dir = (try openPrivateFxDir(backend == .macos_keychain)) orelse return null;
-    return try lockAndReadMutation(alloc, fx_dir, mutation_lock_wait_ms, .{}, backend, native_keychain_backend);
+    const tx_dir = (try openPrivateTxDir(backend == .macos_keychain)) orelse return null;
+    return try lockAndReadMutation(alloc, tx_dir, mutation_lock_wait_ms, .{}, backend, native_keychain_backend);
 }
 
 /// Removes `sub` from the saved Google accounts under `google-auth.lock`,
@@ -513,17 +513,17 @@ pub fn signOutOnDevice(alloc: Allocator, sub: []const u8) !bool {
 }
 
 fn lockMutation(
-    open_fx_dir: io_mod.VerifiedDir,
+    open_tx_dir: io_mod.VerifiedDir,
     wait_ms: i64,
     ops: io_mod.LockOps,
     backend: StorageBackend,
     keychain: KeychainBackend,
 ) !Mutation {
-    var fx_dir = open_fx_dir;
-    errdefer fx_dir.close();
+    var tx_dir = open_tx_dir;
+    errdefer tx_dir.close();
 
     const taken = leased_lock.acquire(
-        &fx_dir,
+        &tx_dir,
         lock_file_name,
         io_mod.awakeMilliTimestamp(),
         wait_ms,
@@ -533,7 +533,7 @@ fn lockMutation(
     ) catch |err| return session_presence.storageError(auth_file_name, err);
 
     return .{
-        .fx_dir = fx_dir,
+        .tx_dir = tx_dir,
         .lock = taken.lock,
         .stamp_ms = taken.stamp_ms,
         .backend = backend,
@@ -544,17 +544,17 @@ fn lockMutation(
 
 fn lockAndReadMutation(
     alloc: Allocator,
-    open_fx_dir: io_mod.VerifiedDir,
+    open_tx_dir: io_mod.VerifiedDir,
     wait_ms: i64,
     ops: io_mod.LockOps,
     backend: StorageBackend,
     keychain: KeychainBackend,
 ) !Mutation {
-    var mutation = try lockMutation(open_fx_dir, wait_ms, ops, backend, keychain);
+    var mutation = try lockMutation(open_tx_dir, wait_ms, ops, backend, keychain);
     errdefer mutation.deinit(alloc);
 
     mutation.record = switch (backend) {
-        .profile_file => try loadFromDir(alloc, &mutation.fx_dir.dir),
+        .profile_file => try loadFromDir(alloc, &mutation.tx_dir.dir),
         .macos_keychain => try loadFromKeychain(alloc, mutation.stamped()),
     };
     return mutation;
@@ -570,11 +570,11 @@ fn loadKeychain(alloc: Allocator, keychain: KeychainBackend) !?Record {
     };
     defer home_dir.close();
 
-    const fx_dir = subscription_session.openExistingPrivateFxDir(&home_dir) catch |err| switch (err) {
+    const tx_dir = subscription_session.openExistingPrivateTxDir(&home_dir) catch |err| switch (err) {
         error.FileNotFound => return loadFromKeychain(alloc, keychain),
         else => return session_presence.storageError(auth_file_name, err),
     };
-    var mutation = lockAndReadMutation(alloc, fx_dir, 0, .{}, .macos_keychain, keychain) catch |err| {
+    var mutation = lockAndReadMutation(alloc, tx_dir, 0, .{}, .macos_keychain, keychain) catch |err| {
         if (err == error.LockBusy) {
             debug_trace.logf("auth", "Google session load read without lock reason=lock_busy", .{});
             return loadFromKeychain(alloc, keychain);
@@ -598,8 +598,8 @@ fn loadFromKeychain(alloc: Allocator, keychain: KeychainBackend) !?Record {
     return try parseLoaded(alloc, "keychain", bytes);
 }
 
-fn loadFromDir(alloc: Allocator, fx_dir: *std.Io.Dir) !?Record {
-    var current = (session_presence.openCurrent(fx_dir.*, auth_file_name) catch |err| {
+fn loadFromDir(alloc: Allocator, tx_dir: *std.Io.Dir) !?Record {
+    var current = (session_presence.openCurrent(tx_dir.*, auth_file_name) catch |err| {
         debug_trace.logf("auth", "Google session load failed step=open_file err={t}", .{err});
         return session_presence.storageError(auth_file_name, err);
     }) orelse return null;
@@ -698,8 +698,8 @@ pub fn parse(alloc: Allocator, bytes: []const u8) ParseError!Record {
     var arena: std.heap.ArenaAllocator = .init(alloc);
     defer arena.deinit();
 
-    // fx writes every field as a JSON string, after `validateAccountInput`
-    // checks it is text, so one saved as an array of numbers is not fx's.
+    // tx writes every field as a JSON string, after `validateAccountInput`
+    // checks it is text, so one saved as an array of numbers is not tx's.
     const parsed = json_decode.text_only.parseFromSliceLeaky(JsonRecord, arena.allocator(), bytes, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {
@@ -868,7 +868,7 @@ const TestEnv = struct {
         errdefer alloc.free(self.home);
         self.map = std.process.Environ.Map.init(alloc);
         errdefer self.map.deinit();
-        try self.map.put("FX_DISABLE_KEYCHAIN", "1");
+        try self.map.put("TX_DISABLE_KEYCHAIN", "1");
         try self.map.put("HOME", self.home);
         io_mod.setEnvironMap(&self.map);
         return self;

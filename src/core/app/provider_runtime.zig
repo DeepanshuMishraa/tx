@@ -102,7 +102,7 @@ pub fn modelOf(app: anytype, agent: anytype) []const u8 {
     @compileError("app must own provider_selection");
 }
 
-/// Whether `agent` runs the model `--model`, `--provider`, or `FX_MODEL`
+/// Whether `agent` runs the model `--model`, `--provider`, or `TX_MODEL`
 /// chose for this run, not one picked since with `/model`.
 pub fn runsProcessModel(app: anytype, agent: anytype) bool {
     const App = @TypeOf(app.*);

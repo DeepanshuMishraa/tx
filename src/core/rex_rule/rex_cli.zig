@@ -63,7 +63,7 @@ pub const Cli = struct {
             if (self.cancel.load(.acquire)) return false;
             if (remaining == 0) return true;
             const step: u64 = @min(remaining, poll_step_ms);
-            // Rex reads fx's report on its own schedule and sends no event, so fx waits
+            // Rex reads tx's report on its own schedule and sends no event, so tx waits
             // between asks, in short steps so a cancel at exit stops it at once.
             io_mod.sleep(step * std.time.ns_per_ms);
             remaining -= step;

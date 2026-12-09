@@ -44,7 +44,7 @@ pub const ToolboxMenu = struct {
     }
 
     /// Keeps `text`, a lead and a menu as `get` returned them, listing
-    /// entries whose hash is `entries_hash`. Text larger than any menu fx
+    /// entries whose hash is `entries_hash`. Text larger than any menu tx
     /// renders, which only a damaged session holds, is left out and the menu
     /// stays unset.
     fn keepSaved(self: *ToolboxMenu, alloc: Allocator, text: []const u8, entries_hash: u64) Allocator.Error!void {
@@ -352,7 +352,7 @@ pub const Agent = struct {
     }
 
     /// Whether a saved estimate measured the conversation after the newest
-    /// compaction. Its count says so exactly. One an older fx saved has no
+    /// compaction. Its count says so exactly. One an older tx saved has no
     /// count, so its turn decides: a turn the summary kept was measured
     /// before it, and a compaction earlier in the same turn clears what came
     /// before it (`restoreCalibrationFromCalls`).

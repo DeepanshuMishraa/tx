@@ -63,7 +63,7 @@ pub fn rows(alloc: Allocator, snapshot: Value) ![]Row {
     return out;
 }
 
-/// Reads the snapshot from the local T3 server (or `FX_T3_URL`) and prints
+/// Reads the snapshot from the local T3 server (or `TX_T3_URL`) and prints
 /// the rows as JSON. On failure, prints what went wrong and what to do.
 pub fn run(alloc: Allocator, io: std.Io) !void {
     var arena_state = std.heap.ArenaAllocator.init(alloc);
@@ -84,7 +84,7 @@ pub fn run(alloc: Allocator, io: std.Io) !void {
 fn read(arena: Allocator, io: std.Io) !Value {
     var client: std.http.Client = .{ .allocator = arena, .io = io };
     defer client.deinit();
-    const endpoint = try connection.read(arena, &client, io_mod.getenv("FX_T3_URL") orelse "", io_mod.getenv("FX_T3_TOKEN_FILE") orelse "");
+    const endpoint = try connection.read(arena, &client, io_mod.getenv("TX_T3_URL") orelse "", io_mod.getenv("TX_T3_TOKEN_FILE") orelse "");
     defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
     var exchange = try rpc.Exchange.open(&client, endpoint, .threads, @as(struct {}, .{}));
     defer exchange.deinit();

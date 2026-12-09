@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Find the libfx package sizes measured on the base of a pull request or a
+# Find the libtx package sizes measured on the base of a pull request or a
 # merge queue commit, for sdk/tests/test-package-size.mjs --base.
 #
 # Usage: sdk-package-size-base.sh <out-file>

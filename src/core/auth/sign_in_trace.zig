@@ -1,9 +1,9 @@
 //! Bounded, always-on sign-in breadcrumbs for the user-initiated `/trace`
-//! report: each wait for the fx login's `auth.lock`, each refresh of the
+//! report: each wait for the tx login's `auth.lock`, each refresh of the
 //! saved login and its request to the issuer, each prompt that stopped for
-//! its credential, and each team list with the teams fx cannot use and the
+//! its credential, and each team list with the teams tx cannot use and the
 //! team sign-ins it started. A shared trace then shows why a prompt waits for a
-//! sign-in even when FX_TRACE is off. Callers supply enum and error names,
+//! sign-in even when TX_TRACE is off. Callers supply enum and error names,
 //! counts, and durations only, never a token, an account, or a prompt. A
 //! second ring keeps only the newest failed events, so a failure stays in the
 //! report however many successful events come after it.
@@ -18,10 +18,10 @@ pub const failure_ring_capacity = 32;
 const max_detail_bytes = 256;
 
 pub const Kind = enum {
-    /// A wait for the fx login's `auth.lock`, which every fx process that
+    /// A wait for the tx login's `auth.lock`, which every tx process that
     /// shares the login takes before it reads, refreshes, or saves it.
     lock_wait,
-    /// One refresh of the saved fx login, from taking the lock to its result.
+    /// One refresh of the saved tx login, from taking the lock to its result.
     refresh,
     /// The request to the issuer inside a refresh.
     issuer,
@@ -29,7 +29,7 @@ pub const Kind = enum {
     prompt,
     /// A loaded team list: how many teams, pages, and `limited` teams.
     team_list,
-    /// A team fx cannot use as it is, with why (`team_readiness`).
+    /// A team tx cannot use as it is, with why (`team_readiness`).
     team_check,
     /// A step-up sign-in for one team, and how it ended.
     team_sso,

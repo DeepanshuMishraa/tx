@@ -1,4 +1,4 @@
-//! The built-in remote runner's process, `fx __fx_runner__ run …` (spec 3.5,
+//! The built-in remote runner's process, `tx __tx_runner__ run …` (spec 3.5,
 //! L1 to L7). Block 5e2 has the command line, the contract (N12), the login
 //! check (V1, N10), the push (V2 to V5), the extend before exec (V12), and the
 //! exec with its reattach and stop (V6 to V10). Outside this folder, code imports
@@ -18,7 +18,7 @@ const debug_trace = @import("../shared/debug_trace.zig");
 const command_specs = @import("../slash_commands/command_specs.zig");
 
 /// The word after the binary name that selects this process (L4).
-pub const subcommand = "__fx_runner__";
+pub const subcommand = "__tx_runner__";
 /// The only contract this runner speaks (L1). Any other value gives N12.
 pub const contract_version = "1";
 /// Every refusal exits with this code: the command did not run (L6).
@@ -34,7 +34,7 @@ const repo_key_bytes: usize = 16;
 
 const Allocator = std.mem.Allocator;
 
-/// The options of L1, read through `cli_flags`: one list, one parser (fx-cli-shape). Each
+/// The options of L1, read through `cli_flags`: one list, one parser (tx-cli-shape). Each
 /// flag maps to a `Flag` field, and `flag_ids` fails to compile when the two differ. The
 /// runner's grammar is internal: the host writes it, and only the runner reads it.
 const runner_options = command_specs.packOptions(&.{
@@ -350,14 +350,14 @@ pub fn decide(arena: Allocator, args: []const []const u8, inputs: Inputs) !Decis
 
 fn refusalLine(arena: Allocator, refusal: Refusal) Allocator.Error![]const u8 {
     return switch (refusal) {
-        .contract => "fx: did not run: fx was updated while this session ran. Run the command again.\n",
-        .bad_arguments => |detail| try fmt_rt.allocPrint(arena, "fx: did not run: the runner arguments are wrong: {s}\n", .{detail}),
-        .login_changed => "fx: did not run: the Vercel login changed during the call\n",
+        .contract => "tx: did not run: tx was updated while this session ran. Run the command again.\n",
+        .bad_arguments => |detail| try fmt_rt.allocPrint(arena, "tx: did not run: the runner arguments are wrong: {s}\n", .{detail}),
+        .login_changed => "tx: did not run: the Vercel login changed during the call\n",
     };
 }
 
 /// The process entry. `words` is the whole argv, so `words[1]` is the subcommand. It reads
-/// fx's login environment and the disk, writes its output (command output to stdout, notes
+/// tx's login environment and the disk, writes its output (command output to stdout, notes
 /// to stderr), and returns the exit code.
 pub fn runBuiltin(arena: Allocator, words: []const []const u8) u8 {
     if (words.len < 2) return exit_did_not_run;
@@ -392,7 +392,7 @@ fn refuse(arena: Allocator, stderr: *std.Io.Writer, refusal: Refusal) u8 {
     return exit_did_not_run;
 }
 
-/// A note is one `fx: ` line on stderr. A failed write has no reader left to tell, and the
+/// A note is one `tx: ` line on stderr. A failed write has no reader left to tell, and the
 /// exit code still reports the result.
 fn writeNote(stderr: *std.Io.Writer, line: []const u8) void {
     // No reader is left to tell when stderr fails, and the exit code still reports the result.
@@ -407,7 +407,7 @@ fn bringBack(arena: Allocator, context: *vercel.SandboxContext, session_id: []co
     const input: vercel.BringBackInput = .{ .run_id = run_id, .roots = command.bring_back, .own_baseline = baseline };
     switch (vercel.bringBack(arena, context, session_id, input)) {
         .failed => |detail| {
-            const line = fmt_rt.allocPrint(arena, "fx: did not bring back the files: {s}\n", .{detail}) catch return true;
+            const line = fmt_rt.allocPrint(arena, "tx: did not bring back the files: {s}\n", .{detail}) catch return true;
             writeNote(stderr, line);
             return true;
         },
@@ -428,20 +428,20 @@ fn noteSize(arena: Allocator, stderr: *std.Io.Writer, note: vercel.SizeNote) voi
 fn sizeNoteLine(arena: Allocator, note: vercel.SizeNote) Allocator.Error!?[]const u8 {
     return switch (note) {
         .none => null,
-        .applies_next_session => |size| try fmt_rt.allocPrint(arena, "fx: vcpus {d} applies from the next session of this repository's sandbox; it now has {d}\n", .{ size.wanted, size.now }),
-        .failed => |rejected| try arena.print("fx: could not change the sandbox size to {d}: {f}\n", .{ rejected.wanted, text_utils.terminalSafe(rejected.detail) }),
+        .applies_next_session => |size| try fmt_rt.allocPrint(arena, "tx: vcpus {d} applies from the next session of this repository's sandbox; it now has {d}\n", .{ size.wanted, size.now }),
+        .failed => |rejected| try arena.print("tx: could not change the sandbox size to {d}: {f}\n", .{ rejected.wanted, text_utils.terminalSafe(rejected.detail) }),
     };
 }
 
 /// N25: a pending record that could not be written (V9). The run's exit code does not change.
 fn notePendingFailure(arena: Allocator, stderr: *std.Io.Writer, context: *const vercel.SandboxContext, err: anyerror) void {
     const detail = if (err == error.Refused) context.failure.detail else @errorName(err);
-    const line = arena.print("fx: could not record the files this run left in the sandbox: {f}; the next run may not bring them back\n", .{text_utils.terminalSafe(detail)}) catch return;
+    const line = arena.print("tx: could not record the files this run left in the sandbox: {f}; the next run may not bring them back\n", .{text_utils.terminalSafe(detail)}) catch return;
     writeNote(stderr, line);
 }
 
 /// The N26 note text: the sync record could not be read, so it was reset (V5).
-const manifest_reset_note = "fx: the sync record for this repository could not be read and was reset; all files are sent again\n";
+const manifest_reset_note = "tx: the sync record for this repository could not be read and was reset; all files are sent again\n";
 
 fn noteManifestReset(stderr: *std.Io.Writer, reset: bool) void {
     if (reset) writeNote(stderr, manifest_reset_note);
@@ -483,23 +483,23 @@ fn writeBringBackNotes(arena: Allocator, stderr: *std.Io.Writer, command: Comman
     const isolated = place == .isolated;
     for (bringBackReasons(counts, isolated)) |reason| {
         if (reason.count == 0) continue;
-        const line = arena.print("fx: {d} {s} not brought back: {s}\n", .{ reason.count, noun(reason.count), reason.text }) catch return;
+        const line = arena.print("tx: {d} {s} not brought back: {s}\n", .{ reason.count, noun(reason.count), reason.text }) catch return;
         writeNote(stderr, line);
     }
     if (counts.kept > 0) {
-        const line = arena.print("fx: kept your version of {d} {s} changed on this machine during the run\n", .{ counts.kept, noun(counts.kept) }) catch return;
+        const line = arena.print("tx: kept your version of {d} {s} changed on this machine during the run\n", .{ counts.kept, noun(counts.kept) }) catch return;
         writeNote(stderr, line);
     }
     const slug = text_utils.terminalSafe(command.team_slug);
     const name = text_utils.terminalSafe(command.project_name);
     const line = switch (place) {
-        .remote => arena.print("fx: ran on remote vercel:{f}/{f}; {d} {s} back\n", .{
+        .remote => arena.print("tx: ran on remote vercel:{f}/{f}; {d} {s} back\n", .{
             slug,
             name,
             counts.written,
             noun(counts.written),
         }),
-        .isolated => |runs_dir| arena.print("fx: ran isolated on vercel:{f}/{f}; {d} {s} saved in {f}\n", .{
+        .isolated => |runs_dir| arena.print("tx: ran isolated on vercel:{f}/{f}; {d} {s} saved in {f}\n", .{
             slug,
             name,
             counts.written,
@@ -511,7 +511,7 @@ fn writeBringBackNotes(arena: Allocator, stderr: *std.Io.Writer, command: Comman
 }
 
 fn failedRun(arena: Allocator, stderr: *std.Io.Writer, err: anyerror) u8 {
-    const line = arena.print("fx: did not run: {s}\n", .{@errorName(err)}) catch return exit_did_not_run;
+    const line = arena.print("tx: did not run: {s}\n", .{@errorName(err)}) catch return exit_did_not_run;
     writeNote(stderr, line);
     return exit_did_not_run;
 }
@@ -597,7 +597,7 @@ fn runIsolated(arena: Allocator, run: Run, stdout: *std.Io.Writer, stderr: *std.
     const request: vercel.ExecRequest = .{
         .root = command.root,
         .cwd = command.cwd,
-        .stamp = try arena.print("{s}/.git/fx-stamp-{s}", .{ command.root, run_id }),
+        .stamp = try arena.print("{s}/.git/tx-stamp-{s}", .{ command.root, run_id }),
         .command = command.command,
         .env = &.{},
         .timeout_ms = command.timeout_ms,
@@ -625,7 +625,7 @@ fn bringBackIsolated(arena: Allocator, context: *vercel.SandboxContext, state_di
 }
 
 fn writeBringBackFailed(arena: Allocator, stderr: *std.Io.Writer, detail: []const u8) void {
-    const line = arena.print("fx: did not bring back the files: {s}\n", .{detail}) catch return;
+    const line = arena.print("tx: did not bring back the files: {s}\n", .{detail}) catch return;
     writeNote(stderr, line);
 }
 
@@ -642,9 +642,9 @@ fn sandboxFailed(arena: Allocator, stderr: *std.Io.Writer, context: *const verce
     return failedRun(arena, stderr, err);
 }
 
-/// N27: a profile argument fx does not understand. Nothing is created (I2).
+/// N27: a profile argument tx does not understand. Nothing is created (I2).
 fn refuseProfileArgument(arena: Allocator, stderr: *std.Io.Writer, profile: []const u8, argument: []const u8) u8 {
-    const line = arena.print("fx: did not run: profile {f} has an unknown argument {f}\n", .{
+    const line = arena.print("tx: did not run: profile {f} has an unknown argument {f}\n", .{
         text_utils.terminalSafe(profile),
         text_utils.terminalSafe(argument),
     }) catch return exit_did_not_run;
@@ -661,7 +661,7 @@ fn stoppedRunNoun(count: usize) []const u8 {
 /// record was reset (V4). It is printed once per run, after the push.
 fn noteCleared(arena: Allocator, stderr: *std.Io.Writer, count: usize) void {
     if (count == 0) return;
-    const line = arena.print("fx: files from {d} earlier stopped {s} were not brought back, because the sandbox was replaced or its record was reset\n", .{ count, stoppedRunNoun(count) }) catch return;
+    const line = arena.print("tx: files from {d} earlier stopped {s} were not brought back, because the sandbox was replaced or its record was reset\n", .{ count, stoppedRunNoun(count) }) catch return;
     writeNote(stderr, line);
 }
 
@@ -669,7 +669,7 @@ fn noteCleared(arena: Allocator, stderr: *std.Io.Writer, count: usize) void {
 const sandbox_steps = [_][]const u8{ "create", "resume", "size", "user", "setup", "generation", "state", "extend" };
 
 /// The note for a cut file list (V5): the push ran, but its scan stopped short. N20.
-const cut_short_note = "fx: the file list was cut short, so nothing was deleted in the sandbox\n";
+const cut_short_note = "tx: the file list was cut short, so nothing was deleted in the sandbox\n";
 
 /// Remote mode, V2 to V6: the push (which holds the lock only while it runs), the extend
 /// before exec (V12), then the exec (V6 to V10). The lock is released before the exec runs.
@@ -692,7 +692,7 @@ fn runRemote(arena: Allocator, run: Run, stdout: *std.Io.Writer, stderr: *std.Io
         .trace = .{ .context = null, .line = ignoreTrace },
         .team_id = command.team,
         .project_id = command.project,
-        .name = try arena.print("fx-{s}", .{repo_key}),
+        .name = try arena.print("tx-{s}", .{repo_key}),
         .repo_root = command.root,
         .state_dir = &state_dir,
         .vcpus = if (command.vcpus) |count| @as(u32, count) else null,
@@ -723,7 +723,7 @@ fn runRemote(arena: Allocator, run: Run, stdout: *std.Io.Writer, stderr: *std.Io
     const request: vercel.ExecRequest = .{
         .root = command.root,
         .cwd = command.cwd,
-        .stamp = try arena.print("{s}/.git/fx-stamp-{s}", .{ command.root, run_id }),
+        .stamp = try arena.print("{s}/.git/tx-stamp-{s}", .{ command.root, run_id }),
         .command = command.command,
         .env = try environmentPairs(arena, command.env),
         .timeout_ms = command.timeout_ms,
@@ -737,7 +737,7 @@ fn runRemote(arena: Allocator, run: Run, stdout: *std.Io.Writer, stderr: *std.Io
 }
 
 /// V12: a session with less than 30 minutes left is extended before the exec. A failed extend adds
-/// the one `fx:` line, and the run goes on. A 404 or 410 that the run's one resume cannot cover
+/// the one `tx:` line, and the run goes on. A 404 or 410 that the run's one resume cannot cover
 /// refuses the run before the start request: N1, exit 125, and the command is not sent (V3).
 fn extendBeforeExec(context: *vercel.SandboxContext, session: *vercel.SandboxSession, stderr: *std.Io.Writer) ?u8 {
     if (session.state.expires_at_ms - io_mod.milliTimestamp() >= vercel.extend_below_ms) return null;
@@ -757,14 +757,14 @@ fn extendBeforeExec(context: *vercel.SandboxContext, session: *vercel.SandboxSes
 }
 
 /// N24: a stop before the exec request was sent. The command did not run (V10).
-const stopped_before_send_note = "fx: stopped before the command was sent; it did not run\n";
+const stopped_before_send_note = "tx: stopped before the command was sent; it did not run\n";
 
 fn stoppedBeforeSend(stderr: *std.Io.Writer) u8 {
     writeNote(stderr, stopped_before_send_note);
     return exit_stopped;
 }
 
-const journal_set_aside_note = "fx: the sync journal was damaged, so fx set it aside; files from the last bring-back count as changed on this machine\n";
+const journal_set_aside_note = "tx: the sync journal was damaged, so tx set it aside; files from the last bring-back count as changed on this machine\n";
 
 /// N31: push found a damaged sync journal and set it aside (V9). Printed once per run.
 fn noteJournalSetAside(stderr: *std.Io.Writer, set_aside: bool) void {
@@ -780,7 +780,7 @@ fn noteCutShort(stderr: *std.Io.Writer, scan_complete: bool) void {
 /// them. The push reports each path once, so each line is printed once per run (V5).
 fn noteMissingIncludes(arena: Allocator, stderr: *std.Io.Writer, paths: []const []const u8) void {
     for (paths) |path| {
-        const line = arena.print("fx: include path {s} was not found\n", .{path}) catch return;
+        const line = arena.print("tx: include path {s} was not found\n", .{path}) catch return;
         writeNote(stderr, line);
     }
 }
@@ -792,7 +792,7 @@ fn newRunId(arena: Allocator) Allocator.Error![]const u8 {
     return arena.dupe(u8, &hex);
 }
 
-/// The `--env` names that are set in fx's environment, with their values (V6).
+/// The `--env` names that are set in tx's environment, with their values (V6).
 fn environmentPairs(arena: Allocator, names: []const []const u8) Allocator.Error![]const vercel.ExecPair {
     var pairs: std.ArrayList(vercel.ExecPair) = .empty;
     for (names) |name| {
@@ -804,7 +804,7 @@ fn environmentPairs(arena: Allocator, names: []const []const u8) Allocator.Error
 
 /// N22: the runner state folder could not be opened.
 fn stateRefusal(arena: Allocator, stderr: *std.Io.Writer, err: anyerror) u8 {
-    const line = arena.print("fx: did not run: the runner state folder could not be opened: {s}\n", .{@errorName(err)}) catch return exit_did_not_run;
+    const line = arena.print("tx: did not run: the runner state folder could not be opened: {s}\n", .{@errorName(err)}) catch return exit_did_not_run;
     writeNote(stderr, line);
     return exit_did_not_run;
 }
@@ -813,7 +813,7 @@ fn stateRefusal(arena: Allocator, stderr: *std.Io.Writer, err: anyerror) u8 {
 /// The detail carries API text, so it is made terminal-safe first (R4.6).
 /// N11 (V13): Vercel rejected the login before the command started. It is the one line for every such refusal.
 fn loginRejectedLine(arena: Allocator, status: u16) ![]u8 {
-    return arena.print("fx: did not run: Vercel rejected the login ({d}). Run `vercel whoami` or `vercel login`.\n", .{status});
+    return arena.print("tx: did not run: Vercel rejected the login ({d}). Run `vercel whoami` or `vercel login`.\n", .{status});
 }
 
 fn pushRefusal(arena: Allocator, stderr: *std.Io.Writer, failure: vercel.SandboxFailure) !u8 {
@@ -821,11 +821,11 @@ fn pushRefusal(arena: Allocator, stderr: *std.Io.Writer, failure: vercel.Sandbox
     const line = if (vercel.loginRejected(failure.status))
         try loginRejectedLine(arena, failure.status)
     else if (std.mem.eql(u8, failure.step, "lock"))
-        try arena.print("fx: did not run: {f}\n", .{detail})
+        try arena.print("tx: did not run: {f}\n", .{detail})
     else if (isSandboxStep(failure.step))
         try sandboxStartLine(arena, failure.status, detail)
     else
-        try arena.print("fx: did not run: sending files failed: {f}\n", .{detail});
+        try arena.print("tx: did not run: sending files failed: {f}\n", .{detail});
     writeNote(stderr, line);
     return exit_did_not_run;
 }
@@ -833,8 +833,8 @@ fn pushRefusal(arena: Allocator, stderr: *std.Io.Writer, failure: vercel.Sandbox
 /// The N1 line for a sandbox that did not start. A failure with no HTTP status (status 0)
 /// leaves the status out, so no `0` reaches the person (spec N1).
 fn sandboxStartLine(arena: Allocator, status: u16, detail: anytype) ![]u8 {
-    if (status == 0) return arena.print("fx: did not run: the Vercel sandbox could not start: {f}\n", .{detail});
-    return arena.print("fx: did not run: the Vercel sandbox could not start: {d} {f}\n", .{ status, detail });
+    if (status == 0) return arena.print("tx: did not run: the Vercel sandbox could not start: {f}\n", .{detail});
+    return arena.print("tx: did not run: the Vercel sandbox could not start: {d} {f}\n", .{ status, detail });
 }
 
 fn isSandboxStep(step: []const u8) bool {
@@ -850,7 +850,7 @@ fn exitFor(arena: Allocator, stderr: *std.Io.Writer, outcome: vercel.ExecOutcome
     switch (outcome) {
         .exited => |code| return code,
         .not_sent => |detail| {
-            const line = try arena.print("fx: did not run: sending the command failed: {f}\n", .{text_utils.terminalSafe(detail)});
+            const line = try arena.print("tx: did not run: sending the command failed: {f}\n", .{text_utils.terminalSafe(detail)});
             writeNote(stderr, line);
             return exit_did_not_run;
         },
@@ -865,19 +865,19 @@ fn exitFor(arena: Allocator, stderr: *std.Io.Writer, outcome: vercel.ExecOutcome
             return exit_did_not_run;
         },
         .stopped => |confirmed| {
-            writeNote(stderr, if (confirmed) "fx: stopped; the remote command was killed\n" else "fx: stopped; fx could not confirm that the remote command stopped\n");
+            writeNote(stderr, if (confirmed) "tx: stopped; the remote command was killed\n" else "tx: stopped; tx could not confirm that the remote command stopped\n");
             return exit_stopped;
         },
         .unknown => |id| {
             const line = if (id) |text|
-                try arena.print("fx: lost contact with remote command {f} after it started; it may still run; fx did not send it again\n", .{text_utils.terminalSafe(text)})
+                try arena.print("tx: lost contact with remote command {f} after it started; it may still run; tx did not send it again\n", .{text_utils.terminalSafe(text)})
             else
-                "fx: result unknown: the command may have run; fx did not send it again\n";
+                "tx: result unknown: the command may have run; tx did not send it again\n";
             writeNote(stderr, line);
             return exit_unknown;
         },
         .gone => {
-            writeNote(stderr, "fx: the sandbox reached its time limit\n");
+            writeNote(stderr, "tx: the sandbox reached its time limit\n");
             return exit_unknown;
         },
     }

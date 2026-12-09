@@ -47,7 +47,7 @@ pub const Request = struct {
     relevance_policy: RelevancePolicy = .compatible,
     /// Whether an MCP search loads the schemas of the tools it finds, so
     /// they become callable on the next step. A toolbox search loads none:
-    /// what it finds is opened and run through toolbox, and the tools fx
+    /// what it finds is opened and run through toolbox, and the tools tx
     /// sends never change.
     load_schemas: bool = true,
     /// Whether each MCP tool found carries its input schema as `arguments`

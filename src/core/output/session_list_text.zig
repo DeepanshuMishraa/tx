@@ -1,4 +1,4 @@
-//! The text `fx sessions` and `fx sessions --live` print for a person: one
+//! The text `tx sessions` and `tx sessions --live` print for a person: one
 //! row per session in fixed columns, title first, then the session's
 //! status or turns, how long ago it changed, and its id. A live session's
 //! subagents follow it as a tree. `--json` is written elsewhere and keeps
@@ -26,7 +26,7 @@ pub const Style = struct {
     home: ?[]const u8 = null,
 };
 
-/// `fx sessions`: one page of saved sessions, newest first.
+/// `tx sessions`: one page of saved sessions, newest first.
 pub const Saved = struct {
     sessions: []const session_store.SessionSummary,
     has_more: bool = false,
@@ -238,7 +238,7 @@ fn commonModel(sessions: []const session_store.LiveSession, order: []const usize
     return best;
 }
 
-/// `fx sessions --live`.
+/// `tx sessions --live`.
 pub fn writeLive(writer: *std.Io.Writer, alloc: Allocator, sessions: []const session_store.LiveSession, all_workspaces: bool, style: Style) !void {
     if (sessions.len == 0) {
         return writer.writeAll(if (all_workspaces) "No live sessions.\n" else "No live sessions in this workspace.\n");
@@ -312,9 +312,9 @@ pub fn writeLive(writer: *std.Io.Writer, alloc: Allocator, sessions: []const ses
     try writeTable(writer, arena, style, columns.items, rows.items);
 
     try writer.writeByte('\n');
-    try writeHint(writer, arena, style.color, "Read a session", "fx session <session id> --tail 5");
-    try writeHint(writer, arena, style.color, "Read a subagent", "fx session <session id>/<name> --tail 5");
-    try writeHint(writer, arena, style.color, "Every field", if (all_workspaces) "fx sessions --live --all --json" else "fx sessions --live --json");
+    try writeHint(writer, arena, style.color, "Read a session", "tx session <session id> --tail 5");
+    try writeHint(writer, arena, style.color, "Read a subagent", "tx session <session id>/<name> --tail 5");
+    try writeHint(writer, arena, style.color, "Every field", if (all_workspaces) "tx sessions --live --all --json" else "tx sessions --live --json");
 }
 
 /// One row per subagent below its parent's, its branches drawn from
@@ -335,7 +335,7 @@ fn appendAgentRows(arena: Allocator, rows: *std.ArrayList(Row), agents: []const 
     }
 }
 
-/// `fx sessions`.
+/// `tx sessions`.
 pub fn writeSaved(writer: *std.Io.Writer, alloc: Allocator, list: Saved, style: Style) !void {
     var arena_state = std.heap.ArenaAllocator.init(alloc);
     defer arena_state.deinit();
@@ -374,10 +374,10 @@ pub fn writeSaved(writer: *std.Io.Writer, alloc: Allocator, list: Saved, style: 
 
     try writer.writeByte('\n');
     if (list.has_more) if (list.next_cursor) |cursor| {
-        try writeHint(writer, arena, style.color, "More", try fmt_rt.allocPrint(arena, "fx sessions {s}--cursor {s}", .{ if (list.all_workspaces) "--all " else "", cursor }));
+        try writeHint(writer, arena, style.color, "More", try fmt_rt.allocPrint(arena, "tx sessions {s}--cursor {s}", .{ if (list.all_workspaces) "--all " else "", cursor }));
     };
-    try writeHint(writer, arena, style.color, "Read a session", "fx session <session id> --tail 5");
-    try writeHint(writer, arena, style.color, "Running now", "fx sessions --live");
+    try writeHint(writer, arena, style.color, "Read a session", "tx session <session id> --tail 5");
+    try writeHint(writer, arena, style.color, "Running now", "tx sessions --live");
     try writeSkipped(writer, arena, style.color, list.skipped_invalid);
 }
 
@@ -385,7 +385,7 @@ fn writeSkipped(writer: *std.Io.Writer, arena: Allocator, color: bool, skipped: 
     if (skipped == 0) return;
     try writePainted(writer, color, .yellow, &.{try fmt_rt.allocPrint(
         arena,
-        "Skipped {d} unreadable saved session{s}; run `fx doctor` for recovery guidance",
+        "Skipped {d} unreadable saved session{s}; run `tx doctor` for recovery guidance",
         .{ skipped, plural(skipped) },
     )});
     try writer.writeByte('\n');

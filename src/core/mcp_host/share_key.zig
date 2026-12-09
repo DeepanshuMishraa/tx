@@ -1,4 +1,4 @@
-//! The key that says two fx sessions launch the same stdio MCP server the
+//! The key that says two tx sessions launch the same stdio MCP server the
 //! same way, so one owner process can run a single copy for both
 //! (`tests/tla/mcp_host/SharedServers.tla`). It hashes the display name and
 //! exactly the fields `mcp.engine.same()` compares: sessions that resolve the
@@ -7,7 +7,7 @@
 //!
 //! The name is part of the key so one entry is one key. Two entries with
 //! different names are two servers even when they launch the same command,
-//! which `fx doctor` relies on when it checks each entry on its own.
+//! which `tx doctor` relies on when it checks each entry on its own.
 //!
 //! Pure: no I/O, no clock, no allocation. Every field is length-prefixed, so
 //! no two different configs hash the same bytes by concatenation.
@@ -54,7 +54,7 @@ pub fn ofMod(config: mcp.engine.Config, mod_name: ?[]const u8) Key {
     feedByte(&hasher, @intFromBool(config.timeouts != null));
     if (config.timeouts) |timeouts| feedValue(&hasher, timeouts);
     // Last and only for a mod's server, so every other key stays what an
-    // older fx computes, and fx versions that run side by side keep sharing.
+    // older tx computes, and tx versions that run side by side keep sharing.
     if (mod_name) |name| feedText(&hasher, name);
     const digest = hasher.finalResult();
     return std.fmt.bytesToHex(digest[0..16].*, .lower);

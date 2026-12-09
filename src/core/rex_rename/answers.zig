@@ -39,7 +39,7 @@ pub fn sessionLabel(scratch: std.mem.Allocator, inspect_json: []const u8, out: *
 }
 
 /// The top-level object of `bytes`, or null for anything else. `std.json`
-/// keeps its own stack, so deep nesting cannot overflow fx's.
+/// keeps its own stack, so deep nesting cannot overflow tx's.
 fn parseObject(scratch: std.mem.Allocator, bytes: []const u8) ?std.json.ObjectMap {
     const value = std.json.parseFromSliceLeaky(std.json.Value, scratch, bytes, .{}) catch return null;
     return if (value == .object) value.object else null;

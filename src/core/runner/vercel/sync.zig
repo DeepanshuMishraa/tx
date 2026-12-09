@@ -31,11 +31,11 @@ const max_run_id_bytes: usize = 64;
 pub const busy_detail = "another remote run in this repository did not finish its file sync within 60 s";
 
 pub const Options = struct {
-    /// Names the deletion list, `.git/fx-delete-{run_id}`. Letters, digits, `-` and `_` only.
+    /// Names the deletion list, `.git/tx-delete-{run_id}`. Letters, digits, `-` and `_` only.
     run_id: []const u8,
     /// Repository paths sent even when git ignores them (V5). Isolated runs pass none.
     include: []const []const u8 = &.{},
-    /// The bring-back roots (V9). The list reaches the sandbox as `.git/fx-bring-back` when it changes.
+    /// The bring-back roots (V9). The list reaches the sandbox as `.git/tx-bring-back` when it changes.
     bring_back: []const []const u8 = &.{},
     lock_wait_ms: u64 = config_write.lock_wait_ms,
     push_cap_bytes: u64 = max_push_bytes,
@@ -143,7 +143,7 @@ fn pushAttempt(ctx: *sandbox.Context, options: Options, session: *sandbox.Sessio
     const io = io_mod.getIo();
     var root = io_mod.openDirAbsoluteNoFollow(ctx.repo_root, .{ .iterate = true }) catch |err| return sandbox.refuseError(ctx, "scan", err);
     defer root.close(io);
-    const chunk = if (mode == .isolated) try fmt_rt.allocPrint(ctx.alloc, ".fx-chunk-{s}", .{options.run_id}) else chunk_name;
+    const chunk = if (mode == .isolated) try fmt_rt.allocPrint(ctx.alloc, ".tx-chunk-{s}", .{options.run_id}) else chunk_name;
     const repo: Repo = .{ .ctx = ctx, .root = root, .chunk = chunk };
     var manifest = if (mode == .isolated) sandbox.emptyManifest() else try sandbox.readManifest(ctx);
     const listing = try listTree(repo, options);
@@ -170,7 +170,7 @@ fn pushAttempt(ctx: *sandbox.Context, options: Options, session: *sandbox.Sessio
     var metadata = try metadataFor(ctx, options.run_id, deletions, &next, list_changed, generation, excludes.write, roots.write);
     metadata.pending_back = pending.write;
     metadata.sent = sent;
-    metadata.sent_name = try fmt_rt.allocPrint(ctx.alloc, ".git/fx-sent-{s}", .{options.run_id});
+    metadata.sent_name = try fmt_rt.allocPrint(ctx.alloc, ".git/tx-sent-{s}", .{options.run_id});
 
     if (mode == .remote) try refuseUnreadableRecord(ctx, &manifest, next, excludes.hex, roots.hex, generation orelse manifest.generation orelse "");
 
@@ -489,9 +489,9 @@ const Metadata = struct {
     generation: ?[]const u8,
     /// The ignore rules for `R/.git/info/exclude`, when they changed; otherwise null.
     excludes: ?[]const u8,
-    /// The bring-back roots for `.git/fx-bring-back`, when they changed; otherwise null (V9).
+    /// The bring-back roots for `.git/tx-bring-back`, when they changed; otherwise null (V9).
     bring_back_roots: ?[]const u8 = null,
-    /// The pending names for `.git/fx-pending-back`, when they changed; otherwise null (V9).
+    /// The pending names for `.git/tx-pending-back`, when they changed; otherwise null (V9).
     pending_back: ?[]const u8 = null,
     /// The paths this push sent, written as `sent_name` when a pending range exists (V9).
     sent: ?[]const u8 = null,
@@ -522,7 +522,7 @@ fn mayHavePending(ctx: *sandbox.Context) bool {
     return found.len > 0;
 }
 
-/// The paths this push sent, NUL-terminated, for `.git/fx-sent-{run_id}` (V9). The script drops them
+/// The paths this push sent, NUL-terminated, for `.git/tx-sent-{run_id}` (V9). The script drops them
 /// from the pending range, because the sandbox now holds the Mac's version of each of them.
 fn sentNames(alloc: Allocator, candidates: []const Candidate) Allocator.Error![]const u8 {
     const rels = try alloc.alloc([]const u8, candidates.len);
@@ -532,7 +532,7 @@ fn sentNames(alloc: Allocator, candidates: []const Candidate) Allocator.Error![]
 
 fn metadataFor(ctx: *sandbox.Context, run_id: []const u8, deletions: []const []const u8, next: *const sandbox.FileMap, list_changed: bool, generation: ?[]const u8, excludes: ?[]const u8, roots: ?[]const u8) Allocator.Error!Metadata {
     return .{
-        .delete_name = try fmt_rt.allocPrint(ctx.alloc, ".git/fx-delete-{s}", .{run_id}),
+        .delete_name = try fmt_rt.allocPrint(ctx.alloc, ".git/tx-delete-{s}", .{run_id}),
         .deletions = if (deletions.len > 0) try nulTerminated(ctx.alloc, deletions) else "",
         .pushed = if (list_changed) try nulTerminatedKeys(ctx.alloc, next) else null,
         .generation = generation,
@@ -704,11 +704,11 @@ fn writeCandidate(repo: Repo, tar: *std.tar.Writer, candidate: Candidate) anyerr
 fn writeMetadata(tar: *std.tar.Writer, metadata: Metadata) anyerror!void {
     const options: std.tar.Writer.Options = .{ .mode = 0o644, .mtime = metadata.now_s };
     if (metadata.deletions.len > 0) try tar.writeFileBytes(metadata.delete_name, metadata.deletions, options);
-    if (metadata.pushed) |pushed| try tar.writeFileBytes(".git/fx-pushed", pushed, options);
-    if (metadata.generation) |generation| try tar.writeFileBytes(".git/fx-generation", generation, options);
+    if (metadata.pushed) |pushed| try tar.writeFileBytes(".git/tx-pushed", pushed, options);
+    if (metadata.generation) |generation| try tar.writeFileBytes(".git/tx-generation", generation, options);
     if (metadata.excludes) |excludes| try tar.writeFileBytes(".git/info/exclude", excludes, options);
-    if (metadata.bring_back_roots) |roots| try tar.writeFileBytes(".git/fx-bring-back", roots, options);
-    if (metadata.pending_back) |names| try tar.writeFileBytes(".git/fx-pending-back", names, options);
+    if (metadata.bring_back_roots) |roots| try tar.writeFileBytes(".git/tx-bring-back", roots, options);
+    if (metadata.pending_back) |names| try tar.writeFileBytes(".git/tx-pending-back", names, options);
     if (metadata.sent) |sent| try tar.writeFileBytes(metadata.sent_name, sent, options);
 }
 

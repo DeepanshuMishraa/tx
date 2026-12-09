@@ -119,7 +119,7 @@ pub fn buildAndFlushFrame(
     defer surface.deinit();
 
     try paintFrameSurface(&surface, &movement, &options);
-    if (options.presentation == .neutral) surface.neutralizeFxOwnedPresentation();
+    if (options.presentation == .neutral) surface.neutralizeTxOwnedPresentation();
     _ = traceRetainedTranscriptChanges(&surface, &movement, &options);
 
     try surface.validate();

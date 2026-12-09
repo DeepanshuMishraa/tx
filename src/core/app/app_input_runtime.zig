@@ -244,7 +244,7 @@ pub fn Runtime(comptime App: type) type {
         fn clipboardReadFailureBody(err: anyerror) []const u8 {
             return switch (err) {
                 error.ReadTimedOut => "couldn't read the clipboard: it took too long",
-                error.ReadTooLarge => "clipboard text is larger than fx can paste",
+                error.ReadTooLarge => "clipboard text is larger than tx can paste",
                 else => "couldn't read the clipboard text",
             };
         }
@@ -674,7 +674,7 @@ pub fn Runtime(comptime App: type) type {
         /// Ends a paste that has had no bytes for a while: its end marker is
         /// lost, so the keys that follow are the person's. Its text is only
         /// part of the paste, so it is dropped. Bytes that wait unread mean
-        /// fx was slow to read, not that the sender stopped, so the paste
+        /// tx was slow to read, not that the sender stopped, so the paste
         /// goes on and the next read moves its clock.
         fn endStalledPaste(app: *App, now: i64) !void {
             if (!app.input_runtime.paste.stalled(now)) return;
@@ -689,7 +689,7 @@ pub fn Runtime(comptime App: type) type {
             try app.writeDomainNotice(.{
                 .topic = "input",
                 .tone = if (takes_text) .warning else .neutral,
-                .body = if (takes_text) "The paste stopped before it finished, so fx dropped it. Paste again." else input_paste_runtime.no_text_notice,
+                .body = if (takes_text) "The paste stopped before it finished, so tx dropped it. Paste again." else input_paste_runtime.no_text_notice,
             }, true);
         }
 
@@ -812,7 +812,7 @@ pub fn Runtime(comptime App: type) type {
             // a chord, so a byte such as 6 never reads as Ctrl+F here.
             if (ingress.chord) |chord| {
                 if (!ingressCancelPending(ingress) and try routeBoundChord(app, agents.screenAgentOf(app), chord)) return null;
-                // A named key that fx ignores, such as an unbound Alt chord or
+                // A named key that tx ignores, such as an unbound Alt chord or
                 // a bound one that does not run while a turn runs, is still a
                 // key the person pressed, so it ends every armed double press.
                 if (ingressIgnored(ingress)) endArmedPresses(app, "ignored_key");
@@ -871,7 +871,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Ends an escape sequence that has had no bytes for its timeout, such
-        /// as a lone Esc. Bytes that wait unread mean fx was slow to read, not
+        /// as a lone Esc. Bytes that wait unread mean tx was slow to read, not
         /// that the sequence stopped, so it waits and the next read may finish
         /// it: an arrow key's tail then stays an arrow key, not Esc and text.
         pub fn flushQuietTerminalAction(app: *App, now: i64, timeout_ms: i64) input_action.TerminalInputIngress {
@@ -1257,7 +1257,7 @@ pub fn Runtime(comptime App: type) type {
             // armed double press, as a typed key does, so Esc, Left, Esc keeps
             // the draft. Esc ends only the Ctrl+C exit: it is the second press
             // of its own two. A remapped byte is routed as its byte later,
-            // and a named key that fx ignores ends the armed presses where
+            // and a named key that tx ignores ends the armed presses where
             // its chord is read, so neither ends them here. Mouse reports and
             // paste markers are no key at all (`notAKey`).
             switch (resolved) {
@@ -1964,7 +1964,7 @@ pub fn Runtime(comptime App: type) type {
                         return;
                     }
                     // The image request never waits here: the terminal answers later, or
-                    // fx's own read runs off the loop and pastes the text when it finds no
+                    // tx's own read runs off the loop and pastes the text when it finds no
                     // image (`collectClipboardImageFacts`). Where neither can give an
                     // image, the text is pasted now.
                     switch (try image_commands.Commands(App).attachClipboardImage(app)) {
@@ -2412,10 +2412,10 @@ pub fn Runtime(comptime App: type) type {
             };
         }
 
-        /// Whether `event` is a key press. A mouse report, a sequence fx
+        /// Whether `event` is a key press. A mouse report, a sequence tx
         /// ignores, such as a Kitty key release, and a paste's byte are not,
         /// so none of them ends a run of a close key that a stray report
-        /// would otherwise break. A named key that fx ignores, such as an
+        /// would otherwise break. A named key that tx ignores, such as an
         /// unbound Alt+J or F12, is one: `named_key` says its report named a
         /// chord, as it does for the armed presses outside the list.
         fn agentsMenuKeyPress(event: input_action.TerminalInputEvent, named_key: bool) bool {
@@ -2628,7 +2628,7 @@ pub fn Runtime(comptime App: type) type {
         /// subagents (D97), Enter or y answers yes and n answers no; Esc
         /// also answers no (`answerForkQuestionOnEscape`). Typed text, Ctrl+V,
         /// Ctrl+D, Tab, Ctrl+J, and Ctrl+K are dropped with a trace line so they
-        /// never edit the hidden composer, quit fx, or move a hidden picker;
+        /// never edit the hidden composer, quit tx, or move a hidden picker;
         /// other control bytes pass so Ctrl+C still works.
         fn routeForkQuestionByte(app: *App, agent: *AppAgent, byte: u8) !bool {
             if (comptime !runtime_profile.allows(App, .durable_sessions)) return false;
@@ -2886,12 +2886,12 @@ pub fn Runtime(comptime App: type) type {
             if (comptime !@hasField(App, "personal_shortcuts")) return false;
             const entry = app.personal_shortcuts.map.find(chord) orelse return false;
             if (!composerOwnsKeyboard(app, agent)) return false;
-            // fx keeps reserved keys for itself (shortcut_rules.reserved). The loader
+            // tx keeps reserved keys for itself (shortcut_rules.reserved). The loader
             // refuses them; this is the same rule at the dispatch point.
             if (chord.reservedReason() != null) return false;
             // A bound chord is a key like any other, so it ends every armed
             // double press: the Ctrl+C exit, or the next Ctrl+C after the
-            // menu it opens would quit fx, and both double-Esc gestures, or
+            // menu it opens would quit tx, and both double-Esc gestures, or
             // the next Esc would clear the draft or stop the turn.
             endArmedPresses(app, "bound_chord");
             switch (entry.action) {
@@ -3392,7 +3392,7 @@ pub fn Runtime(comptime App: type) type {
         fn submitAuthPickerSelection(app: *App, agent: *AppAgent) !bool {
             if (comptime !@hasField(App, "auth")) return false;
             // A running turn keeps its credential, except one waiting for the
-            // sign-in fx opened for it: nothing is in flight, and finishing
+            // sign-in tx opened for it: nothing is in flight, and finishing
             // the sign-in continues it.
             if (agent.stream.active and !recoveryWaitsForSignIn(app)) return false;
             if (!app.auth.pickerView().active) return false;
@@ -3760,7 +3760,7 @@ pub fn Runtime(comptime App: type) type {
         /// takes as its own key ends an armed exit, as one that closes a menu
         /// does. A prompt can open while the hint shows, and only
         /// handleSemanticCtrlC arms the exit, so the next Ctrl+C arms it
-        /// again instead of quitting fx.
+        /// again instead of quitting tx.
         fn endArmedExitOnCtrlC(app: *App, byte: u8) void {
             if (byte == 3) disarmCtrlCExit(app, "modal_ctrl_c");
         }
@@ -3879,7 +3879,7 @@ pub fn Runtime(comptime App: type) type {
                     return;
                 }
                 // A request that waits for the user ends on one Esc, which
-                // also closes a sign-in fx opened for it.
+                // also closes a sign-in tx opened for it.
                 if (recoveryWaitsForUser(app)) {
                     if (comptime @hasField(App, "auth")) {
                         if (app.auth.pickerView().active) app.auth.closePicker(app.alloc);
@@ -4495,7 +4495,7 @@ const RoutingFakeApp = struct {
     pub const input_byte_limit: usize = 4096;
 
     alloc: std.mem.Allocator,
-    /// Stands for terminal bytes that wait unread while fx is slow.
+    /// Stands for terminal bytes that wait unread while tx is slow.
     terminal_input_waiting: bool = false,
     metrics: types.Metrics = .{},
     approval_screen: interaction_state.ApprovalScreenState = .{},
@@ -5024,7 +5024,7 @@ fn currentExecutablePathForRouting(
     _: ?*anyopaque,
     executable_buf: []u8,
 ) upgrade_helpers.ExecutablePathError![]const u8 {
-    const executable_path = "/tmp/fx-routing-upgraded";
+    const executable_path = "/tmp/tx-routing-upgraded";
     if (executable_path.len > executable_buf.len) return error.PathTooLong;
     @memcpy(executable_buf[0..executable_path.len], executable_path);
     return executable_buf[0..executable_path.len];
@@ -5181,7 +5181,7 @@ const FakeSubmitApp = struct {
     on_subagent_screen: bool = false,
     /// Works those submits opened.
     opened_turn_works: usize = 0,
-    /// Whether fx waits to restart for an upgrade, which holds a submit.
+    /// Whether tx waits to restart for an upgrade, which holds a submit.
     upgrader: struct { restart: auto_upgrade.RestartWait = .none, held_prompt_noted: bool = false, releasing_noted: bool = false } = .{},
 
     pub fn slashRegistry(_: *const FakeSubmitApp) command_specs.SlashRegistry {

@@ -1,5 +1,5 @@
 //! The URL and header rules for a configured HTTP MCP server, checked when
-//! fx reads the config.
+//! tx reads the config.
 
 const std = @import("std");
 const mcp_contract = @import("mcp_contract.zig");
@@ -59,7 +59,7 @@ fn validateEndpointParts(url: []const u8) EndpointError!void {
 }
 
 /// An `oauth.resource`: an endpoint `validateEndpoint` takes, whose host and
-/// path fit fx's buffers.
+/// path fit tx's buffers.
 pub fn validateOAuthResource(url: []const u8) error{InvalidOAuthResource}!void {
     validateEndpoint(url) catch return error.InvalidOAuthResource;
     const uri = std.Uri.parse(url) catch return error.InvalidOAuthResource;
@@ -71,7 +71,7 @@ pub fn validateOAuthResource(url: []const u8) error{InvalidOAuthResource}!void {
 }
 
 /// An `oauth.client_metadata_url`: an HTTPS document with a path, and no
-/// credentials, fragment, space or control character. fx sends it as its
+/// credentials, fragment, space or control character. tx sends it as its
 /// `client_id`, and the authorization server fetches it.
 pub fn validateClientMetadataUrl(url: []const u8) error{InvalidClientMetadataUrl}!void {
     if (url_authority.hasSpaceOrControl(url)) return error.InvalidClientMetadataUrl;

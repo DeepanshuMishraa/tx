@@ -45,7 +45,7 @@ pub const default_chat_url = "https://ai-gateway.vercel.sh/v4/ai/language-model"
 pub const models_path = "/coding-agent/v1/models";
 const credits_path = "/coding-agent/v1/credits";
 pub const retry_count: usize = 3;
-pub const chat_url_env = "FX_GATEWAY_CHAT_URL";
+pub const chat_url_env = "TX_GATEWAY_CHAT_URL";
 pub const default_model_catalog_base_url = "https://ai-gateway.vercel.sh";
 const oauth_request_timeout_ms = oauth_transport.default_request_timeout_ms;
 const oauth_response_max_bytes: usize = 64 * 1024;
@@ -154,7 +154,7 @@ pub const agent_stream_provider = agent_stream_provider_contract.Provider{
 };
 
 pub const provider_bundle = provider_set.Bundle{
-    .capabilities = .{ .gateway_prompt_caching = true, .fx_search = true, .vision_fallback = true, .authoritative_model_catalog = true },
+    .capabilities = .{ .gateway_prompt_caching = true, .tx_search = true, .vision_fallback = true, .authoritative_model_catalog = true },
     .presentation = provider_catalog.find(.gateway),
     .auth_strategy = .vercel,
     .title_model = title_model,
@@ -164,7 +164,7 @@ pub const provider_bundle = provider_set.Bundle{
     .model_catalog = model_catalog_provider,
     .permission_reviewer = permission_reviewer.provider,
     .credits = credits_provider,
-    .fx_search = default_web_search_provider,
+    .tx_search = default_web_search_provider,
 };
 
 pub const provider = gateway_provider.Provider{
@@ -529,7 +529,7 @@ fn fetchCreditsAnswer(
     }
 }
 
-/// An fx login can reach several teams, so `/v1/credits` rejects it outright
+/// A tx login can reach several teams, so `/v1/credits` rejects it outright
 /// unless the request names one. The endpoint reads the team from a `teamId`
 /// query value and ignores `x-vercel-ai-gateway-team`, which is the reverse of
 /// the inference endpoint. An API key carries its own team and resolves to no
@@ -798,14 +798,14 @@ pub fn preferredWebSearchBackendsOverride(raw: ?[]const u8) !?[]const web_search
 }
 
 pub fn selectedWebSearchBackend() !web_search_contract.SearchBackendId {
-    if (try preferredWebSearchBackendsOverride(io_mod.getenv("FX_WEB_SEARCH_BACKEND"))) |backends| {
+    if (try preferredWebSearchBackendsOverride(io_mod.getenv("TX_WEB_SEARCH_BACKEND"))) |backends| {
         return backends[0];
     }
     return default_web_search_backend_order[0];
 }
 
 fn resolvePreferredWebSearchBackends(_: ?*anyopaque) !?[]const web_search_contract.SearchBackendId {
-    return preferredWebSearchBackendsOverride(io_mod.getenv("FX_WEB_SEARCH_BACKEND"));
+    return preferredWebSearchBackendsOverride(io_mod.getenv("TX_WEB_SEARCH_BACKEND"));
 }
 
 fn executeWebSearchProvider(
@@ -1424,7 +1424,7 @@ fn fetchModelCatalogResponse(
 }
 
 /// The catalog follows the same team contract as `/v1/credits`: it rejects an
-/// fx login unless the request names the team in a `teamId` query value, and
+/// tx login unless the request names the team in a `teamId` query value, and
 /// the `x-vercel-ai-gateway-team` header does not satisfy it. Other
 /// credentials carry their team in that header. Every catalog transport builds
 /// its request from this function and `modelCatalogHeaderTeam` so they agree.
@@ -1434,16 +1434,16 @@ pub fn modelCatalogTeamPath(
     path: []const u8,
     access: credentials.CatalogAccess,
 ) Allocator.Error!?[]u8 {
-    if (access.credentialSource() != .fx_login) return null;
+    if (access.credentialSource() != .tx_login) return null;
     const team = access.teamContext() orelse return null;
     if (!shared_types.validGatewayTeam(team)) return null;
     return try alloc.print("{s}?teamId={s}", .{ path, team });
 }
 
 /// Returns the `x-vercel-ai-gateway-team` value for a catalog request, borrowed
-/// from `access`, or null for an fx login, whose team travels in the query.
+/// from `access`, or null for a tx login, whose team travels in the query.
 pub fn modelCatalogHeaderTeam(access: credentials.CatalogAccess) ?[]const u8 {
-    if (access.credentialSource() == .fx_login) return null;
+    if (access.credentialSource() == .tx_login) return null;
     return access.teamContext();
 }
 
@@ -1584,9 +1584,9 @@ fn parseModelCatalogEntry(alloc: std.mem.Allocator, entry: std.json.Value) !?Mod
     };
 }
 
-// TEMPORARY FIX until AI Gateway fixes its model list; remove with FXC-3195.
+// TEMPORARY FIX until AI Gateway fixes its model list; remove with TXC-3195.
 // The list gives gemini-4-neon an output limit equal to its context window
-// (1,000,000), which fx reads as unknown and bounds at 32,768 tokens. Neon's
+// (1,000,000), which tx reads as unknown and bounds at 32,768 tokens. Neon's
 // real limit is 65,536 in its real 1,000,000-token window; any other listing
 // keeps the catalog's value.
 const temporary_neon_model_id = "google/gemini-4-neon";

@@ -1,4 +1,4 @@
-//! fx's TCP connect for the process `std.Io`.
+//! tx's TCP connect for the process `std.Io`.
 //!
 //! Zig 0.17's `std.Io.Threaded` calls connect(2) again when a blocking
 //! connect returns EINTR (`posixConnect` in lib/std/Io/Threaded.zig). An
@@ -8,18 +8,18 @@
 //! `error.Unexpected` in release builds. The EINTR comes from std itself: it
 //! cancels a task by sending SIGIO to the thread that runs it, and a late
 //! signal can reach that thread's next task. `HostName.connect` cancels a task
-//! on every connect, so many HTTP connects at once hit this, as when fx starts
+//! on every connect, so many HTTP connects at once hit this, as when tx starts
 //! many HTTP MCP servers together.
 //!
 //! This connect calls connect(2) once per socket. The socket is non-blocking
-//! while it connects: fx waits for it with poll(2) in short slices, checks for
+//! while it connects: tx waits for it with poll(2) in short slices, checks for
 //! cancelation between them, reads the result with SO_ERROR, and returns a
 //! blocking socket, as std's own connect does.
 //!
 //! A connect that fails with `error.Unexpected` notes its errno in
 //! `os_errors.zig` for `/trace`.
 //!
-//! Remove this file and its use in `io.zig` once fx builds with a Zig whose
+//! Remove this file and its use in `io.zig` once tx builds with a Zig whose
 //! `posixConnect` no longer calls connect(2) after EINTR
 //! (https://codeberg.org/ziglang/zig/issues/31391), and let `os_errors.wrap`
 //! note failed connects instead.
@@ -45,7 +45,7 @@ pub const cancel_check_ms = 20;
 var wrapped_vtable: std.Io.VTable = undefined;
 var wrapped_inner: ?*const std.Io.VTable = null;
 
-/// `inner` with fx's connect in place of its `netConnectIp`. The vtable is
+/// `inner` with tx's connect in place of its `netConnectIp`. The vtable is
 /// process storage, so every call must pass the same `inner` vtable.
 pub fn wrap(inner: std.Io) std.Io {
     if (comptime !supported) return inner;
@@ -64,7 +64,7 @@ pub fn wrap(inner: std.Io) std.Io {
 pub const tunnels_supported = supported;
 
 /// The host a proxied TLS connection asks std to connect to. It is in the
-/// IPv6 discard prefix (RFC 6666), and fx never connects to it: a connect
+/// IPv6 discard prefix (RFC 6666), and tx never connects to it: a connect
 /// to it gets the socket of an open proxy tunnel or fails.
 ///
 /// std's TLS connection can only be made on a socket that std connects
@@ -72,7 +72,7 @@ pub const tunnels_supported = supported;
 /// Zig 0.17.1 neither starts TLS on a CONNECT tunnel nor sends
 /// Proxy-Authorization on it. So `net_proxy` opens the tunnel, puts its socket
 /// here under a port number, and asks std for a TLS connection to
-/// `tunnel_host` on that port. Remove this once fx builds with a Zig whose
+/// `tunnel_host` on that port. Remove this once tx builds with a Zig whose
 /// `std.http.Client.connectProxied` does both
 /// (https://codeberg.org/ziglang/zig/issues/35294).
 pub const tunnel_host = "100::";
@@ -232,7 +232,7 @@ fn connectOpened(
     return .{ .handle = fd, .address = try localAddress(fd) };
 }
 
-/// One FX_TRACE line per event under the scope `net`: the descriptor and the
+/// One TX_TRACE line per event under the scope `net`: the descriptor and the
 /// outcome, never an address. tests/tla/drivers/mcp_host/connect.test.ts reads
 /// them and has TLC check each socket against tests/tla/mcp_host/Connect.tla.
 fn traceConnect(fd: posix.fd_t, comptime event: []const u8, result: ?[]const u8) void {

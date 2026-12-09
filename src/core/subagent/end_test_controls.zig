@@ -1,5 +1,5 @@
 //! A test control for the end of a subagent's work that a stop ended. With
-//! `FX_TEST_SUBAGENT_END_HELD` and `FX_TEST_SUBAGENT_END_RELEASE` set, the
+//! `TX_TEST_SUBAGENT_END_HELD` and `TX_TEST_SUBAGENT_END_RELEASE` set, the
 //! slot of a work that its parent or the user stopped writes `<held>.<n>` for
 //! the n-th such end in the process, naming the child and who stopped it,
 //! then waits until `<release>` or `<release>.<n>` exists, for at most a
@@ -8,15 +8,15 @@
 //! every time (`tests/e2e/gateway-stream-lifecycle.test.ts`, "a message right
 //! after a stop starts the subagent's next turn";
 //! `tests/tla/drivers/subagent/stop-message.test.ts`). Only tests set the
-//! controls, so the libfx artifacts leave them out.
+//! controls, so the libtx artifacts leave them out.
 //!
 //! Every hold reads two paths from the environment and uses them only when
 //! both are absolute (`holdFiles`): the file calls take no other kind, and a
-//! relative path would otherwise crash fx or put a marker in the workspace.
+//! relative path would otherwise crash tx or put a marker in the workspace.
 //!
 //! A second hold sits in the host, after it has told the owner of any work's
 //! end and before it settles the child's busy flag (`holdBeforeSettle`). With
-//! `FX_TEST_SUBAGENT_SETTLE_HELD` and `FX_TEST_SUBAGENT_SETTLE_RELEASE` set,
+//! `TX_TEST_SUBAGENT_SETTLE_HELD` and `TX_TEST_SUBAGENT_SETTLE_RELEASE` set,
 //! the n-th such end in the process writes `<held>.<n>` naming the child and
 //! waits for `<release>` or `<release>.<n>`, for at most a minute. The owner
 //! has been told by then and the child still counts as working, so a test can
@@ -55,20 +55,20 @@ pub var test_hold: if (builtin.is_test) ?*const fn (child_id: []const u8) void e
 /// Whether a stopped work's end may be held, so the slot reads who stopped
 /// it only when a test asked.
 pub fn armed() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_hold != null;
-    return holdFiles("FX_TEST_SUBAGENT_END_HELD", "FX_TEST_SUBAGENT_END_RELEASE") != null;
+    return holdFiles("TX_TEST_SUBAGENT_END_HELD", "TX_TEST_SUBAGENT_END_RELEASE") != null;
 }
 
 /// Called by the slot of `child_id` once a work that `by` stopped has ended,
 /// before the slot finishes it. `by` is "parent" or "user".
 pub fn holdStoppedEnd(child_id: []const u8, by: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_hold) |hold| hold(child_id);
         return;
     }
-    const files = holdFiles("FX_TEST_SUBAGENT_END_HELD", "FX_TEST_SUBAGENT_END_RELEASE") orelse return;
+    const files = holdFiles("TX_TEST_SUBAGENT_END_HELD", "TX_TEST_SUBAGENT_END_RELEASE") orelse return;
     holdOnFiles(&holds, files, "stopped_end child={s} by={s}", .{ child_id, by });
 }
 
@@ -81,20 +81,20 @@ pub var test_settle_hold: if (builtin.is_test) ?*const fn (child_id: []const u8)
 /// Whether the host may be held before it settles an ended work, so it
 /// reads the controls only when a test asked.
 pub fn settleArmed() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_settle_hold != null;
-    return holdFiles("FX_TEST_SUBAGENT_SETTLE_HELD", "FX_TEST_SUBAGENT_SETTLE_RELEASE") != null;
+    return holdFiles("TX_TEST_SUBAGENT_SETTLE_HELD", "TX_TEST_SUBAGENT_SETTLE_RELEASE") != null;
 }
 
 /// Called by the host for `child_id` once it has told the owner of a work's
 /// end, before it clears the child's busy flag.
 pub fn holdBeforeSettle(child_id: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_settle_hold) |hold| hold(child_id);
         return;
     }
-    const files = holdFiles("FX_TEST_SUBAGENT_SETTLE_HELD", "FX_TEST_SUBAGENT_SETTLE_RELEASE") orelse return;
+    const files = holdFiles("TX_TEST_SUBAGENT_SETTLE_HELD", "TX_TEST_SUBAGENT_SETTLE_RELEASE") orelse return;
     holdOnFiles(&settle_holds, files, "settle child={s}", .{child_id});
 }
 
@@ -108,14 +108,14 @@ pub var test_hold_run: if (builtin.is_test) ?*const fn (child_id: []const u8, re
 
 /// Whether an inline test holds the slot there.
 pub fn runArmed() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_hold_run != null;
     return false;
 }
 
 /// Called by the slot of `child_id` at the two points `test_hold_run` names.
 pub fn holdAfterRun(child_id: []const u8, recorded: bool) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_hold_run) |hold| hold(child_id, recorded);
     }
@@ -130,7 +130,7 @@ pub var test_hold_stop: if (builtin.is_test) ?*const fn (child_id: []const u8) v
 /// Called by the host for `child_id` in a parent's stop or close, once the
 /// owner stopped the turn.
 pub fn holdInStop(child_id: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_hold_stop) |hold| hold(child_id);
     }
@@ -145,7 +145,7 @@ pub var test_hold_close_settle: if (builtin.is_test) ?*const fn (child_id: []con
 /// Called by the host for `child_id` once the end of a user's turn has cleared
 /// the child's busy flag, before the end settles the child's close.
 pub fn holdBeforeCloseSettle(child_id: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_hold_close_settle) |hold| hold(child_id);
     }
@@ -159,7 +159,7 @@ pub var test_wait_blocking: if (builtin.is_test) ?*const fn () void else void = 
 /// Called by the host when a `wait` has found that something can still
 /// arrive, right before it blocks.
 pub fn noteWaitBlocking() void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_wait_blocking) |note| note();
     }
@@ -174,7 +174,7 @@ pub var test_in_settle_hold: if (builtin.is_test) ?*const fn (child_id: []const 
 /// Whether an inline test holds the host after a turn's end, before it settles
 /// the child again.
 pub fn inSettleArmed() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_in_settle_hold != null;
     return false;
 }
@@ -182,7 +182,7 @@ pub fn inSettleArmed() bool {
 /// Called by the host for `child_id` once it has finished a turn that ended
 /// before its work opened, before it settles the child again.
 pub fn holdInSettle(child_id: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_in_settle_hold) |hold| hold(child_id);
     }

@@ -1,10 +1,10 @@
-//! What the hooks engine needs from fx. fx fills a Host; the engine starts
+//! What the hooks engine needs from tx. tx fills a Host; the engine starts
 //! processes, reads the clock, and writes debug lines only through it.
 
 const std = @import("std");
 const config = @import("config.zig");
 
-/// One environment variable fx adds for a hook process.
+/// One environment variable tx adds for a hook process.
 pub const EnvVar = struct { name: []const u8, value: []const u8 };
 
 /// How to start one hook process. All slices are borrowed for one call.
@@ -15,10 +15,10 @@ pub const ProcessRequest = struct {
     cwd: []const u8,
     /// The chat that the event's agent runs in, and a subagent's names below
     /// it. The host gives them to the process with the other variables that
-    /// fx gives every program it starts.
+    /// tx gives every program it starts.
     session_id: ?[]const u8 = null,
     agent: ?[]const u8 = null,
-    /// Applied last, over a copy of the host's own environment that already has fx's variables set; on a name clash these values win.
+    /// Applied last, over a copy of the host's own environment that already has tx's variables set; on a name clash these values win.
     env: []const EnvVar,
     timeout_ms: u32,
     stdout_limit: usize,
@@ -47,7 +47,7 @@ pub const ProcessResult = union(enum) {
     cancelled,
 };
 
-/// The services fx gives the engine.
+/// The services tx gives the engine.
 pub const Host = struct {
     ctx: *anyopaque,
     /// Runs one hook process to its end. Buffers in the result are allocated with `alloc`.

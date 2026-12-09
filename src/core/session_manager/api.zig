@@ -1,7 +1,7 @@
 //! The session manager: one append-only log per session, one owner for
 //! session storage and the live-session lifecycle.
 //!
-//! This file (L4) is the only public root; fx imports it and nothing else.
+//! This file (L4) is the only public root; tx imports it and nothing else.
 //! A process creates one `Manager` with `init`, which does no disk I/O.
 //! Thirteen operations cover every host (`tests/tla/session_manager/system-design.md`
 //! "API"), plus `verify` and `rebuild` for doctor:
@@ -78,7 +78,7 @@ const RebuildError = error{ Busy, OutOfMemory } || storage.IoFault;
 const Backend = enum { posix };
 
 const InitOptions = struct {
-    /// The sessions root, `~/.fx/sessions/v2` in fx (D19); created on first
+    /// The sessions root, `~/.tx/sessions/v2` in tx (D19); created on first
     /// use, with any missing parent folders, all `0700`.
     root: []const u8,
     backend: Backend = .posix,
@@ -92,13 +92,13 @@ const InitOptions = struct {
     /// per id, once at least half its lines are stale.
     index_compact_bytes: u64 = 1 << 20,
     /// The item types that are messages; a session's `updated_ms` is the
-    /// time of its newest one (D110). fx passes `user`, `assistant` and
+    /// time of its newest one (D110). tx passes `user`, `assistant` and
     /// `steering`; the manager only compares names (D17). Must outlive the
     /// manager.
     message_types: []const []const u8 = &.{},
     /// The item types that mark a turn as continuing an earlier one; the
     /// list counts the earlier turn and not the one that continues it
-    /// (D111). fx passes `turn_continued`. Must outlive the manager.
+    /// (D111). tx passes `turn_continued`. Must outlive the manager.
     continuation_types: []const []const u8 = &.{},
 };
 
@@ -514,7 +514,7 @@ pub const Manager = struct {
 
     /// Deletes a session and the children it owns. Busy if any is open.
     /// Order per session (`tests/tla/session_manager/Catalog.tla`): children first, then the
-    /// rename to `.trash`, the index tombstone, and the purge. fx removes
+    /// rename to `.trash`, the index tombstone, and the purge. tx removes
     /// the matching terminal folders (D13).
     pub fn delete(m: *Manager, id: []const u8) DeleteError!void {
         try checkId(id);
@@ -605,7 +605,7 @@ pub const Session = struct {
         if (!s.inner.staysHeld(events)) try s.manager.ready();
         const result = try s.inner.appendReport(events, ts_ms);
         // A turn's start is written at once, one index line per turn, so `-c`
-        // finds the session a host worked in last even when fx dies before
+        // finds the session a host worked in last even when tx dies before
         // the close and another window worked meanwhile (D104, R3.7). Its end
         // is written at once too, so the list's time and turn count are final
         // without waiting for a close that a crash or a closed tab never
@@ -717,7 +717,7 @@ pub const Session = struct {
 };
 
 /// Test and driver builds only (`-Dhooks=true`): fault injection, the trace
-/// writer and the internals a tracer reads. Empty in the build fx uses. Kept
+/// writer and the internals a tracer reads. Empty in the build tx uses. Kept
 /// `pub` for the standalone trace driver and crash matrix outside this repo
 /// (`tests/tla/session_manager/trace/README.md`).
 pub const hooks = if (storage.hooks) struct {
@@ -791,7 +791,7 @@ fn checkLanguage(gpa: std.mem.Allocator, raw: []const u8) AppendError!void {
 
 const max_language_bytes = 24;
 
-/// What a host may send: valid JSON for fx's content, and only the kinds
+/// What a host may send: valid JSON for tx's content, and only the kinds
 /// and reasons that belong to hosts. The manager writes the rest itself.
 fn checkEvents(gpa: std.mem.Allocator, events: []const Event, import: bool) AppendError!void {
     if (events.len == 0) return error.InvalidArgument;

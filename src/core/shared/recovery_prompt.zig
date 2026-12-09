@@ -1,4 +1,4 @@
-//! The messages fx sends the model on its own: the prompts that get a turn going
+//! The messages tx sends the model on its own: the prompts that get a turn going
 //! again, "Summarize what you just did." after silent tool steps, a request to
 //! continue after a reply with no text and no tool call
 //! (`src/core/agent/runtime/orchestrator.zig` `appendContinuationPrompt`), and
@@ -22,8 +22,8 @@ const std = @import("std");
 
 const Allocator = std.mem.Allocator;
 
-const open = "<fx_recovery_prompt>\n";
-const close = "\n</fx_recovery_prompt>";
+const open = "<tx_recovery_prompt>\n";
+const close = "\n</tx_recovery_prompt>";
 
 /// The steering text a turn saves for `prompt`. The caller owns the result.
 pub fn saved(alloc: Allocator, prompt: []const u8) Allocator.Error![]u8 {

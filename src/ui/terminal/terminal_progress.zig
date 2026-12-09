@@ -1,6 +1,6 @@
 //! ConEmu / Windows Terminal progress reporting (OSC 9;4) for the interactive shell.
 //!
-//! Reports whether fx is working (indeterminate), waiting on the user (paused /
+//! Reports whether tx is working (indeterminate), waiting on the user (paused /
 //! warning), failed (error), or idle (clear) so terminals that implement the
 //! protocol can show native tab, titlebar, or taskbar progress indicators.
 //!

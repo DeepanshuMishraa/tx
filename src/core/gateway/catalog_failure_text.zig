@@ -1,6 +1,6 @@
-//! The words fx shows when a provider switch stops because the target's model
+//! The words tx shows when a provider switch stops because the target's model
 //! list did not load: what failed, the HTTP status when there is one, and
-//! what to do next. The TUI, `fx login`, `fx provider` and ACP share them, so
+//! what to do next. The TUI, `tx login`, `tx provider` and ACP share them, so
 //! each surface gives the same reason for the same failure (RULES.md R1.4,
 //! R2.3).
 
@@ -16,7 +16,7 @@ pub const Surface = enum { tui, cli, acp };
 
 pub const Context = struct {
     surface: Surface,
-    /// The credential the switch used, when fx knows it. A rejected API key
+    /// The credential the switch used, when tx knows it. A rejected API key
     /// needs a different next step than a rejected sign-in.
     source: ?types.CredentialSource = null,
 };
@@ -37,17 +37,17 @@ pub fn reason(
         "";
     return switch (failure.category) {
         .cancellation => alloc.dupe(u8, "Provider switching was cancelled."),
-        .transport => fmt_rt.allocPrint(alloc, "fx couldn't connect to {s} to load the target provider catalog. Check your network connection or firewall.", .{model_catalog.serviceName(target)}),
+        .transport => fmt_rt.allocPrint(alloc, "tx couldn't connect to {s} to load the target provider catalog. Check your network connection or firewall.", .{model_catalog.serviceName(target)}),
         .authentication => if (isForbidden(failure))
             fmt_rt.allocPrint(alloc, "{s} refused access to its model list{s}. Check that this account or team can use {s}, then switch again.", .{ name, status, name })
         else
             fmt_rt.allocPrint(alloc, "{s} did not accept {s} for its model list{s}. {s}", .{ name, credentialNoun(context.source), status, rejectedNextStep(context) }),
-        .rate_limited => fmt_rt.allocPrint(alloc, "{s} is busy{s}, so fx could not load its model list. Try again in a moment.", .{ name, status }),
-        .gateway_unavailable => fmt_rt.allocPrint(alloc, "{s} did not answer{s}, so fx could not load its model list. Try again in a moment.", .{ name, status }),
-        .malformed_response => fmt_rt.allocPrint(alloc, "{s} sent a model list fx could not read{s}. Try again in a moment.", .{ name, status }),
+        .rate_limited => fmt_rt.allocPrint(alloc, "{s} is busy{s}, so tx could not load its model list. Try again in a moment.", .{ name, status }),
+        .gateway_unavailable => fmt_rt.allocPrint(alloc, "{s} did not answer{s}, so tx could not load its model list. Try again in a moment.", .{ name, status }),
+        .malformed_response => fmt_rt.allocPrint(alloc, "{s} sent a model list tx could not read{s}. Try again in a moment.", .{ name, status }),
         .http_status => fmt_rt.allocPrint(alloc, "{s} refused the model list request{s}.", .{ name, status }),
-        .resource_exhausted => fmt_rt.allocPrint(alloc, "fx ran out of memory while it loaded the {s} model list.", .{name}),
-        .runtime => fmt_rt.allocPrint(alloc, "fx could not load the {s} model list because of an internal error.", .{name}),
+        .resource_exhausted => fmt_rt.allocPrint(alloc, "tx ran out of memory while it loaded the {s} model list.", .{name}),
+        .runtime => fmt_rt.allocPrint(alloc, "tx could not load the {s} model list because of an internal error.", .{name}),
     };
 }
 
@@ -63,7 +63,7 @@ const CredentialKind = enum { sign_in, api_key, oidc_token, other };
 fn credentialKind(source: ?types.CredentialSource) CredentialKind {
     const value = source orelse return .sign_in;
     return switch (value) {
-        .fx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => .sign_in,
+        .tx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => .sign_in,
         .ai_gateway_api_key, .stored_key, .gemini_api_key => .api_key,
         .vercel_oidc_token => .oidc_token,
         .host_managed, .configured => .other,
@@ -83,7 +83,7 @@ fn rejectedNextStep(context: Context) []const u8 {
     return switch (credentialKind(context.source)) {
         .sign_in => switch (context.surface) {
             .tui => "Sign in again with /login, then switch again.",
-            .cli => "Sign in again with fx login, then switch again.",
+            .cli => "Sign in again with tx login, then switch again.",
             .acp => "Sign in again, then switch again.",
         },
         .api_key => "Check the API key, then switch again.",

@@ -41,12 +41,12 @@ pub const failed_turn_notice: core_types.SemanticNotice = .{
     .body = "Failed",
 };
 
-/// A turn fx itself stopped, by crashing or closing, which the next launch
+/// A turn tx itself stopped, by crashing or closing, which the next launch
 /// sends again.
 pub const stopped_turn_notice: core_types.SemanticNotice = .{
     .topic = "",
     .tone = .warning,
-    .body = "fx stopped before this turn finished",
+    .body = "tx stopped before this turn finished",
 };
 
 pub fn interruptedTurnNotice(entry: InterruptedHistoryTurn) core_types.SemanticNotice {
@@ -64,26 +64,26 @@ pub const interrupted_turn_context =
     "</turn_aborted>";
 
 /// What the model reads in place of a user message when the app resumes a
-/// request a previous fx process left unfinished. The turn before it is the
+/// request a previous tx process left unfinished. The turn before it is the
 /// interrupted one, and a tool that was running there is answered as
 /// possibly run.
 pub const resumed_request_prompt =
     "<session_resumed>\n" ++
-    "fx stopped before the previous turn finished, because it crashed or its window was closed. " ++
+    "tx stopped before the previous turn finished, because it crashed or its window was closed. " ++
     "A tool that was running may have partly run. Check what finished, rerun only what is safe to repeat, " ++
     "and continue the previous request.\n" ++
     "</session_resumed>";
 
-/// What the model reads in place of `resumed_request_prompt` when the turn fx
+/// What the model reads in place of `resumed_request_prompt` when the turn tx
 /// stopped ran no tool: that turn is projected as the user's own message, so
 /// there is nothing to check and nothing to say no to.
 pub const resumed_request_note_no_tool =
     "<session_resumed>\n" ++
-    "fx stopped before it answered the message above, because it crashed or its window was closed. " ++
+    "tx stopped before it answered the message above, because it crashed or its window was closed. " ++
     "Nothing ran. Answer that message now.\n" ++
     "</session_resumed>";
 
-/// Whether an interrupted turn ran no tool at all. A tool fx stopped in the
+/// Whether an interrupted turn ran no tool at all. A tool tx stopped in the
 /// middle of is not `tool_call`: the session repairs it into a step of its
 /// own, answered as possibly run.
 fn ranNothing(entry: core_types.InterruptedHistoryTurn) bool {
@@ -91,7 +91,7 @@ fn ranNothing(entry: core_types.InterruptedHistoryTurn) bool {
 }
 
 /// Drops trailing interrupted turns that were themselves resumes and ran
-/// nothing, so a request closed twice continues the turn fx stopped first.
+/// nothing, so a request closed twice continues the turn tx stopped first.
 pub fn withoutSupersededResumes(history: []const HistoryTurn) []const HistoryTurn {
     var end = history.len;
     while (end > 0) : (end -= 1) {
@@ -104,12 +104,12 @@ pub fn withoutSupersededResumes(history: []const HistoryTurn) []const HistoryTur
     return history[0..end];
 }
 
-/// Whether a prompt is the text fx sends for a resumed request.
+/// Whether a prompt is the text tx sends for a resumed request.
 pub fn isResumePrompt(text: []const u8) bool {
     return std.mem.eql(u8, text, resumed_request_prompt);
 }
 
-/// Whether a turn is a resume fx sent for a request it stopped. Its saved
+/// Whether a turn is a resume tx sent for a request it stopped. Its saved
 /// text is always `resumed_request_prompt`; the projection picks the note.
 fn isResumeTurn(turn: HistoryTurn) bool {
     const text = switch (turn) {
@@ -120,7 +120,7 @@ fn isResumeTurn(turn: HistoryTurn) bool {
     return isResumePrompt(text);
 }
 
-/// A resume that ran nothing before fx resumed the request again: the later
+/// A resume that ran nothing before tx resumed the request again: the later
 /// resume dropped it, so every later request drops it too.
 pub fn isSupersededResume(history: []const HistoryTurn, index: usize) bool {
     if (index + 1 >= history.len) return false;
@@ -130,7 +130,7 @@ pub fn isSupersededResume(history: []const HistoryTurn, index: usize) bool {
     };
 }
 
-/// Whether fx later resumed the request this interrupted turn left
+/// Whether tx later resumed the request this interrupted turn left
 /// unfinished. Such a turn reads as the resume request read it: with no
 /// abort note, since the request went on.
 fn isResumedLater(history: []const HistoryTurn, index: usize) bool {
@@ -854,7 +854,7 @@ fn collectShellIdsFromExecution(
 /// note at the start of that turn (D93): the instructions stay as they were
 /// cached.
 pub const stale_shell_handles_note =
-    "Runtime context: fx restarted since this session was last active, so earlier shell session_id handles no longer exist; stopping or interacting with them fails with ExecutionNotFound. Their processes are normally terminated when fx exits but can survive an unclean exit, so check for a survivor before starting a duplicate. Otherwise start fresh shell sessions instead of reusing earlier handles.";
+    "Runtime context: tx restarted since this session was last active, so earlier shell session_id handles no longer exist; stopping or interacting with them fails with ExecutionNotFound. Their processes are normally terminated when tx exits but can survive an unclean exit, so check for a survivor before starting a duplicate. Otherwise start fresh shell sessions instead of reusing earlier handles.";
 
 pub fn detectStaleShellHandles(
     alloc: Allocator,
@@ -1607,7 +1607,7 @@ fn appendContextNoteChatMessages(
 /// Steering comes from whoever drives this session, so compaction keeps it as
 /// user text rather than a generated notice. A subagent's report or message
 /// a boundary took is not the user's, so it stays ordinary text in its own
-/// frame. fx's own prompt to a stalled turn is steering the user never typed:
+/// frame. tx's own prompt to a stalled turn is steering the user never typed:
 /// it comes back as the plain user text the turn sent, never as the user's
 /// words. Empty entries only mark a checkpoint boundary. Borrows `text`.
 fn restoredSteeringChatMessage(text: []const u8) core_types.ChatMessage {
@@ -1791,8 +1791,8 @@ fn keepOnlyReplayOf(projected: []core_types.ChatMessage, model: []const u8) void
 
 /// Appends a checkpoint as a request sends it. A provider's compaction block
 /// goes to the model that wrote it in place of the compacted turns, and any
-/// other model gets fx's exact text of them instead
-/// (`types.projectProviderReplay`). Otherwise fx's text is a user message.
+/// other model gets tx's exact text of them instead
+/// (`types.projectProviderReplay`). Otherwise tx's text is a user message.
 /// Returns what a provider block kept.
 fn appendCompactedSummaryChatMessage(alloc: Allocator, messages: *std.ArrayList(core_types.ChatMessage), summary: []const u8) !?KeptAfterBlock {
     const text = try formatCompactedContinuationMessage(alloc, summary);

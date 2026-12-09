@@ -19,7 +19,7 @@
 //!
 //! The runtime runs only the core's drops: the main screen keeps its painter, a
 //! resize clears and replays the held entries, and Ctrl+O pages through the log
-//! (`tests/tla/transcript_window/design/DESIGN.md`, "In fx"). Every applied step
+//! (`tests/tla/transcript_window/design/DESIGN.md`, "In tx"). Every applied step
 //! is traced under the `transcript_window` scope for the binary driver.
 
 const std = @import("std");

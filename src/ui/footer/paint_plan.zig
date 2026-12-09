@@ -665,10 +665,10 @@ fn composeTranscriptViewerFooterFrame(
         .full => if (shell.transcript_archive_failed)
             "couldn't load older history · pgup to retry · esc close"
         else if (shell.transcript_archive_damaged)
-            // fx doctor names the session and the command that copies its
+            // tx doctor names the session and the command that copies its
             // good turns; the scroll hint goes, as for a failed read, so it
             // fits 80 columns.
-            "part of older history couldn't be read · fx doctor · esc close"
+            "part of older history couldn't be read · tx doctor · esc close"
         else
             "esc close · pgup/pgdn scroll",
         .inline_mode => unreachable,

@@ -14,7 +14,7 @@ const Allocator = std.mem.Allocator;
 pub const LogoutResult = struct {
     deletion: subscription_session.DeleteOutcome,
     revocation_failed: bool,
-    /// The unconfirmed revocation's token is kept, and fx revokes it later
+    /// The unconfirmed revocation's token is kept, and tx revokes it later
     /// (`pending_revocation`).
     retry_kept: bool = false,
 };
@@ -24,7 +24,7 @@ pub const LocalLogout = struct {
     result: LogoutResult,
     /// Owned by the caller; release it with `secret.zeroAndFree`.
     refresh_token: ?[]u8 = null,
-    /// The lease this fx holds on `refresh_token`, kept to revoke later
+    /// The lease this tx holds on `refresh_token`, kept to revoke later
     /// (`pending_revocation`), while it sends the revocation; null when it was
     /// not kept. Forget it once its revocation is confirmed.
     kept: ?pending_revocation.Lease = null,

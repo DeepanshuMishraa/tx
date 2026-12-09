@@ -14,7 +14,7 @@ const build_options = @import("build_options");
 const config_runtime = @import("../core/config/config_runtime.zig");
 const profile_paths = @import("../core/shared/profile_paths.zig");
 const text_utils = @import("../core/shared/text_utils.zig");
-const mods_mod = if (build_options.libfx) struct {} else @import("../core/mods/mods.zig");
+const mods_mod = if (build_options.libtx) struct {} else @import("../core/mods/mods.zig");
 
 const Allocator = std.mem.Allocator;
 const McpServerConfig = mcp_contract.McpServerConfig;
@@ -27,19 +27,19 @@ pub fn configPathFromHome(alloc: Allocator, home: []const u8) ![]u8 {
     return profile_paths.mcpConfigPath(alloc, home);
 }
 
-/// The servers fx runs in `workspace_root`: the profile's, then the project's
+/// The servers tx runs in `workspace_root`: the profile's, then the project's
 /// that no profile server shadows, with project trust applied. Owns both lists.
 pub const NativeConfigs = struct {
     configs: std.ArrayList(McpServerConfig) = .empty,
     diagnostics: std.ArrayList(project_config.WorkspaceDiagnostic) = .empty,
-    mod_pins: if (build_options.libfx) struct {} else ?mods_mod.ModPins = if (build_options.libfx) .{} else null,
-    mods_root: if (build_options.libfx) struct {} else ?[]u8 = if (build_options.libfx) .{} else null,
+    mod_pins: if (build_options.libtx) struct {} else ?mods_mod.ModPins = if (build_options.libtx) .{} else null,
+    mods_root: if (build_options.libtx) struct {} else ?[]u8 = if (build_options.libtx) .{} else null,
 
     pub fn deinit(self: *NativeConfigs, alloc: Allocator) void {
         freeConfigs(alloc, &self.configs);
         for (self.diagnostics.items) |*diagnostic| diagnostic.deinit(alloc);
         self.diagnostics.deinit(alloc);
-        if (comptime !build_options.libfx) {
+        if (comptime !build_options.libtx) {
             if (self.mod_pins) |*pins| pins.deinit(alloc);
             if (self.mods_root) |root| alloc.free(root);
         }
@@ -56,10 +56,10 @@ pub fn loadModServersForProfile(
     home: []const u8,
     profile: []const McpServerConfig,
     diagnostics: ?*std.ArrayList(project_config.WorkspaceDiagnostic),
-    out_pins: if (build_options.libfx) struct {} else *?mods_mod.ModPins,
-    out_mods_root: if (build_options.libfx) struct {} else *?[]u8,
+    out_pins: if (build_options.libtx) struct {} else *?mods_mod.ModPins,
+    out_mods_root: if (build_options.libtx) struct {} else *?[]u8,
 ) error{OutOfMemory}!std.ArrayList(McpServerConfig) {
-    if (comptime build_options.libfx) {
+    if (comptime build_options.libtx) {
         _ = .{ home, profile, diagnostics, out_pins, out_mods_root };
         return .empty;
     }
@@ -116,7 +116,7 @@ pub fn loadNativeConfigs(alloc: Allocator, workspace_root: []const u8) !NativeCo
     errdefer freeConfigs(alloc, &profile);
     var mod_configs: std.ArrayList(McpServerConfig) = .empty;
     errdefer freeConfigs(alloc, &mod_configs);
-    // A profile entry fx can't read is skipped with a note, ahead of the
+    // A profile entry tx can't read is skipped with a note, ahead of the
     // project's notes.
     var loaded: NativeConfigs = .{};
     errdefer loaded.deinit(alloc);
@@ -124,7 +124,7 @@ pub fn loadNativeConfigs(alloc: Allocator, workspace_root: []const u8) !NativeCo
         const config_path = try configPathFromHome(alloc, home);
         defer alloc.free(config_path);
         profile = try readProfile(alloc, config_path, &loaded.diagnostics);
-        if (comptime !build_options.libfx) {
+        if (comptime !build_options.libtx) {
             mod_configs = try loadModServersForProfile(alloc, home, profile.items, &loaded.diagnostics, &loaded.mod_pins, &loaded.mods_root);
         }
     }
@@ -176,7 +176,7 @@ pub fn mergeNativeConfigsWithMods(
 }
 
 /// What a host runs from the merged servers, the one place both start from: `loadHost` and an ACP session that asks
-/// for the profile's servers (`_meta.fx.profileMcpServers`) end here, so the two run the same servers (R1.4). A server
+/// for the profile's servers (`_meta.tx.profileMcpServers`) end here, so the two run the same servers (R1.4). A server
 /// whose name is in `first`, the servers an ACP client sends with its request, which come first and win a name, is left
 /// out. `${VAR}` is expanded in the profile's servers, and a server whose name a terminal can't print is skipped; each
 /// skip is noted in `loaded.diagnostics`.
@@ -245,9 +245,9 @@ pub fn loadHost(
     if (extras.reuse) |h| reuse: {
         // Only the servers whose config changed restart. The host owns the
         // notes either way.
-        var cloned_pins: if (build_options.libfx) struct {} else ?mods_mod.ModPins = if (build_options.libfx) .{} else null;
-        defer if (comptime !build_options.libfx) if (cloned_pins) |*p| p.deinit(h.gpa);
-        if (comptime !build_options.libfx) {
+        var cloned_pins: if (build_options.libtx) struct {} else ?mods_mod.ModPins = if (build_options.libtx) .{} else null;
+        defer if (comptime !build_options.libtx) if (cloned_pins) |*p| p.deinit(h.gpa);
+        if (comptime !build_options.libtx) {
             // Without its own copy of the pins, the reloaded host would start
             // mod servers that no pin protects, so a new host takes `loaded`'s
             // pins instead (`tests/tla/mods/ModServe.tla` ServersPinned).
@@ -263,8 +263,8 @@ pub fn loadHost(
             loaded.configs.items,
             &inherited,
             try renderNotes(alloc, loaded.diagnostics.items),
-            if (build_options.libfx) .{} else if (cloned_pins != null) &cloned_pins.? else null,
-            if (build_options.libfx) .{} else loaded.mods_root,
+            if (build_options.libtx) .{} else if (cloned_pins != null) &cloned_pins.? else null,
+            if (build_options.libtx) .{} else loaded.mods_root,
         )) |_| return h else |err| {
             debug_trace.logf("mcp", "MCP host not reloaded in place, starting a new one err={s}", .{@errorName(err)});
         }
@@ -274,14 +274,14 @@ pub fn loadHost(
         for (notes) |note| alloc.free(note);
         alloc.free(notes);
     }
-    // Servers shared with other fx sessions live under the profile's folder;
+    // Servers shared with other tx sessions live under the profile's folder;
     // when it can't be named, each server stays in this process.
-    const fx_home: ?[]u8 = profile_paths.rootDir(alloc, home) catch |err| blk: {
-        debug_trace.logf("mcp", "MCP servers run in this session reason=no fx home err={s}", .{@errorName(err)});
+    const tx_home: ?[]u8 = profile_paths.rootDir(alloc, home) catch |err| blk: {
+        debug_trace.logf("mcp", "MCP servers run in this session reason=no tx home err={s}", .{@errorName(err)});
         if (err == error.OutOfMemory) return error.OutOfMemory;
         break :blk null;
     };
-    defer if (fx_home) |path| alloc.free(path);
+    defer if (tx_home) |path| alloc.free(path);
     const h = try mcp_host.Host.create(alloc, io_mod.getIo(), loaded.configs.items, &inherited, .{
         .client_version = build_options.app_version,
         .credentials = .{ .detect = home },
@@ -290,9 +290,9 @@ pub fn loadHost(
         .notify = extras.notify,
         .slash_commands = extras.slash_commands,
         .idle_ms = mcp_host.idleMs(),
-        .share = if (fx_home) |path| .{ .fx_home = path } else null,
-        .mod_pins = if (build_options.libfx) .{} else if (loaded.mod_pins != null) &loaded.mod_pins.? else null,
-        .mods_root = if (build_options.libfx) .{} else loaded.mods_root,
+        .share = if (tx_home) |path| .{ .tx_home = path } else null,
+        .mod_pins = if (build_options.libtx) .{} else if (loaded.mod_pins != null) &loaded.mod_pins.? else null,
+        .mods_root = if (build_options.libtx) .{} else loaded.mods_root,
     }, builtins);
     h.notes = notes;
     return h;
@@ -363,7 +363,7 @@ pub fn inspectProfileConfig(
     const config_path = try configPathFromHome(alloc, home);
     defer alloc.free(config_path);
 
-    // The warning is all this reports: an entry fx skips is noted by `inspectLocalConfig`.
+    // The warning is all this reports: an entry tx skips is noted by `inspectLocalConfig`.
     var skipped: std.ArrayList(project_config.WorkspaceDiagnostic) = .empty;
     defer freeDiagnostics(alloc, &skipped);
     var document = loadProfileDocumentFromPath(alloc, config_path, &skipped) catch |err| {
@@ -385,12 +385,12 @@ pub fn inspectLocalConfig(
     defer freeConfigs(alloc, &profile);
     var mod_configs: std.ArrayList(McpServerConfig) = .empty;
     defer freeConfigs(alloc, &mod_configs);
-    var mod_pins: if (build_options.libfx) struct {} else ?mods_mod.ModPins = if (build_options.libfx) .{} else null;
-    defer if (comptime !build_options.libfx) if (mod_pins) |*p| p.deinit(alloc);
-    var mods_root: if (build_options.libfx) struct {} else ?[]u8 = if (build_options.libfx) .{} else null;
-    defer if (comptime !build_options.libfx) if (mods_root) |root| alloc.free(root);
+    var mod_pins: if (build_options.libtx) struct {} else ?mods_mod.ModPins = if (build_options.libtx) .{} else null;
+    defer if (comptime !build_options.libtx) if (mod_pins) |*p| p.deinit(alloc);
+    var mods_root: if (build_options.libtx) struct {} else ?[]u8 = if (build_options.libtx) .{} else null;
+    defer if (comptime !build_options.libtx) if (mods_root) |root| alloc.free(root);
 
-    // The profile entries fx skips, as the runtime skips them, ahead of the project's notes.
+    // The profile entries tx skips, as the runtime skips them, ahead of the project's notes.
     var profile_notes: std.ArrayList(project_config.WorkspaceDiagnostic) = .empty;
     defer freeDiagnostics(alloc, &profile_notes);
     var profile_diagnostic: mcp_contract.ProfileConfigDiagnostic = .clear;
@@ -408,7 +408,7 @@ pub fn inspectLocalConfig(
             .clear;
         profile = document.configs;
         document.configs = .empty;
-        if (comptime !build_options.libfx) {
+        if (comptime !build_options.libtx) {
             mod_configs = try loadModServersForProfile(alloc, home, profile.items, null, &mod_pins, &mods_root);
         }
     }
@@ -543,7 +543,7 @@ pub fn readProfile(alloc: Allocator, path: []const u8, skipped: ?*std.ArrayList(
     const json_text = (config_file.read(alloc, path) catch |err| {
         logConfigFailure("read", path, err);
         // Named for this file, so a caller that has only the error, such as
-        // `fx ask` at startup, can say what's wrong with ~/.fx/mcp.json.
+        // `tx ask` at startup, can say what's wrong with ~/.tx/mcp.json.
         return switch (err) {
             error.SymLinkLoop => error.McpConfigLinkLoop,
             error.StreamTooLong => error.McpConfigTooLarge,
@@ -559,8 +559,8 @@ pub fn readProfile(alloc: Allocator, path: []const u8, skipped: ?*std.ArrayList(
     };
 }
 
-/// The profile as the runtime reads it: an entry fx can't read is skipped, and only its note goes to `skipped`.
-/// A note about a key stays with `document.diagnostic`, the warning `fx status` and `fx doctor` already show.
+/// The profile as the runtime reads it: an entry tx can't read is skipped, and only its note goes to `skipped`.
+/// A note about a key stays with `document.diagnostic`, the warning `tx status` and `tx doctor` already show.
 fn loadProfileDocumentFromPath(
     alloc: Allocator,
     path: []const u8,

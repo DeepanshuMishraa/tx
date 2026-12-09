@@ -36,15 +36,15 @@ pub fn resolveSkillsHome(alloc: Allocator) Allocator.Error!?[]u8 {
 pub fn resolveManagedSkillsDir(alloc: Allocator) Allocator.Error!?[]u8 {
     const home = (try resolveSkillsHome(alloc)) orelse return null;
     defer alloc.free(home);
-    return try managedSkillsDirFor(alloc, home, profile_paths.fxHomeParent());
+    return try managedSkillsDirFor(alloc, home, profile_paths.txHomeParent());
 }
 
-/// The managed skills directory. With `FX_HOME`, the folder that holds it is
+/// The managed skills directory. With `TX_HOME`, the folder that holds it is
 /// resolved as `resolveSkillsHome` resolves HOME, so a symlinked parent such
 /// as macOS's /tmp does not make a missing skills folder read as a symlinked
 /// root. The caller owns the returned path.
-fn managedSkillsDirFor(alloc: Allocator, home: []const u8, fx_home_parent: ?[]const u8) Allocator.Error![]u8 {
-    const parent = fx_home_parent orelse return try profile_paths.managedSkillsDir(alloc, home);
+fn managedSkillsDirFor(alloc: Allocator, home: []const u8, tx_home_parent: ?[]const u8) Allocator.Error![]u8 {
+    const parent = tx_home_parent orelse return try profile_paths.managedSkillsDir(alloc, home);
     const real_parent = io_mod.realpathAlloc(alloc, parent) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return try profile_paths.managedSkillsDir(alloc, home),
@@ -60,7 +60,7 @@ pub fn loadSkills(
 ) LoadSkillsError!LoadedSkills {
     const home = (try resolveSkillsHome(alloc)) orelse return .{};
     defer alloc.free(home);
-    const dir = try managedSkillsDirFor(alloc, home, profile_paths.fxHomeParent());
+    const dir = try managedSkillsDirFor(alloc, home, profile_paths.txHomeParent());
     errdefer alloc.free(dir);
     var discovery = try skill_runtime.loadDiscoveryWithMods(alloc, workspace_root, home, dir, root_policy);
     errdefer discovery.deinit(alloc);

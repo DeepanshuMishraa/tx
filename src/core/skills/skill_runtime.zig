@@ -12,14 +12,14 @@ const pathing = @import("../workspace/pathing.zig");
 const skill_contract = @import("skill_contract.zig");
 const context_limits = @import("../config/context_limits.zig");
 const build_options = @import("build_options");
-const mods = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 
-/// The pins one loader holds (`mods/mod_pins.zig`). Empty in libfx, which has no mods.
-pub const ModPinsSet = if (build_options.libfx) struct {} else mods.ModPins;
+/// The pins one loader holds (`mods/mod_pins.zig`). Empty in libtx, which has no mods.
+pub const ModPinsSet = if (build_options.libtx) struct {} else mods.ModPins;
 /// One mod's skill folder: a pinned version's `skills/`, named after the mod.
-pub const ModSkillRoot = if (build_options.libfx) struct { mod_name: []const u8, path: []const u8 } else mods.ModRoot;
+pub const ModSkillRoot = if (build_options.libtx) struct { mod_name: []const u8, path: []const u8 } else mods.ModRoot;
 /// The mod roots of one pin set, owned by the caller.
-pub const ModSkillRoots = if (build_options.libfx) struct {
+pub const ModSkillRoots = if (build_options.libtx) struct {
     items: []const ModSkillRoot = &.{},
 
     pub fn deinit(self: *ModSkillRoots, alloc: Allocator) void {
@@ -105,7 +105,7 @@ pub const OpenedSkillCandidate = struct {
 };
 
 /// Opens a skill resource without following a link. The helper refuses every
-/// non-regular file before it opens, so a FIFO cannot hang fx. A directory and
+/// non-regular file before it opens, so a FIFO cannot hang tx. A directory and
 /// a symlink keep their earlier errors (IsDir, SymLinkLoop). Any other
 /// non-regular file is InvalidSkillResource, the error the caller gives it.
 fn openResourceFile(dir: std.Io.Dir, name: []const u8) !std.Io.File {
@@ -183,7 +183,7 @@ pub fn writeDiagnosticSummary(alloc: Allocator, writer: *std.Io.Writer, diagnost
     if (debug_trace.activeLogPath()) |trace_path| {
         try writer.print("; see \"{f}\" for details", .{std.zig.fmtString(trace_path)});
     } else {
-        try writer.writeAll("; relaunch with FX_TRACE=1 to write a trace log");
+        try writer.writeAll("; relaunch with TX_TRACE=1 to write a trace log");
     }
 }
 
@@ -251,7 +251,7 @@ pub const SkillSource = skill_contract.SkillSource;
 
 pub const SkillMenuSourceFilter = enum {
     all,
-    fx,
+    tx,
     workspace,
     opencode,
     codex,
@@ -262,7 +262,7 @@ pub const SkillMenuSourceFilter = enum {
 
 pub const skill_menu_source_filters = [_]SkillMenuSourceFilter{
     .all,
-    .fx,
+    .tx,
     .workspace,
     .claude,
     .codex,
@@ -367,12 +367,12 @@ const CanonicalSkillPaths = struct {
     }
 };
 
-/// Pins every enabled mod beside `skills_dir`'s fx folder. Null in libfx and
+/// Pins every enabled mod beside `skills_dir`'s tx folder. Null in libtx and
 /// when the path has no parent. A mods folder that cannot be read is logged
 /// and skipped, so the other skills still load. The caller frees the set with
 /// `deinitModPins`.
 pub fn loadModPinsBeside(alloc: Allocator, skills_dir: []const u8) Allocator.Error!?ModPinsSet {
-    if (comptime build_options.libfx) return null;
+    if (comptime build_options.libtx) return null;
     if (!experiments.on(.mods)) return null;
     const mods_dir = (try profile_paths.modsDirBesideSkills(alloc, skills_dir)) orelse return null;
     defer alloc.free(mods_dir);
@@ -386,19 +386,19 @@ pub fn loadModPinsBeside(alloc: Allocator, skills_dir: []const u8) Allocator.Err
 }
 
 pub fn deinitModPins(alloc: Allocator, pins: *?ModPinsSet) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (pins.*) |*set| set.deinit(alloc);
     pins.* = null;
 }
 
 fn loadModRoots(alloc: Allocator, pins: *const ?ModPinsSet) !ModSkillRoots {
-    if (comptime build_options.libfx) return .{};
+    if (comptime build_options.libtx) return .{};
     if (pins.*) |*set| return try set.roots(alloc, .skills);
     return .{};
 }
 
 fn modPinsStamp(pins: *const ?ModPinsSet) ?u64 {
-    if (comptime build_options.libfx) return null;
+    if (comptime build_options.libtx) return null;
     if (pins.*) |set| return set.stamp;
     return null;
 }
@@ -537,7 +537,7 @@ fn appendConfiguredSkillRoots(
     if (root_policy.managed_root_source) |source| {
         try appendDupeRoot(alloc, roots, source, skills_dir);
     }
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         for (mod_roots) |mod_root| {
             try appendModRoot(alloc, roots, mod_root);
         }
@@ -605,7 +605,7 @@ fn collectRootFingerprints(
             .candidate_digest = candidate_digest,
         };
     }
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         fingerprints[filled] = .{
             .path = try alloc.dupe(u8, "mod pins"),
             .exists = mod_stamp != null,
@@ -791,7 +791,7 @@ fn canonicalPathHasReadAuthority(
 }
 
 /// Process-wide copy of the profile `skill_symlink_authorities` setting. Like
-/// FX_SKILL_SYMLINK_AUTHORITIES, it applies to every skill authority check in
+/// TX_SKILL_SYMLINK_AUTHORITIES, it applies to every skill authority check in
 /// the process, so startup configures it once beside other process-scoped
 /// state instead of threading it through every discovery and refresh caller.
 /// Entries are owned by `std.heap.c_allocator` and guarded by the mutex because
@@ -801,7 +801,7 @@ var configured_symlink_authorities: [][]u8 = &.{};
 
 /// Replaces the configured symlink authorities with canonical copies of
 /// `paths`. Relative entries and entries containing `..` components are
-/// skipped, matching FX_SKILL_SYMLINK_AUTHORITIES. Entries that cannot be
+/// skipped, matching TX_SKILL_SYMLINK_AUTHORITIES. Entries that cannot be
 /// canonicalized (for example a directory that does not exist yet) are kept
 /// verbatim so they start matching once the directory appears.
 pub fn setConfiguredSymlinkAuthorities(paths: []const []const u8) error{OutOfMemory}!void {
@@ -844,13 +844,13 @@ fn pathInsideConfiguredSymlinkAuthorities(canonical_path: []const u8) bool {
     return false;
 }
 
-/// Parses FX_SKILL_SYMLINK_AUTHORITIES (colon-separated absolute paths) into
+/// Parses TX_SKILL_SYMLINK_AUTHORITIES (colon-separated absolute paths) into
 /// owned duplicates. Returns an empty slice when the variable is unset or
 /// contains no valid absolute paths. Relative entries and entries containing
 /// `..` components are silently skipped. The caller must free each entry and
 /// the slice itself via `freeExternalAuthorities`.
 fn externalSymlinkAuthorities(alloc: Allocator) ![][]const u8 {
-    const raw = io_mod.getenv("FX_SKILL_SYMLINK_AUTHORITIES") orelse return &.{};
+    const raw = io_mod.getenv("TX_SKILL_SYMLINK_AUTHORITIES") orelse return &.{};
     if (raw.len == 0) return &.{};
 
     var authorities: std.ArrayList([]const u8) = .empty;
@@ -1283,13 +1283,13 @@ pub fn resolveSkill(skills: []const Skill, name: []const u8, location: ?[]const 
 }
 
 pub fn isManagedInstallSkill(skill: Skill) bool {
-    return skill.source == .global_fx;
+    return skill.source == .global_tx;
 }
 
 pub fn skillGroupRank(source: SkillSource) usize {
     return switch (source) {
-        .global_fx => 0,
-        .workspace_fx => 1,
+        .global_tx => 0,
+        .workspace_tx => 1,
         .workspace_shared => 1,
         .mod => 2,
         .workspace_opencode,
@@ -1310,14 +1310,14 @@ const skill_group_count: usize = 4;
 
 pub fn skillSourceLabel(source: SkillSource) []const u8 {
     return switch (source) {
-        .workspace_fx => "workspace .fx/skills",
+        .workspace_tx => "workspace .tx/skills",
         .workspace_shared => "workspace skills/",
         .workspace_opencode => "workspace .opencode/skills",
         .workspace_codex => "workspace .codex/skills",
         .workspace_claude => "workspace .claude/skills",
         .workspace_agents => "workspace .agents/skills",
         .workspace_claw => "workspace .claw/skills",
-        .global_fx => profile_paths.displayText("global ~/.fx/skills"),
+        .global_tx => profile_paths.displayText("global ~/.tx/skills"),
         .global_opencode => "global ~/.config/opencode/skills",
         .global_codex => "global ~/.codex/skills",
         .global_claude => "global ~/.claude/skills",
@@ -1329,14 +1329,14 @@ pub fn skillSourceLabel(source: SkillSource) []const u8 {
 
 pub fn skillSourceShortLabel(source: SkillSource) []const u8 {
     return switch (source) {
-        .workspace_fx => "workspace .fx",
+        .workspace_tx => "workspace .tx",
         .workspace_shared => "workspace skills/",
         .workspace_opencode => "workspace .opencode",
         .workspace_codex => "workspace .codex",
         .workspace_claude => "workspace .claude",
         .workspace_agents => "workspace .agents",
         .workspace_claw => "workspace .claw",
-        .global_fx => "global .fx",
+        .global_tx => "global .tx",
         .global_opencode => "global opencode",
         .global_codex => "global .codex",
         .global_claude => "global .claude",
@@ -1370,7 +1370,7 @@ pub fn modNameOfVersionPath(path: []const u8) ?[]const u8 {
 pub fn skillMenuFilterLabel(filter: SkillMenuSourceFilter) []const u8 {
     return switch (filter) {
         .all => "All",
-        .fx => "fx",
+        .tx => "tx",
         .workspace => "Workspace",
         .opencode => "OpenCode",
         .codex => "Codex",
@@ -1382,8 +1382,8 @@ pub fn skillMenuFilterLabel(filter: SkillMenuSourceFilter) []const u8 {
 
 pub fn skillMenuFilterForSource(source: SkillSource) SkillMenuSourceFilter {
     return switch (source) {
-        .global_fx => .fx,
-        .workspace_fx => .fx,
+        .global_tx => .tx,
+        .workspace_tx => .tx,
         .workspace_shared => .workspace,
         .workspace_opencode, .global_opencode => .opencode,
         .workspace_codex, .global_codex => .codex,
@@ -1543,7 +1543,7 @@ pub fn skillTokenEnd(text: []const u8, start: usize) usize {
 
 /// Whether a `$` mention menu stays open for `query`. Sending a prompt ends
 /// a mention at the first byte that cannot continue a skill name
-/// (`matchesSigilSkillAt`), so `$fx-commit.` is a finished mention and Enter
+/// (`matchesSigilSkillAt`), so `$tx-commit.` is a finished mention and Enter
 /// must send it. A query holding such a byte keeps the menu open only for a
 /// skill whose name contains the query as typed, as `$my.sk` does for
 /// `my.skill`. A pasted `$name` opens the menu by the same rule.
@@ -1740,8 +1740,8 @@ pub const SkillMenu = struct {
     }
 };
 
-/// The fingerprint slot for the mod pins. libfx has no mods, so it has none.
-const mod_fingerprint_slots: usize = if (build_options.libfx) 0 else 1;
+/// The fingerprint slot for the mod pins. libtx has no mods, so it has none.
+const mod_fingerprint_slots: usize = if (build_options.libtx) 0 else 1;
 
 const RootFingerprint = struct {
     path: []u8,
@@ -2376,7 +2376,7 @@ fn skillMenuSourceFilterIndex(filter: SkillMenuSourceFilter) usize {
 
 /// The pins a generation's skill paths read through, or null when it has none.
 fn pinsOf(generation: *const CatalogGeneration) ?*const ModPinsSet {
-    if (comptime build_options.libfx) return null;
+    if (comptime build_options.libtx) return null;
     if (generation.catalog.mod_pins) |*set| return set;
     return null;
 }
@@ -2384,9 +2384,9 @@ fn pinsOf(generation: *const CatalogGeneration) ?*const ModPinsSet {
 /// Frees a generation that no lease reads, on the owner thread. Its pins are
 /// released here without waiting on any lock. The store cleanup of the versions
 /// that `current` does not pin runs on a detached thread, because it may wait
-/// on another fx's lock. Plain `deinit` covers shutdown, where no cleanup runs.
+/// on another tx's lock. Plain `deinit` covers shutdown, where no cleanup runs.
 fn releaseGeneration(generation: *CatalogGeneration, current: ?*const ModPinsSet) void {
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         if (generation.catalog.mod_pins) |pins| {
             generation.catalog.mod_pins = null;
             var set = pins;
@@ -3358,7 +3358,7 @@ fn shownPath(workspace_root: ?[]const u8, path: []const u8) []const u8 {
 /// and layout but not between worktrees of one repository.
 fn catalog_namespace(skills: []const Skill, workspace_root: ?[]const u8) u64 {
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
-    hash.update("fx-skill-locations");
+    hash.update("tx-skill-locations");
     for (skills) |skill| {
         for ([_][]const u8{ skill.name, shownPath(workspace_root, skill.path) }) |value| {
             var length: [8]u8 = undefined;

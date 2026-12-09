@@ -1,4 +1,4 @@
-//! The `fx mcp call` wire format between the client a shell command runs
+//! The `tx mcp call` wire format between the client a shell command runs
 //! and the session's bridge (`mcp_call_bridge.zig`), over one Unix socket
 //! connection per call.
 //!
@@ -27,12 +27,12 @@ const text_utils = @import("../shared/text_utils.zig");
 const Allocator = std.mem.Allocator;
 
 /// The bridge's socket, for commands the session's shell tool runs.
-pub const socket_env = "FX_MCP_CALL_SOCKET";
-/// The token of the command that runs `fx mcp call`, valid until that command ends.
-pub const token_env = "FX_MCP_CALL_TOKEN";
+pub const socket_env = "TX_MCP_CALL_SOCKET";
+/// The token of the command that runs `tx mcp call`, valid until that command ends.
+pub const token_env = "TX_MCP_CALL_TOKEN";
 /// The file beside the socket that the bridge holds an exclusive lock on while
-/// it runs. The system lets the lock go when fx ends, even when it is killed,
-/// so a client that is refused can tell a dead fx from a full listen queue.
+/// it runs. The system lets the lock go when tx ends, even when it is killed,
+/// so a client that is refused can tell a dead tx from a full listen queue.
 pub const live_file = "live";
 
 /// The path of the live file beside the socket at `socket_path`, written in
@@ -48,7 +48,7 @@ pub fn livePath(buffer: []u8, socket_path: []const u8) ?[]const u8 {
 pub const max_request_bytes: usize = 1024 * 1024;
 /// The longest reply header line the client reads.
 pub const max_header_bytes: usize = 4 * 1024;
-/// The deepest arguments object a call may carry: the same limit fx puts on any JSON from an MCP server,
+/// The deepest arguments object a call may carry: the same limit tx puts on any JSON from an MCP server,
 /// so every writer on the way to the server can write it.
 pub const max_arguments_depth: usize = server_json_depth.max_server_json_depth;
 /// The deepest request line: the outer request object plus its arguments. The check runs before the parse
@@ -172,7 +172,7 @@ fn writeField(writer: *std.Io.Writer, comptime key: []const u8, text: []const u8
 pub const Status = enum { ok, tool_error, failed, denied, refused };
 
 /// Why the bridge refused a request: the core's refusals, and the two the
-/// shell decides before the core sees a request. fx v0.0.18's client knows
+/// shell decides before the core sees a request. tx v0.0.18's client knows
 /// only these reasons and reads any other as a lost connection, so a request
 /// whose wait for a turn ran out goes out as `unauthorized` with its own words.
 pub const Reason = enum {
@@ -198,7 +198,7 @@ pub const Reason = enum {
 pub const Header = struct {
     status: Status,
     reason: ?Reason = null,
-    /// With `failed`: the tool ran, and its answer was larger than fx takes
+    /// With `failed`: the tool ran, and its answer was larger than tx takes
     /// from one call, so none of it came. A client from before this key
     /// ignores it and reads a failure with the same words.
     too_large: bool = false,

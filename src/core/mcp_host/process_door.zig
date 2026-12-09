@@ -1,7 +1,7 @@
 //! The process door (`process_group`), as the MCP engine takes it: every
-//! stdio server fx runs starts through it, so a close stops the server with
-//! fx's other children, and the stop helper starts through it as a child
-//! that outlives fx.
+//! stdio server tx runs starts through it, so a close stops the server with
+//! tx's other children, and the stop helper starts through it as a child
+//! that outlives tx.
 
 const std = @import("std");
 const mcp = @import("../../mcp/mcp.zig");

@@ -42,7 +42,7 @@ pub const Config = struct {
 pub const Inputs = web_search_provider.Inputs;
 
 /// The largest value each configured text may hold. The key's bound is the one
-/// that already caps the largest credential fx stores: the OAuth session
+/// that already caps the largest credential tx stores: the OAuth session
 /// snapshot (`src/core/auth/js_host_auth.zig` `max_session_bytes`), which the
 /// native auth file read shares (`src/core/auth/oauth_session.zig`
 /// `max_auth_file_bytes`). A team slug, a model ID and a gateway URL are far

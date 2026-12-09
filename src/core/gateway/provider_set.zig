@@ -17,12 +17,12 @@ pub const Bundle = struct {
     };
     pub const Capabilities = struct {
         gateway_prompt_caching: bool = false,
-        fx_search: bool = false,
+        tx_search: bool = false,
         vision_fallback: bool = false,
         /// The model the image fallback asks, borrowed from the provider's
-        /// definition. Null: fx's own vision model, which the gateway serves.
+        /// definition. Null: tx's own vision model, which the gateway serves.
         vision_model: ?[]const u8 = null,
-        /// Whether a request carries fx's output limit. ChatGPT's Codex
+        /// Whether a request carries tx's output limit. ChatGPT's Codex
         /// endpoint chooses its own and rejects the parameter.
         sends_output_limit: bool = true,
         /// Whether the provider's model catalog lists every model it accepts.
@@ -43,7 +43,7 @@ pub const Bundle = struct {
     model_catalog: ?model_catalog.Provider = null,
     permission_reviewer: ?auto_classifier.Provider = null,
     credits: ?gateway_provider.CreditsProvider = null,
-    fx_search: ?web_search_provider.Provider = null,
+    tx_search: ?web_search_provider.Provider = null,
 
     pub fn agent_stream_or_unavailable(self: Bundle) stream_provider.Provider {
         return self.agent_stream orelse stream_provider.unavailable_provider;

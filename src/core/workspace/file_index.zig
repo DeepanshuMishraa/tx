@@ -784,8 +784,8 @@ fn loadGeneration(
     return .ready;
 }
 
-/// `<fx folder>/file-index/<sha256>.idx`, where the fx folder is `$FX_HOME`
-/// when set and `<home>/.fx` otherwise, or null without an absolute home
+/// `<tx folder>/file-index/<sha256>.idx`, where the tx folder is `$TX_HOME`
+/// when set and `<home>/.tx` otherwise, or null without an absolute home
 /// directory. The digest covers the roots and every variable that locates git
 /// config, so a listing built under one config is never reused under another.
 pub fn snapshotPath(alloc: Allocator, roots: []const []const u8) Allocator.Error!?[]const u8 {

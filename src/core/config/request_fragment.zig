@@ -1,9 +1,9 @@
 //! Request fields a custom model connection's settings add to a request body
 //! (`configured_provider.zig`): a model's own `request` fields and the fields
 //! of each effort level it declares. A fragment is a JSON object whose keys
-//! go into the top level of the body. fx keeps the fields it writes itself,
+//! go into the top level of the body. tx keeps the fields it writes itself,
 //! so a fragment that names one fails when settings load
-//! (`tests/tla/configured_provider/ConfiguredRequest.tla` OwnedKeysKeepFxValue).
+//! (`tests/tla/configured_provider/ConfiguredRequest.tla` OwnedKeysKeepTxValue).
 const std = @import("std");
 const text_utils = @import("../shared/text_utils.zig");
 
@@ -18,7 +18,7 @@ pub const max_depth = 16;
 pub const Error = Allocator.Error || error{
     /// Not an object, an empty key, or a value nested too deeply.
     InvalidRequestFields,
-    /// A key fx writes itself.
+    /// A key tx writes itself.
     ReservedRequestField,
     LimitExceeded,
 };
@@ -42,7 +42,7 @@ pub const Fragment = struct {
 
 /// Copies `value` into `alloc`, which owns the result: the caller frees it by
 /// freeing each key and value and then the field list, or by using an arena.
-/// `reserved` lists the fields fx writes for the connection's protocol.
+/// `reserved` lists the fields tx writes for the connection's protocol.
 pub fn parse(alloc: Allocator, value: std.json.Value, reserved: []const []const u8) Error!Fragment {
     return parseReporting(alloc, value, reserved, null);
 }

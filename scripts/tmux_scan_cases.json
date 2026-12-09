@@ -28,7 +28,7 @@
       "tmux -V",
       "tmux has no clipboard here",
       "tmux set-clipboard is off, so copy may not reach the system",
-      "the tmux display is narrower than fx needs",
+      "the tmux display is narrower than tx needs",
       "tmux ls-files is not a tmux command",
       "xtmux -L x ls",
       "my-tmux kill-server",

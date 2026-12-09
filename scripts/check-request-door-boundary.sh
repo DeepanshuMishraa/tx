@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Every request fx sends opens through net_proxy.open: each model request of
+# Every request tx sends opens through net_proxy.open: each model request of
 # every agent and provider, the safety reviewer's, and the requests around
 # them. Once a close saved the turns, net_proxy.open holds every request until
-# the closer ends fx (tests/tla/recovery/HeadlessClose.tla NoStepAfterClose).
+# the closer ends tx (tests/tla/recovery/HeadlessClose.tla NoStepAfterClose).
 # Production code outside the door, everything above each file's first test,
 # never opens a request or a socket with std.http.Client or a raw socket, and
 # never looks up a host name itself; Zig's own parser reads the calls, so a

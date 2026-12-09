@@ -4,7 +4,7 @@ const build_options = @import("build_options");
 const builtin = @import("builtin");
 const io_mod = @import("../shared/io.zig");
 const debug_trace = @import("../shared/debug_trace.zig");
-const mods_mod = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods_mod = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 const mcp_access = @import("../mcp/access_policy.zig");
 const mcp_contract = @import("../mcp/mcp_contract.zig");
 const elicitation = @import("../mcp/elicitation.zig");
@@ -42,10 +42,10 @@ fn typedLoginServer(arena: Allocator, args: []const []const u8) Allocator.Error!
     };
 }
 
-/// What decides the servers fx runs in `workspace_root`, hashed: the
+/// What decides the servers tx runs in `workspace_root`, hashed: the
 /// profile's `mcp.json`, the project's `.mcp.json`, and the project servers
 /// the user approved or rejected, read the way `loadNativeConfigs` in
-/// `src/builtins/mcp.zig` reads them. A file fx can't read hashes as its
+/// `src/builtins/mcp.zig` reads them. A file tx can't read hashes as its
 /// error, so a lasting problem changes the stamp once, not at every check.
 fn configStamp(alloc: Allocator, home: ?[]const u8, workspace_root: []const u8) ConfigStamp {
     // The low bit is always set so no hash reads as `unread`.
@@ -74,7 +74,7 @@ fn configHash(alloc: Allocator, home: ?[]const u8, workspace_root: []const u8) u
                 for (names) |name| stampBytes(&h, name);
             }
         } else |err| stampError(&h, err);
-        if (comptime !build_options.libfx) mods: {
+        if (comptime !build_options.libtx) mods: {
             if (!experiments.on(.mods)) break :mods;
             if (profile_paths.modsDir(alloc, dir)) |mods_dir| {
                 defer alloc.free(mods_dir);
@@ -201,7 +201,7 @@ pub const State = struct {
         /// Only a change a `/mcp` command made.
         requested,
         /// Also the config files, for a change made outside this session:
-        /// `fx mcp add` in a shell, an edit, or another fx.
+        /// `tx mcp add` in a shell, an edit, or another tx.
         files,
     };
 
@@ -228,7 +228,7 @@ pub const State = struct {
         self.reloadHost(alloc, workspace_root, registry) catch |err| {
             debug_trace.logf("mcp", "MCP reload failed err={s}", .{@errorName(err)});
             const sink = self.host_sink orelse return true;
-            sink.push(std.heap.c_allocator.print("The MCP config changed, but fx couldn't load it: {s}. Your current servers are still active.", .{mcp_verbs.describe(err)}) catch return true, true);
+            sink.push(std.heap.c_allocator.print("The MCP config changed, but tx couldn't load it: {s}. Your current servers are still active.", .{mcp_verbs.describe(err)}) catch return true, true);
         };
         return true;
     }
@@ -485,7 +485,7 @@ pub const State = struct {
                 // The login is kept, but the request that checks it got no answer about the token.
                 .signed_in_unchecked => |server| {
                     sink.endSignIn(server);
-                    sink.report(server, a.print("Signed in to {s}, but fx couldn't check the login with it.", .{safeText(aa, server, 160)}) catch return, false);
+                    sink.report(server, a.print("Signed in to {s}, but tx couldn't check the login with it.", .{safeText(aa, server, 160)}) catch return, false);
                 },
                 // A refusal carries the server's own error, which can run past 240.
                 .sign_in_failed => |n| {
@@ -589,7 +589,7 @@ pub const State = struct {
         fn signInText(alloc: Allocator, arena: Allocator, server: []const u8, url: []const u8) ![]u8 {
             const name = safeText(arena, server, 160);
             if (text_utils.isLinkTarget(url))
-                return alloc.print("Sign in to {s} in your browser. Didn't open? \x1b]8;id=fx-mcp-sign-in;{s}\x1b\\" ++ mcp_menu.sign_in_link_label ++ "\x1b]8;;\x1b\\.", .{ name, url });
+                return alloc.print("Sign in to {s} in your browser. Didn't open? \x1b]8;id=tx-mcp-sign-in;{s}\x1b\\" ++ mcp_menu.sign_in_link_label ++ "\x1b]8;;\x1b\\.", .{ name, url });
             return alloc.print("Sign in to {s} in your browser. If it didn't open, go to:\n  {s}", .{ name, safeText(arena, url, 16 * 1024) });
         }
     };
@@ -691,7 +691,7 @@ pub const State = struct {
             error.OutOfMemory => return err,
             else => {
                 const sink = self.host_sink orelse return;
-                sink.push(try a.dupe(u8, "/mcp: that command line has an unmatched quote or a character fx doesn't take here."), true);
+                sink.push(try a.dupe(u8, "/mcp: that command line has an unmatched quote or a character tx doesn't take here."), true);
                 return;
             },
         };
@@ -718,7 +718,7 @@ pub const State = struct {
         const a = std.heap.c_allocator;
         const job = try a.create(VerbJob);
         errdefer a.destroy(job);
-        job.* = .{ .state = self, .report = report, .agent_is_fx = hooks_trust.refusedForAgent(io_mod.getenv("AI_AGENT")) };
+        job.* = .{ .state = self, .report = report, .agent_is_tx = hooks_trust.refusedForAgent(io_mod.getenv("AI_AGENT")) };
         errdefer job.free();
         const owned = try a.alloc([]const u8, args.len);
         @memset(owned, "");
@@ -738,8 +738,8 @@ pub const State = struct {
         args: []const []const u8 = &.{},
         home: []const u8 = "",
         workspace_root: []const u8 = "",
-        /// Whether the job starts inside fx's own agent (`AI_AGENT=fx`). Read on the UI thread when the job starts.
-        agent_is_fx: bool = false,
+        /// Whether the job starts inside tx's own agent (`AI_AGENT=tx`). Read on the UI thread when the job starts.
+        agent_is_tx: bool = false,
 
         fn free(job: *VerbJob) void {
             const a = std.heap.c_allocator;
@@ -770,7 +770,7 @@ pub const State = struct {
                 .home = job.home,
                 .workspace_root = job.workspace_root,
                 .hosts = .{ .context = self, .get = getHost, .release = putHost, .changed = configChanged, .sign_in_when_loaded = signInWhenLoaded },
-                .agent_is_fx = job.agent_is_fx,
+                .agent_is_tx = job.agent_is_tx,
                 .cancel = &self.host_closing,
             }, args);
             const sink = self.host_sink orelse return;
@@ -1106,7 +1106,7 @@ pub const State = struct {
             }
             var arena: std.heap.ArenaAllocator = .init(a);
             const tools = job.list(arena.allocator()) catch |err| switch (err) {
-                error.OutOfMemory => mcp_menu.Tools{ .failed = "fx ran out of memory" },
+                error.OutOfMemory => mcp_menu.Tools{ .failed = "tx ran out of memory" },
                 else => mcp_menu.Tools{ .failed = "the server stopped answering" },
             };
             const sink = self.host_sink orelse return arena.deinit();
@@ -1273,7 +1273,7 @@ pub fn writeTrustRefusal(app: anytype, refusal: TrustRefusal) !void {
         .topic = "mcp",
         .tone = .neutral,
         .body = switch (refusal) {
-            .special_folder => "fx doesn't trust this folder as a whole. Approve one server with /mcp approve NAME.",
+            .special_folder => "tx doesn't trust this folder as a whole. Approve one server with /mcp approve NAME.",
             .no_servers => "This folder's .mcp.json has no servers to trust.",
         },
     }, true);
@@ -1287,7 +1287,7 @@ pub fn trustFolderWithAttempt(app: anytype, attempt_value: config_runtime.Commit
             debug_trace.logf("mcp", "MCP trust folder failed reason={s}", .{@errorName(f.err)});
             const message = try app.alloc.print(
                 "Couldn't trust this folder: {s}. Check that {s} is writable, then run /trust again.",
-                .{ mcp_verbs.describe(f.err), profile_paths.displayText("~/.fx/settings.json") },
+                .{ mcp_verbs.describe(f.err), profile_paths.displayText("~/.tx/settings.json") },
             );
             defer app.alloc.free(message);
             try app.writeDomainNotice(.{ .topic = "mcp", .tone = .warning, .body = message }, true);
@@ -1302,7 +1302,7 @@ pub fn trustFolderWithAttempt(app: anytype, attempt_value: config_runtime.Commit
     try app.writeDomainNotice(.{
         .topic = "mcp",
         .tone = .neutral,
-        .body = "Trusted this folder. fx starts the servers in its .mcp.json now, and servers added later when fx next starts.",
+        .body = "Trusted this folder. tx starts the servers in its .mcp.json now, and servers added later when tx next starts.",
     }, true);
 }
 

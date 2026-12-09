@@ -581,7 +581,7 @@ pub fn Bindings(comptime App: type) type {
             try app_worker_runtime.Runtime(App).pushToolLifecycle(appOf(agent), agent, event);
         }
 
-        /// Keeps the row of a call made through `fx mcp call` in the
+        /// Keeps the row of a call made through `tx mcp call` in the
         /// agent's session, so a resume shows it again
         /// (`tool_runtime.ToolLifecyclePublisher`).
         pub fn saveNestedBridgeCall(ctx: *anyopaque, record: types.BridgeCallRecord) !void {
@@ -1363,13 +1363,13 @@ pub fn Bindings(comptime App: type) type {
                     .{
                         message,
                         switch (failure.source) {
-                            .fx_login => "Run /login to repair this source.",
+                            .tx_login => "Run /login to repair this source.",
                             .chatgpt_subscription => "Reconnect Codex through /login to repair this source.",
                             .grok_subscription => "Reconnect Grok through /login to repair this source.",
                             .google_subscription => "Reconnect Google through /login to repair this source.",
                             .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key => "Run /provider to repair this source.",
                             .host_managed => credentials.host_managed_auth_message,
-                            .configured => "Check the connection's auth in ~/.fx/settings.json.",
+                            .configured => "Check the connection's auth in ~/.tx/settings.json.",
                         },
                     },
                 )
@@ -1384,7 +1384,7 @@ pub fn Bindings(comptime App: type) type {
         fn agentAskOutOfCredits(ctx: *anyopaque) !agent_runtime.OutOfCreditsChoice {
             const agent: *AppAgent = @ptrCast(@alignCast(ctx));
             const entry = types.QuestionBatchEntry{
-                .question = "Out of credits. What should fx do?",
+                .question = "Out of credits. What should tx do?",
                 .options = &out_of_credits_options,
             };
             const answers = try agent.worker.requestRouteRecoveryAnswerBlocking(std.heap.c_allocator, &.{entry});
@@ -1432,9 +1432,9 @@ pub fn Bindings(comptime App: type) type {
             };
             option_count += 1;
             const question = if (model.len > 0)
-                try std.heap.c_allocator.print("Daily limit reached for {s}. What should fx do?", .{model})
+                try std.heap.c_allocator.print("Daily limit reached for {s}. What should tx do?", .{model})
             else
-                try std.heap.c_allocator.dupe(u8, "Daily limit reached. What should fx do?");
+                try std.heap.c_allocator.dupe(u8, "Daily limit reached. What should tx do?");
             defer std.heap.c_allocator.free(question);
             const entry = types.QuestionBatchEntry{
                 .question = question,

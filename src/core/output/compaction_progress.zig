@@ -20,11 +20,11 @@
 
 const std = @import("std");
 
-/// The highest count of notes the row takes before fx saves them, since 100%
-/// shows only while fx saves the summary. The limit is defined here alone:
+/// The highest count of notes the row takes before tx saves them, since 100%
+/// shows only while tx saves the summary. The limit is defined here alone:
 /// the compactor reports the plain share of the notes, up to 100.
 pub const all_notes: u8 = 99;
-/// Where the row's number stops before fx saves, in hundredths of a percent.
+/// Where the row's number stops before tx saves, in hundredths of a percent.
 const top_hundredths: u64 = @as(u64, all_notes) * 100;
 /// A wait's share of the room left, in ten-thousandths, approaches this.
 const wait_share: u64 = 5_000;

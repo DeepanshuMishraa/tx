@@ -114,7 +114,7 @@ pub fn executeFromSource(alloc: Allocator, skills_dir: []const u8, source: []con
     var out: std.Io.Writer.Allocating = .init(alloc);
     defer out.deinit();
 
-    try fmt_rt.print(&out.writer, "Installed {d} skill(s) into fx.\n", .{result.installed.items.len});
+    try fmt_rt.print(&out.writer, "Installed {d} skill(s) into tx.\n", .{result.installed.items.len});
     for (result.installed.items) |name| {
         try out.writer.writeAll("- ");
         try model_context_encoding.writeScalar(&out.writer, name);
@@ -128,7 +128,7 @@ fn formatNoMatchOutput(alloc: Allocator, source: []const u8) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(alloc);
     defer out.deinit();
 
-    out.writer.writeAll("No matching skills were installed into fx from ") catch return error.OutOfMemory;
+    out.writer.writeAll("No matching skills were installed into tx from ") catch return error.OutOfMemory;
     model_context_encoding.writeScalar(&out.writer, source) catch return error.OutOfMemory;
     out.writer.writeByte('.') catch return error.OutOfMemory;
     return try out.toOwnedSlice();

@@ -1,4 +1,4 @@
-//! Connects FX to the T3 orchestration server. T3 owns thread and provider state.
+//! Connects Tx to the T3 orchestration server. T3 owns thread and provider state.
 const std = @import("std");
 const websocket = @import("websocket.zig");
 const net_proxy = @import("../shared/net_proxy.zig");

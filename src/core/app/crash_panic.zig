@@ -1,9 +1,9 @@
-//! Saves a crash record when fx panics or takes a segfault, so `/trace` can show it as `last_crash`.
+//! Saves a crash record when tx panics or takes a segfault, so `/trace` can show it as `last_crash`.
 //!
 //! When a panic or a segfault starts, the handler writes two JSON lines to
-//! `~/.fx/diagnostics/last-crash.jsonl.<pid>.tmp`, syncs it to disk, and renames
+//! `~/.tx/diagnostics/last-crash.jsonl.<pid>.tmp`, syncs it to disk, and renames
 //! it over `last-crash.jsonl`, so a failed write keeps the last saved record. The
-//! lines are the `fx_trace` header and a `fatal_error` record. Its error is
+//! lines are the `tx_trace` header and a `fatal_error` record. Its error is
 //! `panic` for a panic and `signal` for a segfault. `trace_report.zig` reads that
 //! file. The message is masked for secrets first, by
 //! `text_utils.maskSecretsInto`. The handler then calls `std.debug.defaultPanic` or
@@ -11,13 +11,13 @@
 //!
 //! The handler can run on any thread and in any state, so it does not allocate
 //! or take a lock. `prepare` computes the paths at startup. The handler creates
-//! the fx folder and the `diagnostics` folder when they are missing, both private
+//! the tx folder and the `diagnostics` folder when they are missing, both private
 //! to the user, and writes only through folders it opened without following links.
 //! A call that fails is ignored, except that a failed save, a refused folder, and
 //! the saved path are written to stderr.
 //! The renderer event ring is not saved, because reading it needs a blocking
-//! lock that the handler does not take. fx's `main` attaches Zig's segfault
-//! handler first, because fx exports its own C `main` and Zig's start code does
+//! lock that the handler does not take. tx's `main` attaches Zig's segfault
+//! handler first, because tx exports its own C `main` and Zig's start code does
 //! not attach it. That handler calls `root.debug.handleSegfault`, which
 //! `main.zig` sets to `handleSegfault` here. It covers SIGSEGV, SIGBUS, SIGILL,
 //! and SIGFPE, and ends in `std.debug.defaultHandleSegfault`, which prints the
@@ -44,15 +44,15 @@ const record_buf_bytes = 8192;
 const path_max_bytes = 1024;
 const not_utf8_note = "panic message is not valid UTF-8";
 
-/// The fx folder's path (`~/.fx` by default), with a zero after it. `prepare` sets it.
-var fx_dir_buf: [path_max_bytes:0]u8 = undefined;
+/// The tx folder's path (`~/.tx` by default), with a zero after it. `prepare` sets it.
+var tx_dir_buf: [path_max_bytes:0]u8 = undefined;
 /// The diagnostics folder's path, with a zero after it. `prepare` sets it.
 var dir_buf: [path_max_bytes:0]u8 = undefined;
 /// The crash file's path, with a zero after it. `prepare` sets it.
 var path_buf: [path_max_bytes:0]u8 = undefined;
 /// The temporary file's path, with a zero after it. The handler writes the
 /// record there, then renames it over the crash file. The name ends in the
-/// process ID, so two fx processes that panic at once never share it.
+/// process ID, so two tx processes that panic at once never share it.
 /// `prepare` sets it.
 var tmp_path_buf: [path_max_bytes:0]u8 = undefined;
 /// Where the temporary file's name starts in `tmp_path_buf`, after the folder.
@@ -64,19 +64,19 @@ var handling: std.atomic.Value(bool) = .init(false);
 /// Storage for the record, so the handler needs no stack space for it.
 var record_buf: [record_buf_bytes]u8 = undefined;
 
-/// Computes the fx folder, the diagnostics folder, the crash file's path, and the
+/// Computes the tx folder, the diagnostics folder, the crash file's path, and the
 /// temporary file's path under `home`, in the folder that `trace_report.zig` reads
 /// `last-crash.jsonl` from. It allocates nothing, does no file I/O, and creates
 /// no folder. A path that does not fit leaves no path set, so the handler writes
 /// no record.
 pub fn prepare(home: []const u8) void {
     path_len = 0;
-    const fx_len = printPath(&fx_dir_buf, "{s}/{s}", .{
+    const tx_len = printPath(&tx_dir_buf, "{s}/{s}", .{
         profile_paths.rootParent(home),
         profile_paths.rootName(),
     }) orelse return;
     const dir_len = printPath(&dir_buf, "{s}/{s}", .{
-        fx_dir_buf[0..fx_len],
+        tx_dir_buf[0..tx_len],
         profile_paths.diagnostics_dir_name,
     }) orelse return;
     const dir = dir_buf[0..dir_len];
@@ -207,7 +207,7 @@ fn computeElfImageRange() ?ImageRange {
 }
 
 /// Async-signal-safe load address and executable extent of the main executable
-/// image, so crash PCs inside fx can be saved as ASLR-independent offsets
+/// image, so crash PCs inside tx can be saved as ASLR-independent offsets
 /// (`pc - base`) and PCs in external libraries return null.
 fn imageRange() ?ImageRange {
     if (comptime builtin.output_mode != .Exe) return null;
@@ -415,17 +415,17 @@ var segfault_msg_buf: [segfault_msg_bytes]u8 = undefined;
 
 fn saveRecordWithPcOffset(error_name: []const u8, msg: []const u8, pc_offset: ?usize) void {
     if (path_len == 0) return;
-    // Creates the fx folder, then the diagnostics folder, both private to the user,
+    // Creates the tx folder, then the diagnostics folder, both private to the user,
     // when they are missing. The results are not checked: "already exists" is
     // expected, and any other failure shows up in the open below. Each folder is
     // then opened without following a link, and the rest of the save goes through
     // those descriptors, so a link in the way is refused, never written through.
-    _ = std.c.mkdir(&fx_dir_buf, 0o700);
-    const fx_fd = std.c.open(&fx_dir_buf, folder_open_flags);
-    if (fx_fd < 0) return noteRefused(std.mem.sliceTo(&fx_dir_buf, 0));
-    defer _ = std.c.close(fx_fd);
-    _ = std.c.mkdirat(fx_fd, profile_paths.diagnostics_dir_name, 0o700);
-    const dir_fd = std.c.openat(fx_fd, profile_paths.diagnostics_dir_name, folder_open_flags);
+    _ = std.c.mkdir(&tx_dir_buf, 0o700);
+    const tx_fd = std.c.open(&tx_dir_buf, folder_open_flags);
+    if (tx_fd < 0) return noteRefused(std.mem.sliceTo(&tx_dir_buf, 0));
+    defer _ = std.c.close(tx_fd);
+    _ = std.c.mkdirat(tx_fd, profile_paths.diagnostics_dir_name, 0o700);
+    const dir_fd = std.c.openat(tx_fd, profile_paths.diagnostics_dir_name, folder_open_flags);
     if (dir_fd < 0) return noteRefused(std.mem.sliceTo(&dir_buf, 0));
     defer _ = std.c.close(dir_fd);
     const record = formatRecordWithPcOffset(
@@ -460,21 +460,21 @@ fn saveRecordWithPcOffset(error_name: []const u8, msg: []const u8, pc_offset: ?u
         _ = std.c.unlinkat(dir_fd, tmp_name, 0);
         return noteNotSaved();
     }
-    writeNotice("fx: crash report saved to ", std.mem.sliceTo(&path_buf, 0), "\n");
+    writeNotice("tx: crash report saved to ", std.mem.sliceTo(&path_buf, 0), "\n");
 }
 
 /// The flags that open a folder without following a link at its end.
 const folder_open_flags: std.c.O = .{ .DIRECTORY = true, .NOFOLLOW = true };
 
 fn noteRefused(path: []const u8) void {
-    writeNotice("fx: crash report not saved: ", path, " could not be opened as a folder.\n");
+    writeNotice("tx: crash report not saved: ", path, " could not be opened as a folder.\n");
 }
 
 /// Says on stderr that a save failed after its folders were opened: the temporary
 /// file could not be opened, written, or renamed, or the record did not format. A
 /// save skipped on purpose never reaches here. A constant, so it needs no buffer.
 fn noteNotSaved() void {
-    _ = writeAll(2, "fx: crash report not saved\n");
+    _ = writeAll(2, "tx: crash report not saved\n");
 }
 
 /// The longest notice: a prefix, a path up to `path_max_bytes`, and a suffix.
@@ -512,13 +512,13 @@ fn writeAll(fd: c_int, bytes: []const u8) bool {
 
 /// Like `formatRecord`, and also writes `"pc_offset":"0x..."` on the
 /// `fatal_error` line when `pc_offset` is known.
-pub fn formatRecordWithPcOffset(buf: []u8, fx_version: []const u8, git_commit: []const u8, now_ms: i64, error_name: []const u8, msg: []const u8, pc_offset: ?usize) []const u8 {
+pub fn formatRecordWithPcOffset(buf: []u8, tx_version: []const u8, git_commit: []const u8, now_ms: i64, error_name: []const u8, msg: []const u8, pc_offset: ?usize) []const u8 {
     var writer: std.Io.Writer = .fixed(buf);
-    writeLines(&writer, fx_version, git_commit, now_ms, error_name, msg, pc_offset) catch return buf[0..0];
+    writeLines(&writer, tx_version, git_commit, now_ms, error_name, msg, pc_offset) catch return buf[0..0];
     return writer.buffered();
 }
 
-fn writeLines(w: *std.Io.Writer, fx_version: []const u8, git_commit: []const u8, now_ms: i64, error_name: []const u8, msg: []const u8, pc_offset: ?usize) !void {
+fn writeLines(w: *std.Io.Writer, tx_version: []const u8, git_commit: []const u8, now_ms: i64, error_name: []const u8, msg: []const u8, pc_offset: ?usize) !void {
     // Like `trace_report.zig`, leave out a time that is unknown or outside the
     // years 1970 to 9999.
     var utc_buf: [40]u8 = undefined;
@@ -527,10 +527,10 @@ fn writeLines(w: *std.Io.Writer, fx_version: []const u8, git_commit: []const u8,
     else
         null;
 
-    try w.writeAll("{\"type\":\"fx_trace\",\"format_version\":");
+    try w.writeAll("{\"type\":\"tx_trace\",\"format_version\":");
     try w.print("{d}", .{trace_report.format_version});
-    try w.writeAll(",\"fx_version\":");
-    try text_utils.writeJsonString(w, fx_version);
+    try w.writeAll(",\"tx_version\":");
+    try text_utils.writeJsonString(w, tx_version);
     try w.writeAll(",\"git_commit\":");
     try text_utils.writeJsonString(w, git_commit);
     try w.writeAll(",\"update_channel\":");

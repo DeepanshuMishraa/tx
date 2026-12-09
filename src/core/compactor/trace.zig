@@ -1,7 +1,7 @@
 //! Bounded, always-on context-compaction breadcrumbs for the user-initiated
 //! /trace report. Records the same events that the `context_compaction`
 //! debug-trace scope emits so compaction decisions and failure reasons stay
-//! visible even when FX_TRACE is off. Callers supply internal counters, stage
+//! visible even when TX_TRACE is off. Callers supply internal counters, stage
 //! and enum names only, never user prompts or tool payloads; the one bounded
 //! provider error detail is secret-masked and control-byte neutralized at the
 //! capture site before it reaches the ring. A second ring keeps only the

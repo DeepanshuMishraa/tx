@@ -98,7 +98,7 @@ pub fn normalize(alloc: Allocator, raw_url: []const u8) Error!ValidatedUrl {
     try validatePercentEncoding(raw_url);
 
     // `url_reader` trims the bytes `web_fetch` trims; a URL that still has
-    // a space around it is not one fx sends.
+    // a space around it is not one tx sends.
     if (raw_url[0] == ' ' or raw_url[raw_url.len - 1] == ' ') return error.RequestTargetWhitespace;
     const url = switch (url_reader.read(raw_url)) {
         .url => |url| url,

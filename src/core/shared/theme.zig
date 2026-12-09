@@ -1,9 +1,9 @@
 //! Built-in color themes and theme.json parsing.
 //!
-//! `fx_dark` and `fx_light` retain their historical palette bytes. The ui
+//! `tx_dark` and `tx_light` retain their historical palette bytes. The ui
 //! keeps diff marker accents off until a theme is explicitly selected. Both
 //! core presentation and ui rendering resolve their themed values from here.
-//! A theme file uses either the native fx slot schema or the VS Code theme
+//! A theme file uses either the native tx slot schema or the VS Code theme
 //! schema (`colors` + `tokenColors`), so editor themes like GitHub Dark apply
 //! directly. Hex colors resolve to truecolor escapes when the terminal
 //! supports them, otherwise they quantize to the xterm-256 palette.
@@ -75,7 +75,7 @@ pub const Theme = struct {
     approval_button_inactive_style: []const u8,
     selected_completion_style: []const u8,
     permission_auto_style: []const u8,
-    /// The activity marker while fx works. Follows `permission_auto` when a
+    /// The activity marker while tx works. Follows `permission_auto` when a
     /// theme sets that slot and not this one.
     accent_style: []const u8,
     user_card_marker_style: []const u8,
@@ -100,7 +100,7 @@ pub const Theme = struct {
     agent_5_style: []const u8 = "",
     agent_6_style: []const u8 = "",
     /// The terminal's default text color while the theme is active: reply
-    /// text and everything else fx writes without a color. Null leaves the
+    /// text and everything else tx writes without a color. Null leaves the
     /// terminal's own color.
     foreground: ?Rgb = null,
     /// Only the terminal's own colors: its default text color and its 16
@@ -109,8 +109,8 @@ pub const Theme = struct {
     syntax: SyntaxPalette,
 };
 
-pub const fx_dark: Theme = .{
-    .name = "fx-dark",
+pub const tx_dark: Theme = .{
+    .name = "tx-dark",
     .light = false,
 
     .divider_style = "\x1b[38;5;240m",
@@ -153,8 +153,8 @@ pub const fx_dark: Theme = .{
     },
 };
 
-pub const fx_light: Theme = .{
-    .name = "fx-light",
+pub const tx_light: Theme = .{
+    .name = "tx-light",
     .light = true,
 
     .divider_style = "\x1b[38;5;250m",
@@ -198,7 +198,7 @@ pub const fx_light: Theme = .{
 };
 
 pub fn builtin(light: bool) Theme {
-    return if (light) fx_light else fx_dark;
+    return if (light) tx_light else tx_dark;
 }
 
 /// The `off` theme: the terminal's own colors, so its color scheme shows
@@ -239,7 +239,7 @@ fn offParams(comptime slot: []const u8) []const u8 {
 /// `\x1b[090m` as `\x1b[90m`, and the retint can tell every slot apart.
 const off_palette: Theme = blk: {
     @setEvalBranchQuota(200_000);
-    var theme: Theme = fx_dark;
+    var theme: Theme = tx_dark;
     theme.name = "off";
     theme.foreground = null;
     theme.palette_only = true;
@@ -516,7 +516,7 @@ pub fn agentStyle(theme: Theme, name: []const u8) []const u8 {
 /// The theme currently applied to the process. Core producers that cannot
 /// import ui state read their colors through `current()`; `activate` is called
 /// by the ui layer whenever a theme is applied.
-var active_theme: Theme = fx_dark;
+var active_theme: Theme = tx_dark;
 
 pub fn current() Theme {
     return active_theme;
@@ -527,7 +527,7 @@ pub fn activate(theme: Theme) void {
 }
 
 /// A theme the configuration fixes, which terminal light/dark flips leave
-/// alone: fx's own light or dark colors, or `off`.
+/// alone: tx's own light or dark colors, or `off`.
 pub const Pin = enum { none, light, dark, off };
 
 /// Where the active theme came from: the configured custom theme file key (so
@@ -539,12 +539,12 @@ var source_name_buf: [64]u8 = undefined;
 var source_name_len: usize = 0;
 var source_name_set: bool = false;
 var source_pin: Pin = .none;
-/// Whether the theme on screen came from the named source, or is fx's own
+/// Whether the theme on screen came from the named source, or is tx's own
 /// shown in its place because the source did not load for the terminal's
 /// mode. Whoever applies the theme records it with `noteSourceShown`.
 var source_shown: bool = false;
 
-/// `name` may be `sourceName()` itself, as when a running fx loads the
+/// `name` may be `sourceName()` itself, as when a running tx loads the
 /// active theme again, so the copy allows the overlap.
 pub fn setSource(name: ?[]const u8, pin: Pin) void {
     source_name_set = false;
@@ -803,9 +803,9 @@ pub const max_theme_bytes: usize = 1024 * 1024;
 pub const ParseError = error{ InvalidTheme, OutOfMemory };
 pub const ParseOptions = struct { truecolor: bool = true };
 
-/// Parses a theme.json document, auto-detecting the native fx slot schema and
+/// Parses a theme.json document, auto-detecting the native tx slot schema and
 /// the VS Code theme schema. Slots the file does not mention inherit from the
-/// matching builtin variant, so partial themes compose with the fx look.
+/// matching builtin variant, so partial themes compose with the tx look.
 ///
 /// The returned Theme borrows from `alloc`; themes are process-lifetime state,
 /// so the caller keeps the allocation alive rather than freeing per theme.
@@ -899,7 +899,7 @@ fn parseSlotSpec(value: std.json.Value) ParseError!SlotSpec {
 
 fn applySlot(theme: *Theme, alloc: std.mem.Allocator, json_key: []const u8, spec: SlotSpec, options: ParseOptions) ParseError!void {
     if (std.mem.eql(u8, json_key, "foreground")) {
-        // The terminal's default color, not an escape fx writes before text,
+        // The terminal's default color, not an escape tx writes before text,
         // so it takes one color and nothing else.
         const fg = spec.fg orelse return error.InvalidTheme;
         if (spec.bg != null or spec.bold or spec.italic) return error.InvalidTheme;
@@ -1016,8 +1016,8 @@ const VsCodeSlot = struct {
     bold: bool = false,
 };
 
-/// Maps editor workbench colors onto fx chrome slots. Unmapped slots inherit
-/// the builtin variant, which keeps fx's neutral layout under editor themes.
+/// Maps editor workbench colors onto tx chrome slots. Unmapped slots inherit
+/// the builtin variant, which keeps tx's neutral layout under editor themes.
 const vscode_slot_map = [_]VsCodeSlot{
     .{ .key = "divider", .sources = &.{ "editorLineNumber.foreground", "panel.border" } },
     .{ .key = "hint", .sources = &.{ "editor.foreground", "foreground" } },
@@ -1090,7 +1090,7 @@ fn vscodeColor(colors: ?std.json.ObjectMap, sources: []const []const u8, bg: Rgb
 
 const ScopeMatch = struct { rgb: Rgb, bold: bool, italic: bool };
 
-/// Finds the best TextMate scope match for one of fx's syntax slots. Exact
+/// Finds the best TextMate scope match for one of tx's syntax slots. Exact
 /// scope beats a dotted prefix match; on a tie the later entry wins, matching
 /// VS Code's override order. Compound (space-separated) selectors are skipped.
 fn tokenColorMatch(token_colors: []const std.json.Value, want: []const u8, bg: Rgb) ?ScopeMatch {
@@ -1219,11 +1219,11 @@ fn parseVsCode(alloc: std.mem.Allocator, root: std.json.ObjectMap, options: Pars
     return theme;
 }
 
-// --- Named themes that ship with fx ---
+// --- Named themes that ship with tx ---
 
-/// A named theme compiled into fx, with a dark and a light variant, so it
-/// follows the terminal's mode the way fx's own theme does. It loads like a
-/// theme file otherwise, and a file with the same name under ~/.fx/themes
+/// A named theme compiled into tx, with a dark and a light variant, so it
+/// follows the terminal's mode the way tx's own theme does. It loads like a
+/// theme file otherwise, and a file with the same name under ~/.tx/themes
 /// takes its place. WebAssembly hosts, which have no theme files, get these
 /// too.
 pub const NamedTheme = struct {

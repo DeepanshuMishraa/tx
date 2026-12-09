@@ -1,9 +1,9 @@
 //! The last answer AI Gateway gave about each team's Token Pass, saved in the
 //! profile as `token-pass.json`, so a session knows it from its first frame.
 //! A team is named by `token_pass.identity`, a hash that holds no secret.
-//! fx checks the answer again as each session starts and saves it when it
+//! tx checks the answer again as each session starts and saves it when it
 //! changes. A missing or unreadable file, or one that is not a regular
-//! file, means fx knows nothing yet.
+//! file, means tx knows nothing yet.
 const std = @import("std");
 const debug_trace = @import("../shared/debug_trace.zig");
 const io_mod = @import("../shared/io.zig");
@@ -18,7 +18,7 @@ const max_file_bytes: usize = 16 * 1024;
 /// saved longest ago.
 const max_teams: usize = 16;
 
-/// The answer saved for `id`, or null when fx has none or cannot read it.
+/// The answer saved for `id`, or null when tx has none or cannot read it.
 pub fn load(alloc: Allocator, home: []const u8, id: []const u8) ?token_pass.Answer {
     const path = profile_paths.rootPath(alloc, home, &.{file_name}) catch return null;
     defer alloc.free(path);

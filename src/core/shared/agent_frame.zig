@@ -35,7 +35,7 @@ pub fn isFrame(text: []const u8) bool {
 pub const Sender = struct { child_id: []const u8 = "", work_id: []const u8 = "" };
 
 /// The sender of the report framed in `text`, or null when `text` is not a
-/// report or names no child and work. fx writes both as JSON strings, so
+/// report or names no child and work. tx writes both as JSON strings, so
 /// one saved as an array of numbers names none. Free with `deinit`.
 pub fn reportSender(alloc: Allocator, text: []const u8) error{OutOfMemory}!?std.json.Parsed(Sender) {
     if (!std.mem.startsWith(u8, text, report_header)) return null;

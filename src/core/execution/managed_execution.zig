@@ -56,11 +56,11 @@ fn traceDroppedCrossing(
 }
 
 /// The quiet limit (`quiet_notice.zig`), or the shorter one the end-to-end
-/// tests set with `FX_TEST_SHELL_QUIET_NOTICE_MS`. Read when a wait or a
+/// tests set with `TX_TEST_SHELL_QUIET_NOTICE_MS`. Read when a wait or a
 /// result needs it, since `Runtime.init` also runs at compile time as a
 /// default field value.
 fn quietLimitMs() u64 {
-    return quiet_notice.limitFromValue(io_mod.getenv("FX_TEST_SHELL_QUIET_NOTICE_MS"));
+    return quiet_notice.limitFromValue(io_mod.getenv("TX_TEST_SHELL_QUIET_NOTICE_MS"));
 }
 
 /// How long a wait still runs after it starts when steering asks it to
@@ -69,10 +69,10 @@ fn quietLimitMs() u64 {
 const default_steer_yield_grace_ms: i64 = 1_000;
 
 /// The steering yield grace, or the one the end-to-end tests set with
-/// `FX_TEST_STEER_YIELD_GRACE_MS` to hold steering behind a running command.
+/// `TX_TEST_STEER_YIELD_GRACE_MS` to hold steering behind a running command.
 /// Read once per wait.
 pub fn steerYieldGraceMs() i64 {
-    return steerYieldGraceFromValue(io_mod.getenv("FX_TEST_STEER_YIELD_GRACE_MS"));
+    return steerYieldGraceFromValue(io_mod.getenv("TX_TEST_STEER_YIELD_GRACE_MS"));
 }
 
 /// The grace `value` names in whole milliseconds, or the default when it is
@@ -1692,7 +1692,7 @@ pub const Runtime = struct {
 
     /// Process exit: force-kill every live command's process group instead of
     /// granting the cooperative termination grace, then wait only for each
-    /// worker thread to observe the kill so no command outlives fx. It also
+    /// worker thread to observe the kill so no command outlives tx. It also
     /// cancels the background tasks' terminal requests, since the caller
     /// closes every terminal next.
     pub fn terminateForProcessExit(self: *Runtime) void {

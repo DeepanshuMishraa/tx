@@ -1,6 +1,6 @@
 //! Program Resume Protocol (OSC 7577) reports for the interactive shell.
 //!
-//! fx tells the terminal which command resumes the current session, or that
+//! tx tells the terminal which command resumes the current session, or that
 //! the earlier command no longer applies. Each report ends with a SHA-256 tag
 //! over its body and the token. The encoder reads no environment, clock, or
 //! file and allocates nothing: the caller passes the token and the time in.

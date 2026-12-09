@@ -1,6 +1,6 @@
 //! Everything a monitor prints, kept in a file the agent can read with
 //! `read_file`, whatever the events showed. A session's files live in
-//! `~/.fx/monitors/<session-id>/`, one `<monitor-id>.log` for each monitor. A
+//! `~/.tx/monitors/<session-id>/`, one `<monitor-id>.log` for each monitor. A
 //! file that reaches `max_file_bytes` becomes `<monitor-id>.log.1`, replacing
 //! the one before it, so a monitor keeps its newest output in at most twice
 //! that size. A normal quit and a new conversation remove the session's

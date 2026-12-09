@@ -1,4 +1,4 @@
-//! The terminal app's side of an agent's `fx mcp call` capability
+//! The terminal app's side of an agent's `tx mcp call` capability
 //! (`src/core/tooling/mcp_call_capability.zig`). A command's call can come at
 //! any moment, on a bridge thread, but the agent's state belongs to the app's
 //! thread, which can change or free it between turns, such as on a model

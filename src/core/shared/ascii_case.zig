@@ -1,5 +1,5 @@
 //! ASCII case-insensitive search. It imports only `std`, so modules that
-//! must stay free of fx's I/O, such as the fuzzy matcher, can share it with
+//! must stay free of tx's I/O, such as the fuzzy matcher, can share it with
 //! `text_utils.zig`.
 
 const std = @import("std");

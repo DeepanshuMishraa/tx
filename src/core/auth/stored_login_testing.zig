@@ -1,5 +1,5 @@
-//! A HOME holding a stored fx login, for tests of code that reads the sign-in
-//! every fx process shares. The keychain is off, so nothing reaches the
+//! A HOME holding a stored tx login, for tests of code that reads the sign-in
+//! every tx process shares. The keychain is off, so nothing reaches the
 //! developer's own login.
 const std = @import("std");
 const io_mod = @import("../shared/io.zig");
@@ -19,13 +19,13 @@ pub const StoredLoginHome = struct {
         errdefer self.map.deinit();
         self.home = try io_mod.dirRealpathAlloc(alloc, self.tmp.dir, "");
         errdefer alloc.free(self.home);
-        try self.tmp.dir.createDirPath(io_mod.getIo(), ".fx");
-        try self.map.put("FX_DISABLE_KEYCHAIN", "1");
+        try self.tmp.dir.createDirPath(io_mod.getIo(), ".tx");
+        try self.map.put("TX_DISABLE_KEYCHAIN", "1");
         try self.map.put("HOME", self.home);
         io_mod.setEnvironMap(&self.map);
     }
 
-    /// Saves a login for `team` that expires at `expires_at_ms`, as another fx
+    /// Saves a login for `team` that expires at `expires_at_ms`, as another tx
     /// process's refresh or sign-in would.
     pub fn store(self: *StoredLoginHome, token: []const u8, team: []const u8, expires_at_ms: i64) !void {
         var buf: [512]u8 = undefined;
@@ -33,7 +33,7 @@ pub const StoredLoginHome = struct {
             "\"access_token\":\"{s}\",\"refresh_token\":\"refresh\",\"expires_at_ms\":{d}," ++
             "\"scope\":\"openid offline_access\",\"token_type\":\"Bearer\",\"team_id\":\"{s}\"}}", .{ token, expires_at_ms, team });
         try self.tmp.dir.writeFile(io_mod.getIo(), .{
-            .sub_path = ".fx/auth.json",
+            .sub_path = ".tx/auth.json",
             .data = json,
             .flags = .{ .permissions = std.Io.File.Permissions.fromMode(0o600) },
         });

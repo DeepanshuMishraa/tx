@@ -1,5 +1,5 @@
 //! A subscription provider's OAuth session, stored as one private file in the
-//! fx profile directory and changed only under an advisory lock.
+//! tx profile directory and changed only under an advisory lock.
 
 const std = @import("std");
 const text_utils = @import("../shared/text_utils.zig");
@@ -20,7 +20,7 @@ const max_auth_file_bytes: usize = 64 * 1024;
 const expiry_skew_ms: i64 = 60 * 1000;
 /// The lock is leased (`leased_lock`): its holder stamps it before each
 /// request to the provider, and each ends within the transport's
-/// `default_request_timeout_ms`. A waiting fx gives up
+/// `default_request_timeout_ms`. A waiting tx gives up
 /// `leased_lock.slack_ms` after that, so it waits for another refreshing the
 /// session however slowly the provider answers, and one frozen holding the
 /// lock (ctrl+z) costs it 17 s.
@@ -67,13 +67,13 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
         };
 
         pub const Mutation = struct {
-            fx_dir: io_mod.VerifiedDir,
+            tx_dir: io_mod.VerifiedDir,
             lock: io_mod.TimedAdvisoryLock,
             /// The lease's last stamp, on the awake clock (`mutation_lock_wait_ms`).
             stamp_ms: i64,
 
             pub fn requireWritable(self: *Mutation) error{CredentialStorageUnavailable}!void {
-                _ = try session_presence.requireWritableInDir(self.fx_dir.dir, spec.auth_file_name);
+                _ = try session_presence.requireWritableInDir(self.tx_dir.dir, spec.auth_file_name);
             }
 
             /// Stamps the lease again, before a request to the provider: the
@@ -85,27 +85,27 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
             pub fn deinit(self: *Mutation) void {
                 debug_trace.logf("auth", spec.trace_label ++ " login lock released stamp={d} at={d}", .{ self.stamp_ms, io_mod.awakeMilliTimestamp() });
                 self.lock.release();
-                self.fx_dir.close();
+                self.tx_dir.close();
                 self.* = undefined;
             }
 
             pub fn load(self: *Mutation, alloc: Allocator) !?Session {
-                return loadFromDir(alloc, &self.fx_dir.dir);
+                return loadFromDir(alloc, &self.tx_dir.dir);
             }
 
             pub fn save(self: *Mutation, alloc: Allocator, session: Session) !void {
                 const text = try stringify(alloc, session);
                 defer secret.zeroAndFree(alloc, text);
-                try io_mod.durableReplaceVerified(alloc, &self.fx_dir, spec.auth_file_name, text);
+                try io_mod.durableReplaceVerified(alloc, &self.tx_dir, spec.auth_file_name, text);
             }
 
             pub fn delete(self: *Mutation) !DeleteOutcome {
-                self.fx_dir.dir.deleteFile(io_mod.getIo(), spec.auth_file_name) catch |err| switch (err) {
+                self.tx_dir.dir.deleteFile(io_mod.getIo(), spec.auth_file_name) catch |err| switch (err) {
                     error.FileNotFound => return .missing,
                     else => return err,
                 };
                 const durable: io_mod.DurableOps = .{};
-                durable.sync_dir(durable.ctx, self.fx_dir.dir) catch return .deleted_not_durable;
+                durable.sync_dir(durable.ctx, self.tx_dir.dir) catch return .deleted_not_durable;
                 return .deleted;
             }
         };
@@ -128,7 +128,7 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
             };
             defer home_dir.close(io_mod.getIo());
 
-            var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+            var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
                 .iterate = true,
                 .follow_symlinks = false,
             }) catch |err| {
@@ -138,12 +138,12 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
                 if (err == error.FileNotFound) return null;
                 return session_presence.storageError(spec.auth_file_name, err);
             };
-            defer fx_dir.close(io_mod.getIo());
-            return loadFromDir(alloc, &fx_dir);
+            defer tx_dir.close(io_mod.getIo());
+            return loadFromDir(alloc, &tx_dir);
         }
 
-        fn loadFromDir(alloc: Allocator, fx_dir: *std.Io.Dir) !?Session {
-            var current = (session_presence.openCurrent(fx_dir.*, spec.auth_file_name) catch |err| {
+        fn loadFromDir(alloc: Allocator, tx_dir: *std.Io.Dir) !?Session {
+            var current = (session_presence.openCurrent(tx_dir.*, spec.auth_file_name) catch |err| {
                 debug_trace.logf("auth", spec.trace_label ++ " session load failed step=open_file err={t}", .{err});
                 return session_presence.storageError(spec.auth_file_name, err);
             }) orelse return null;
@@ -183,11 +183,11 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
             };
             defer home_dir.close();
 
-            const fx_dir = openExistingPrivateFxDir(&home_dir) catch |err| switch (err) {
+            const tx_dir = openExistingPrivateTxDir(&home_dir) catch |err| switch (err) {
                 error.FileNotFound => return null,
                 else => return session_presence.storageError(spec.auth_file_name, err),
             };
-            return try lockMutation(fx_dir);
+            return try lockMutation(tx_dir);
         }
 
         fn beginMutation() !Mutation {
@@ -197,15 +197,15 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
             };
             defer home_dir.close();
 
-            const fx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName());
-            return lockMutation(fx_dir);
+            const tx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName());
+            return lockMutation(tx_dir);
         }
 
-        fn lockMutation(open_fx_dir: io_mod.VerifiedDir) !Mutation {
-            var fx_dir = open_fx_dir;
-            errdefer fx_dir.close();
+        fn lockMutation(open_tx_dir: io_mod.VerifiedDir) !Mutation {
+            var tx_dir = open_tx_dir;
+            errdefer tx_dir.close();
             const taken = leased_lock.acquire(
-                &fx_dir,
+                &tx_dir,
                 spec.mutation_lock_file_name,
                 io_mod.awakeMilliTimestamp(),
                 mutation_lock_wait_ms,
@@ -213,7 +213,7 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
                 "auth",
                 spec.trace_label ++ " login",
             ) catch |err| return session_presence.storageError(spec.auth_file_name, err);
-            return .{ .fx_dir = fx_dir, .lock = taken.lock, .stamp_ms = taken.stamp_ms };
+            return .{ .tx_dir = tx_dir, .lock = taken.lock, .stamp_ms = taken.stamp_ms };
         }
 
         pub fn parse(alloc: Allocator, bytes: []const u8) !Session {
@@ -273,7 +273,7 @@ pub fn Store(comptime spec: Spec, comptime invalid_session: anytype, comptime un
 }
 
 /// Opens the existing profile folder in `home_dir` and makes it private.
-pub fn openExistingPrivateFxDir(home_dir: *io_mod.VerifiedDir) !io_mod.VerifiedDir {
+pub fn openExistingPrivateTxDir(home_dir: *io_mod.VerifiedDir) !io_mod.VerifiedDir {
     var dir = try home_dir.dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .iterate = true,
         .follow_symlinks = false,

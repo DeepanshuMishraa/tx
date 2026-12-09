@@ -6,10 +6,10 @@
 //!
 //! AI Gateway marks each model a team's Token Pass pays for with
 //! `token_pass: true` in the coding-agent model catalog, and only for a team
-//! with an active pass, so fx keeps no list of its own. fx learns that a team
+//! with an active pass, so tx keeps no list of its own. tx learns that a team
 //! has Token Pass from those marks, from the credits endpoint, which it asks
 //! when a session starts, and from a response that names `token-pass` as the
-//! provider that served it. Until then, and for a team without Token Pass, fx
+//! provider that served it. Until then, and for a team without Token Pass, tx
 //! shows nothing about Token Pass. This file imports only the standard
 //! library and `durable_model.zig`; `token_pass_team.zig` holds what the
 //! process knows of its team.
@@ -21,10 +21,10 @@ const durable_model = @import("../shared/durable_model.zig");
 /// and nothing else chose the model.
 pub const default_model = "deepseek/deepseek-v4.1-flash";
 
-/// What fx says when it starts a session on `default_model`.
-pub const default_model_notice = "Token Pass is active, so fx uses " ++ default_model ++ ". Change it with /model.";
+/// What tx says when it starts a session on `default_model`.
+pub const default_model_notice = "Token Pass is active, so tx uses " ++ default_model ++ ". Change it with /model.";
 
-/// The most Token Pass models fx keeps for a team, and the bytes their IDs
+/// The most Token Pass models tx keeps for a team, and the bytes their IDs
 /// share. A team's pass pays for a handful of models; one ID may be as long as
 /// any saved model ID (`durable_model.max_bytes`), and a mark past either
 /// limit is dropped, and the trace says so.
@@ -69,7 +69,7 @@ pub const TeamModels = struct {
     }
 };
 
-/// What fx knows of a team's Token Pass: whether the team has one, and the
+/// What tx knows of a team's Token Pass: whether the team has one, and the
 /// models AI Gateway marks as paid by it.
 pub const Team = struct {
     has_pass: bool = false,
@@ -98,7 +98,7 @@ pub fn startModelFor(current: []const u8, builtin_default: []const u8, has_pass:
     return startModel(builtin_default, has_pass);
 }
 
-/// Whether fx offers Fast mode for a model that `supports_fast_mode`, where
+/// Whether tx offers Fast mode for a model that `supports_fast_mode`, where
 /// `paid_by_pass` says the team's Token Pass pays for it. Token Pass credit
 /// does not pay for Fast mode, so such a model offers none.
 pub fn offersFastMode(paid_by_pass: bool, supports_fast_mode: bool) bool {
@@ -107,7 +107,7 @@ pub fn offersFastMode(paid_by_pass: bool, supports_fast_mode: bool) bool {
 
 /// How a credential names its team, for the saved answer.
 pub const IdentityKind = enum {
-    /// fx login: the account and the team it chose. Its token changes as it
+    /// tx login: the account and the team it chose. Its token changes as it
     /// renews, so the token is not part of the identity.
     login,
     /// An AI Gateway API key, which belongs to one team.
@@ -115,8 +115,8 @@ pub const IdentityKind = enum {
     /// A Vercel OIDC token: the team and project its claims name. The token
     /// renews often, and its claims stay the same.
     oidc,
-    /// A token fx cannot name across renewals, such as an OIDC token without
-    /// those claims: named by its team alone, for one run, and fx saves no
+    /// A token tx cannot name across renewals, such as an OIDC token without
+    /// those claims: named by its team alone, for one run, and tx saves no
     /// answer for it.
     session_token,
 };
@@ -126,7 +126,7 @@ pub const identity_len = 32;
 
 /// A name for the credential's team that holds no secret: a hash of `kind`,
 /// `subject` (the account ID for a login, the key for an API key, the team
-/// and project for an OIDC token), and the team fx sends with requests.
+/// and project for an OIDC token), and the team tx sends with requests.
 /// Writes into `buf` and returns it.
 pub fn identity(buf: *[identity_len]u8, kind: IdentityKind, subject: []const u8, team: ?[]const u8) []const u8 {
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
@@ -164,7 +164,7 @@ pub const active_line = "Vercel Token Pass is active.";
 /// How a Token Pass login or team notice formats links.
 pub const LinkStyle = enum { osc8, plain };
 
-/// What fx shows under a Vercel login or team selection notice.
+/// What tx shows under a Vercel login or team selection notice.
 pub const TeamNotice = union(enum) {
     /// The team has an active Token Pass, with its raw remaining credit when
     /// AI Gateway returned one.
@@ -247,7 +247,7 @@ pub fn isTokenPassProvider(provider: []const u8) bool {
     return std.ascii.eqlIgnoreCase(provider, provider_slug);
 }
 
-/// A call fx makes on its own during a session, beside the session's turns.
+/// A call tx makes on its own during a session, beside the session's turns.
 pub const SideCall = enum {
     /// The automatic permission review. It needs reliable structured tool
     /// calls within the reviewer's output budget.
@@ -270,7 +270,7 @@ fn sideCallModel(call: SideCall) []const u8 {
     };
 }
 
-/// The model for an AI Gateway side call: fx's Token Pass model for the call
+/// The model for an AI Gateway side call: tx's Token Pass model for the call
 /// when the team's Token Pass pays for both it and the session's model, so
 /// the whole session stays on Token Pass credit, and `fallback_model`
 /// otherwise.
@@ -289,11 +289,11 @@ pub fn compactionFallback(primary: []const u8, team: *const Team) ?[]const u8 {
     return if (team.paysFor(fallback)) fallback else null;
 }
 
-/// What fx knows of the current team's Token Pass. `unknown` covers a team
-/// without one and a team fx has not heard about yet.
+/// What tx knows of the current team's Token Pass. `unknown` covers a team
+/// without one and a team tx has not heard about yet.
 pub const Status = enum { unknown, active };
 
-/// The current credential's Token Pass status. It starts from the answer fx
+/// The current credential's Token Pass status. It starts from the answer tx
 /// saved for the team, turns active when AI Gateway says the team has Token
 /// Pass, and back to unknown when it says the team has no active Token Pass.
 /// Its owner resets it when the credential or the team changes. It is read
@@ -301,7 +301,7 @@ pub const Status = enum { unknown, active };
 pub const Tracker = struct {
     status: Status = .unknown,
 
-    /// A tracker that starts from the answer fx saved for the team.
+    /// A tracker that starts from the answer tx saved for the team.
     pub fn fromSaved(saved: ?Answer) Tracker {
         return .{ .status = if (saved == .has_pass) .active else .unknown };
     }
@@ -365,11 +365,11 @@ pub fn deniedCause(message: []const u8) ?DeniedCause {
 pub fn deniedHint(cause: DeniedCause) []const u8 {
     return switch (cause) {
         .credit_used_up => "This API key spends only Token Pass credit, so it does not fall back to AI Gateway credits. " ++
-            "Wait for the next billing period, or use a standard API key or fx login.",
+            "Wait for the next billing period, or use a standard API key or tx login.",
         .scoped_key_model => "This API key works only with Token Pass models at standard speed. " ++
             "Choose one under Token Pass in /models, or use a standard API key.",
         .no_active_pass => "Subscribe in the Token Pass tab at " ++ dashboard_url ++
-            ", or switch to the team that has Token Pass with fx teams or /login.",
+            ", or switch to the team that has Token Pass with tx teams or /login.",
     };
 }
 

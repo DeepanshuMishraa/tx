@@ -101,7 +101,7 @@ fn call(
     };
 }
 
-/// How large an MCP result may come back. Where fx keeps results behind a
+/// How large an MCP result may come back. Where tx keeps results behind a
 /// handle, that store keeps it whole and the model sees a preview; only
 /// without one is it cut to the model's limit here.
 fn resultBytes(ctx: tool_dispatch.DispatchContext) usize {
@@ -109,7 +109,7 @@ fn resultBytes(ctx: tool_dispatch.DispatchContext) usize {
     return ctx.max_tool_result_bytes;
 }
 
-/// What a call of an MCP tool fx can't run says. A toolbox run (`carried_by`
+/// What a call of an MCP tool tx can't run says. A toolbox run (`carried_by`
 /// is set) was admitted, so its tool went away since, and its result says so
 /// in toolbox's words. A direct call gets the generic text. Either way the
 /// name is the model's, so the result writes it as visible text.

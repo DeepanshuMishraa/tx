@@ -1,4 +1,4 @@
-//! `/usage`: the module's front door. fx hands in a `Host` (HTTP, clock,
+//! `/usage`: the module's front door. tx hands in a `Host` (HTTP, clock,
 //! home directory) and a `Credential` for the provider in use; the TUI and
 //! CLI call the `Dashboard` and render its `Snapshot`. AI Gateway sign-ins
 //! read usage reports; a ChatGPT plan through Codex reads its limits, and a
@@ -20,7 +20,7 @@ pub const Period = view.Period;
 pub const View = view.View;
 pub const Scope = report.Scope;
 
-/// Which service a request goes to; fx resolves the origin.
+/// Which service a request goes to; tx resolves the origin.
 pub const Service = enum {
     /// `ai-gateway.vercel.sh` (`/v1/report`).
     gateway,
@@ -60,13 +60,13 @@ pub const Host = struct {
     now_fn: *const fn (ctx: ?*anyopaque) i64,
     /// The I/O implementation for files, locks and the worker.
     io_fn: *const fn (ctx: ?*anyopaque) Io,
-    /// The folder that holds fx's folder: the user's home directory, or the
-    /// parent of `$FX_HOME`. The cache lives in `<home>/<fx_dir_name>`.
+    /// The folder that holds tx's folder: the user's home directory, or the
+    /// parent of `$TX_HOME`. The cache lives in `<home>/<tx_dir_name>`.
     home: []const u8,
-    /// The name of fx's folder inside `home`.
-    fx_dir_name: []const u8 = ".fx",
+    /// The name of tx's folder inside `home`.
+    tx_dir_name: []const u8 = ".tx",
     /// After the provider refuses a sign-in, a newer token for the same
-    /// sign-in that another fx process saved since, or null. Allocated with
+    /// sign-in that another tx process saved since, or null. Allocated with
     /// `alloc`. Runs where the fetch runs, never under the dashboard's lock.
     /// Null when the host cannot renew sign-ins.
     renew_fn: ?*const fn (ctx: ?*anyopaque, alloc: Allocator, renewal: Renewal) ?[]u8 = null,
@@ -87,13 +87,13 @@ pub const Credential = struct {
     bearer: []const u8,
     /// Required for `.member`.
     team: ?[]const u8,
-    /// Stable per person: the fx login account, the ChatGPT account, or the
+    /// Stable per person: the tx login account, the ChatGPT account, or the
     /// API key itself.
     subject: []const u8,
     /// For `.codex` and `.grok`: the provider account the plan belongs to.
     account_id: ?[]const u8 = null,
     /// Who the numbers belong to, shown in the heading, e.g.
-    /// `acme-design-tools-platform (fx login)`. Never a secret.
+    /// `acme-design-tools-platform (tx login)`. Never a secret.
     label: []const u8 = "",
 };
 
@@ -101,7 +101,7 @@ pub const Credential = struct {
 pub const Unavailable = enum {
     /// Not signed in to AI Gateway (a subscription provider, or no sign-in).
     no_gateway_sign_in,
-    /// fx login without a team.
+    /// tx login without a team.
     no_team,
     /// Signed in to a provider whose usage `/usage` cannot show yet.
     unsupported_provider,
@@ -460,7 +460,7 @@ pub const Dashboard = struct {
 
     /// `waitForFetch` that stops waiting once `stop` is set: it then cancels
     /// the fetch in flight, which ends at its next look at the cancel, and
-    /// joins it. For `fx usage`, which stops when its terminal hangs up. A
+    /// joins it. For `tx usage`, which stops when its terminal hangs up. A
     /// fetch that runs inline, with no worker, runs to its end.
     pub fn waitForFetchUnless(self: *Dashboard, stop: *const std.atomic.Value(bool)) void {
         self.runQueuedFetch();
@@ -590,7 +590,7 @@ pub const Dashboard = struct {
         self.unavailable = reason;
     }
 
-    /// Re-reads this sign-in's entry from the shared cache, which other fx
+    /// Re-reads this sign-in's entry from the shared cache, which other tx
     /// processes may have written since, keeping the newer of each part. The
     /// file normally holds at least what is in memory, but after it was
     /// unreadable a store may have started over from less. A missing or
@@ -622,34 +622,34 @@ pub const Dashboard = struct {
     }
 
     fn readCache(self: *Dashboard, identity: cache.Identity) ?cache.Owned {
-        var fx_dir = self.openFxDir() orelse return null;
-        defer fx_dir.close(self.io());
-        return cache.read(self.gpa, self.io(), fx_dir, identity);
+        var tx_dir = self.openTxDir() orelse return null;
+        defer tx_dir.close(self.io());
+        return cache.read(self.gpa, self.io(), tx_dir, identity);
     }
 
     /// The home directory, if the host gave an absolute one. An empty or
-    /// relative `$HOME` counts as none, as everywhere else in fx.
+    /// relative `$HOME` counts as none, as everywhere else in tx.
     fn openHome(self: *Dashboard) ?Io.Dir {
         if (!Io.Dir.path.isAbsolute(self.host.home)) return null;
         return Io.Dir.openDirAbsolute(self.io(), self.host.home, .{}) catch null;
     }
 
-    fn openFxDir(self: *Dashboard) ?Io.Dir {
+    fn openTxDir(self: *Dashboard) ?Io.Dir {
         var home = self.openHome() orelse return null;
         defer home.close(self.io());
-        return home.openDir(self.io(), self.host.fx_dir_name, .{}) catch null;
+        return home.openDir(self.io(), self.host.tx_dir_name, .{}) catch null;
     }
 
-    /// `~/.fx`, created private when missing: `fx usage` with only an API
+    /// `~/.tx`, created private when missing: `tx usage` with only an API
     /// key may run before anything else made it.
-    fn openOrCreateFxDir(self: *Dashboard) ?Io.Dir {
+    fn openOrCreateTxDir(self: *Dashboard) ?Io.Dir {
         var home = self.openHome() orelse return null;
         defer home.close(self.io());
-        home.createDir(self.io(), self.host.fx_dir_name, .fromMode(0o700)) catch |err| switch (err) {
+        home.createDir(self.io(), self.host.tx_dir_name, .fromMode(0o700)) catch |err| switch (err) {
             error.PathAlreadyExists => {},
             else => return null,
         };
-        return home.openDir(self.io(), self.host.fx_dir_name, .{}) catch null;
+        return home.openDir(self.io(), self.host.tx_dir_name, .{}) catch null;
     }
 
     fn maybeStartLocked(self: *Dashboard, trigger: policy.Trigger) bool {
@@ -764,7 +764,7 @@ pub const Dashboard = struct {
     }
 
     /// Later fetches send the token a refused fetch renewed to, unless the
-    /// session took a fresher one from fx while the fetch ran.
+    /// session took a fresher one from tx while the fetch ran.
     fn adoptRenewedBearerLocked(self: *Dashboard, job: *const Job) void {
         const rejected = job.rejected orelse return;
         const s = if (self.session) |*session| session else return;
@@ -848,7 +848,7 @@ fn runJob(dashboard: *Dashboard, job_value: Job) void {
     var job = job_value;
     defer job.deinit(dashboard.gpa);
     var outcome = fetchAll(dashboard, &job);
-    // Another fx process may have renewed the sign-in since fx read it, and
+    // Another tx process may have renewed the sign-in since tx read it, and
     // the provider then refuses the old token: one more fetch with the new one.
     if (outcome == .failed and outcome.failed == .refused and job.renew(dashboard)) {
         outcome = fetchAll(dashboard, &job);
@@ -905,9 +905,9 @@ fn fetchAll(dashboard: *Dashboard, job: *const Job) Outcome {
     var latest = dashboard.ownedEntryFor(job.identity);
     defer if (latest) |*l| l.deinit();
     const held: ?cache.Entry = if (latest) |l| l.entry else null;
-    var fx_dir = dashboard.openOrCreateFxDir() orelse return unsaved(dashboard, job, fetched, now, held);
-    defer fx_dir.close(dashboard.io());
-    const stored = cache.store(dashboard.gpa, dashboard.io(), fx_dir, job.identity, fetched, now, held) catch |err| switch (err) {
+    var tx_dir = dashboard.openOrCreateTxDir() orelse return unsaved(dashboard, job, fetched, now, held);
+    defer tx_dir.close(dashboard.io());
+    const stored = cache.store(dashboard.gpa, dashboard.io(), tx_dir, job.identity, fetched, now, held) catch |err| switch (err) {
         // The fetch itself is unfit to keep.
         error.InvalidCache => return .{ .failed = .cache },
         else => return unsaved(dashboard, job, fetched, now, held),
@@ -920,7 +920,7 @@ fn publishProgress(run: *Run, fetched: cache.Entry, available: view.Availability
 }
 
 /// What a fetch shows when the cache cannot be written (a read-only or
-/// misplaced `~/.fx/usage-cache`): the fetch merged with whatever can still
+/// misplaced `~/.tx/usage-cache`): the fetch merged with whatever can still
 /// be read, or else with what the dashboard holds, kept in memory only.
 fn unsaved(dashboard: *Dashboard, job: *const Job, fetched: cache.Entry, now: i64, held: ?cache.Entry) Outcome {
     var on_disk = dashboard.readCache(job.identity);
@@ -1164,7 +1164,7 @@ const FakeGateway = struct {
     /// WebAssembly terminal's pulse does while a request waits.
     reenter: ?*Dashboard = null,
     reentries: usize = 0,
-    /// A token the provider refuses with 401, as after another fx process
+    /// A token the provider refuses with 401, as after another tx process
     /// renewed the sign-in.
     refused_bearer: ?[]const u8 = null,
     refusals: usize = 0,
@@ -1183,7 +1183,7 @@ const FakeGateway = struct {
 
     const profile_body = "{\"profile\":{\"display_name\":\"samdoe\"},\"stats\":{\"lifetime_tokens\":1000," ++
         "\"daily_usage_buckets\":[{\"start_date\":\"2026-10-11\",\"tokens\":40},{\"start_date\":\"2026-10-06\",\"tokens\":2}]," ++
-        "\"top_invocations\":[{\"type\":\"skill\",\"skill_name\":\"fx-review\",\"usage_count\":3}]}," ++
+        "\"top_invocations\":[{\"type\":\"skill\",\"skill_name\":\"tx-review\",\"usage_count\":3}]}," ++
         "\"metadata\":{\"stats_as_of\":\"2026-10-11\"}}";
     const breakdown_body = "{\"data\":[" ++
         "{\"date\":\"2026-10-05\",\"product_surface_usage_values\":{\"desktop_app\":4},\"models\":[{\"model\":\"gpt-6-astra\",\"speed\":\"fast\",\"credits\":4}]}," ++
@@ -1280,4 +1280,4 @@ const FakeGateway = struct {
     }
 };
 
-const member: Credential = .{ .scope = .member, .bearer = "vca_token", .team = "team_1", .subject = "acct_1", .label = "team-one (fx login)" };
+const member: Credential = .{ .scope = .member, .bearer = "vca_token", .team = "team_1", .subject = "acct_1", .label = "team-one (tx login)" };

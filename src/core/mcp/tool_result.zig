@@ -79,11 +79,11 @@ pub fn extract(alloc: Allocator, options: ExtractOptions) !tool_mcp_runtime.Call
     };
 }
 
-/// Why fx refused a server's answer, as the model and a command read it.
+/// Why tx refused a server's answer, as the model and a command read it.
 /// The caller owns `model_output`.
 fn protocolFailure(alloc: Allocator, tool_name: []const u8, err: anyerror, max_tool_result_bytes: usize) !tool_mcp_runtime.CallResult {
     const raw = if (err == error.NestingTooDeep)
-        try fmt_rt.allocPrint(alloc, "MCP protocol failure: the server's reply is nested deeper than fx accepts ({d} levels)", .{server_json_depth.max_server_json_depth})
+        try fmt_rt.allocPrint(alloc, "MCP protocol failure: the server's reply is nested deeper than tx accepts ({d} levels)", .{server_json_depth.max_server_json_depth})
     else
         try fmt_rt.allocPrint(alloc, "MCP protocol failure: {s}", .{@errorName(err)});
     defer alloc.free(raw);
@@ -104,7 +104,7 @@ pub const CommandDataOptions = struct {
     max_bytes: usize,
 };
 
-/// What a command gets through `fx mcp call` from a call's answer: the
+/// What a command gets through `tx mcp call` from a call's answer: the
 /// structured content as JSON, else each text item on its own line, else the
 /// whole result. Each is what the model's envelope holds (sanitized text,
 /// media without its data), with numbers as the server wrote them. It comes
@@ -138,20 +138,20 @@ pub fn commandData(alloc: Allocator, options: CommandDataOptions) !tool_mcp_runt
     return .{ .model_output = data, .status = if (is_error) .tool_failure else .success };
 }
 
-/// What a command hears when a call's answer is larger than fx takes from one
-/// call, `max_bytes`: the tool ran, and fx kept none of the answer.
-/// `restarted` says fx restarted the tool's stdio server, which it does for
+/// What a command hears when a call's answer is larger than tx takes from one
+/// call, `max_bytes`: the tool ran, and tx kept none of the answer.
+/// `restarted` says tx restarted the tool's stdio server, which it does for
 /// an answer it stops reading (`src/core/mcp_host/runtime.zig` `onCalled`).
 /// The caller owns the text.
 pub fn tooLargeText(alloc: Allocator, tool_name: []const u8, max_bytes: usize, restarted: bool) Allocator.Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
-    out.writer.print("{f} ran and returned more than {f}, over the {f} fx takes from one call; nothing was saved. Ask the tool for less, such as one page.", .{
+    out.writer.print("{f} ran and returned more than {f}, over the {f} tx takes from one call; nothing was saved. Ask the tool for less, such as one page.", .{
         text_utils.terminalSafe(tool_name),
         ByteSize{ .bytes = max_bytes },
         ByteSize{ .bytes = max_bytes },
     }) catch return error.OutOfMemory;
-    if (restarted) out.writer.writeAll(" fx restarted the MCP server.") catch return error.OutOfMemory;
+    if (restarted) out.writer.writeAll(" tx restarted the MCP server.") catch return error.OutOfMemory;
     return out.toOwnedSlice();
 }
 
@@ -627,7 +627,7 @@ fn protocolErrorWithoutDataIn(scratch: Allocator, text: []const u8) Allocator.Er
 /// one it wrote. The data can never put a label before the real one: the message comes first. A
 /// message that says `; data=` itself stays whole while no JSON follows it. When the server's own
 /// message has a `; data=` that the start of JSON follows, such as `; data="`, the data can decide
-/// whether fx cuts there, so the cause can lose the fields after it. The cause still never holds a
+/// whether tx cuts there, so the cause can lose the fields after it. The cause still never holds a
 /// word of the data, because every cut is inside the message. The marker that ends a text the result
 /// cap cut is not part of the data.
 fn withoutDataIn(scratch: Allocator, text: []const u8) Allocator.Error![]const u8 {

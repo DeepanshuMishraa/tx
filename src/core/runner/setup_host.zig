@@ -36,16 +36,16 @@ const copy_key = "copy";
 const choice_yes = "Yes";
 const choice_no = "No";
 
-const e4_prefix = "fx did not run this command: ";
-const e4_suffix = " Fix ~/.fx/sandbox/config.json, or turn off experimental.sandbox_execution.";
-pub const e5_text = "fx did not run this command: no Vercel login. Ask the person to run `vercel login` or set VERCEL_TOKEN.";
-pub const e6_text = "fx did not run this command: the Vercel login has expired or was rejected. Ask the person to run `vercel whoami` to refresh it, or run `vercel login`.";
-pub const e7_text = "fx did not run this command: this repository needs remote consent, and fx cannot ask here. Run the first remote command in the fx TUI or `fx ask` in a terminal.";
-pub const e8_text = "fx did not run this command: the person declined copying this repository to Vercel. Do not retry in this turn.";
-const e9_prefix = "fx did not run this command: remote setup failed: ";
-pub const e10_text = "fx did not run this command: this repository is not set up for remote commands. Set it up from the main conversation first.";
-const e14_text = "fx did not run this command: ~/.fx/sandbox/config.json changed since fx started. Restart fx to use it.";
-pub const e15_text = "fx did not run this command: the remote copy question was not answered in 15 minutes. Do not retry in this turn.";
+const e4_prefix = "tx did not run this command: ";
+const e4_suffix = " Fix ~/.tx/sandbox/config.json, or turn off experimental.sandbox_execution.";
+pub const e5_text = "tx did not run this command: no Vercel login. Ask the person to run `vercel login` or set VERCEL_TOKEN.";
+pub const e6_text = "tx did not run this command: the Vercel login has expired or was rejected. Ask the person to run `vercel whoami` to refresh it, or run `vercel login`.";
+pub const e7_text = "tx did not run this command: this repository needs remote consent, and tx cannot ask here. Run the first remote command in the tx TUI or `tx ask` in a terminal.";
+pub const e8_text = "tx did not run this command: the person declined copying this repository to Vercel. Do not retry in this turn.";
+const e9_prefix = "tx did not run this command: remote setup failed: ";
+pub const e10_text = "tx did not run this command: this repository is not set up for remote commands. Set it up from the main conversation first.";
+const e14_text = "tx did not run this command: ~/.tx/sandbox/config.json changed since tx started. Restart tx to use it.";
+pub const e15_text = "tx did not run this command: the remote copy question was not answered in 15 minutes. Do not retry in this turn.";
 
 pub const SetupIntent = setup.Intent;
 
@@ -92,7 +92,7 @@ pub const UserCheck = struct {
 pub const Host = struct {
     alloc: std.mem.Allocator,
     slot: *remote_slot.Slot,
-    fx_home: []const u8,
+    tx_home: []const u8,
     home: []const u8,
     loaded: config.Fingerprint,
     base: vercel.BaseUrl,
@@ -103,7 +103,7 @@ pub const Host = struct {
     clock: Clock = .{},
     user_check: UserCheck,
     /// Optional running binary path override for tests; null resolves `runningBinaryPath`.
-    fx_bin: ?[]const u8 = null,
+    tx_bin: ?[]const u8 = null,
 };
 
 pub const Call = struct {
@@ -139,22 +139,22 @@ pub fn callFor(
     };
 }
 
-/// The running fx as one shell word for the fix commands that refusal texts
+/// The running tx as one shell word for the fix commands that refusal texts
 /// and the `/sandbox setup` prompt give the agent: in single quotes when a
 /// shell would split or expand the path, with terminal control bytes made
-/// visible, and `fx` when the path is empty. The caller owns the result.
-pub fn fxCommandWord(alloc: std.mem.Allocator, fx_bin: []const u8) std.mem.Allocator.Error![]u8 {
-    const word = try command_lex.quoteWord(alloc, if (fx_bin.len > 0) fx_bin else "fx");
+/// visible, and `tx` when the path is empty. The caller owns the result.
+pub fn txCommandWord(alloc: std.mem.Allocator, tx_bin: []const u8) std.mem.Allocator.Error![]u8 {
+    const word = try command_lex.quoteWord(alloc, if (tx_bin.len > 0) tx_bin else "tx");
     defer alloc.free(word);
     return alloc.print("{f}", .{text_utils.terminalSafe(word)});
 }
 
 pub fn runningBinaryPath(arena: std.mem.Allocator) []const u8 {
-    return std.process.executablePathAlloc(io_mod.getIo(), arena) catch "fx";
+    return std.process.executablePathAlloc(io_mod.getIo(), arena) catch "tx";
 }
 
 fn binaryOf(host: *const Host, arena: std.mem.Allocator) []const u8 {
-    return host.fx_bin orelse runningBinaryPath(arena);
+    return host.tx_bin orelse runningBinaryPath(arena);
 }
 
 pub const Result = union(enum) {
@@ -308,7 +308,7 @@ const EffectiveDestination = struct {
 
 /// Resolves the effective destination inputs in one place (R1.8) with no REST calls:
 /// team = `sandbox_team`, else Vercel CLI `currentTeam`, else cached `defaultTeamId`;
-/// project = `sandbox_project`, else `fx-sandbox`.
+/// project = `sandbox_project`, else `tx-sandbox`.
 fn effectiveDestination(
     host: *const Host,
     arena: std.mem.Allocator,
@@ -354,7 +354,7 @@ fn configOf(host: *Host, call: Call, login: HostLogin) std.mem.Allocator.Error!C
                 return .{ .done = .{ .refused = try workspaceRefusalText(call.arena, call.workspace_root, err) } };
             };
             const key = try consent.repoKey(call.arena, user_id, root);
-            const ok = try consent.hasForDestination(call.arena, host.fx_home, key, destination.team_id, destination.project_id);
+            const ok = try consent.hasForDestination(call.arena, host.tx_home, key, destination.team_id, destination.project_id);
             break :blk if (ok) .matches else .missing;
         },
         else => .missing,
@@ -538,7 +538,7 @@ fn lockedWrite(host: *Host, call: Call, destination: setup.Destination) std.mem.
     const loaded_remote = try host.slot.currentDestination(call.arena);
     const result = config_write.writeRemote(
         call.arena,
-        .{ .fx_home = host.fx_home, .home = host.home },
+        .{ .tx_home = host.tx_home, .home = host.home },
         host.loaded,
         loaded_remote,
         destination,
@@ -556,7 +556,7 @@ fn lockedWrite(host: *Host, call: Call, destination: setup.Destination) std.mem.
             });
             const root = io_mod.realpathAlloc(call.arena, call.workspace_root) catch return .{ .failed = .write_failed };
             const key = try consent.repoKey(call.arena, destination.user_id, root);
-            consent.write(call.arena, host.fx_home, key, destination.team.id, destination.project.id, now_s) catch |err| switch (err) {
+            consent.write(call.arena, host.tx_home, key, destination.team.id, destination.project.id, now_s) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.WriteFailed => return .{ .failed = .write_failed },
             };
@@ -572,7 +572,7 @@ fn askCopy(call: Call, state: setup.State, ask: setup.CopyAsk) std.mem.Allocator
         else => return .prompt_failed,
     };
     const message = try call.arena.print(
-        "Copy this repository to Vercel team {f}, project {f}? fx copies its tracked and unignored files to a sandbox there for remote commands.",
+        "Copy this repository to Vercel team {f}, project {f}? tx copies its tracked and unignored files to a sandbox there for remote commands.",
         .{ text_utils.terminalSafe(ask.team.name), text_utils.terminalSafe(ask.project_name) },
     );
     const schema = try copySchema(call.arena);
@@ -706,8 +706,8 @@ fn copySchema(arena: std.mem.Allocator) std.mem.Allocator.Error!std.json.Value {
     });
 }
 
-fn refusalText(arena: std.mem.Allocator, fx_bin: []const u8, refusal: setup.Refusal) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
-    const bin = try fxCommandWord(arena, fx_bin);
+fn refusalText(arena: std.mem.Allocator, tx_bin: []const u8, refusal: setup.Refusal) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
+    const bin = try txCommandWord(arena, tx_bin);
     return switch (refusal) {
         .no_login => fixedText(arena, e5_text),
         .login_expired => fixedText(arena, e6_text),
@@ -722,10 +722,10 @@ fn refusalText(arena: std.mem.Allocator, fx_bin: []const u8, refusal: setup.Refu
             .{ e4_prefix, model_context_encoding.scalar(text), e4_suffix },
         ),
         .workspace_unresolved => |detail| refusalWithDetail(arena, detail),
-        .no_team => |missing| noTeamText(arena, fx_bin, missing),
+        .no_team => |missing| noTeamText(arena, tx_bin, missing),
         .project_not_found => |missing| model_context_encoding.formatModelAndDisplay(
             arena,
-            "fx did not run this command: Vercel project `{f}` (from `{s}`) was not found on team `{f}`. Ask the person for a project name and run `{f} config set {s} <name>`.",
+            "tx did not run this command: Vercel project `{f}` (from `{s}`) was not found on team `{f}`. Ask the person for a project name and run `{f} config set {s} <name>`.",
             .{
                 try outsideValue(arena, missing.name),
                 project_setting_key,
@@ -734,7 +734,7 @@ fn refusalText(arena: std.mem.Allocator, fx_bin: []const u8, refusal: setup.Refu
                 project_setting_key,
             },
         ),
-        .project_create_failed => |failure| projectCreateFailedText(arena, fx_bin, failure),
+        .project_create_failed => |failure| projectCreateFailedText(arena, tx_bin, failure),
         .setup_failed => |failure| failureText(arena, failure),
     };
 }
@@ -757,13 +757,13 @@ fn fixedText(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error
 fn refusalWithDetail(arena: std.mem.Allocator, detail: []const u8) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
     return model_context_encoding.formatModelAndDisplay(
         arena,
-        "fx did not run this command: {f}",
+        "tx did not run this command: {f}",
         .{model_context_encoding.scalar(detail)},
     );
 }
 
-fn noTeamText(arena: std.mem.Allocator, fx_bin: []const u8, missing: setup.TeamMissing) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
-    const bin = try fxCommandWord(arena, fx_bin);
+fn noTeamText(arena: std.mem.Allocator, tx_bin: []const u8, missing: setup.TeamMissing) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
+    const bin = try txCommandWord(arena, tx_bin);
     var slugs: std.Io.Writer.Allocating = .init(arena);
     const limit = @min(missing.available.len, vercel.max_team_hints);
     for (missing.available[0..limit], 0..) |team, index| {
@@ -775,32 +775,32 @@ fn noTeamText(arena: std.mem.Allocator, fx_bin: []const u8, missing: setup.TeamM
         if (limit > 0) {
             return model_context_encoding.formatModelAndDisplay(
                 arena,
-                "fx did not run this command: Vercel team `{f}` (from `{s}`) was not found. Available teams: {f}. Ask the person which one to use and run `{f} config set {s} <slug>`.",
+                "tx did not run this command: Vercel team `{f}` (from `{s}`) was not found. Available teams: {f}. Ask the person which one to use and run `{f} config set {s} <slug>`.",
                 .{ try outsideValue(arena, slug), team_setting_key, listed, model_context_encoding.scalar(bin), team_setting_key },
             );
         }
         return model_context_encoding.formatModelAndDisplay(
             arena,
-            "fx did not run this command: Vercel team `{f}` (from `{s}`) was not found, and no teams were listed for this login. Ask the person which team slug to use and run `{f} config set {s} <slug>`.",
+            "tx did not run this command: Vercel team `{f}` (from `{s}`) was not found, and no teams were listed for this login. Ask the person which team slug to use and run `{f} config set {s} <slug>`.",
             .{ try outsideValue(arena, slug), team_setting_key, model_context_encoding.scalar(bin), team_setting_key },
         );
     }
     if (limit > 0) {
         return model_context_encoding.formatModelAndDisplay(
             arena,
-            "fx did not run this command: no Vercel team is selected. Available teams: {f}. Ask the person which one to use and run `{f} config set {s} <slug>`.",
+            "tx did not run this command: no Vercel team is selected. Available teams: {f}. Ask the person which one to use and run `{f} config set {s} <slug>`.",
             .{ listed, model_context_encoding.scalar(bin), team_setting_key },
         );
     }
     return model_context_encoding.formatModelAndDisplay(
         arena,
-        "fx did not run this command: no Vercel team was found for this login. Ask the person which team slug to use and run `{f} config set {s} <slug>`.",
+        "tx did not run this command: no Vercel team was found for this login. Ask the person which team slug to use and run `{f} config set {s} <slug>`.",
         .{ model_context_encoding.scalar(bin), team_setting_key },
     );
 }
 
-fn projectCreateFailedText(arena: std.mem.Allocator, fx_bin: []const u8, failure: vercel.Failure) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
-    const bin = try fxCommandWord(arena, fx_bin);
+fn projectCreateFailedText(arena: std.mem.Allocator, tx_bin: []const u8, failure: vercel.Failure) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
+    const bin = try txCommandWord(arena, tx_bin);
     var buffer: [256]u8 = undefined;
     const detail: []const u8 = switch (failure.reason) {
         .status => |code| fmt_rt.bufPrint(&buffer, "HTTP {d}", .{code}) catch "HTTP error",
@@ -808,7 +808,7 @@ fn projectCreateFailedText(arena: std.mem.Allocator, fx_bin: []const u8, failure
     };
     return model_context_encoding.formatModelAndDisplay(
         arena,
-        "fx did not run this command: could not create project `{s}` ({f}). Ask the person for a project name and run `{f} config set {s} <name>`.",
+        "tx did not run this command: could not create project `{s}` ({f}). Ask the person for a project name and run `{f} config set {s} <name>`.",
         .{
             vercel.sandbox_project_name,
             model_context_encoding.scalar(detail),
@@ -821,7 +821,7 @@ fn projectCreateFailedText(arena: std.mem.Allocator, fx_bin: []const u8, failure
 pub fn settingsErrorText(arena: std.mem.Allocator, settings_path: []const u8, err: anyerror) std.mem.Allocator.Error!model_context_encoding.ModelAndDisplay {
     return model_context_encoding.formatModelAndDisplay(
         arena,
-        "fx did not run this command: could not read settings {f} ({s}). Fix it and try again.",
+        "tx did not run this command: could not read settings {f} ({s}). Fix it and try again.",
         .{ try outsideValue(arena, settings_path), @errorName(err) },
     );
 }
@@ -861,8 +861,8 @@ fn trace(host: *const Host, comptime format: []const u8, args: anytype) void {
 
 // --- Tests -----------------------------------------------------------------
 
-const test_token = "fx-test-token";
-const test_home = "/home/fx-test";
+const test_token = "tx-test-token";
+const test_home = "/home/tx-test";
 const test_unix_s: i64 = 1_800_000_000;
 const test_awake_ms: i64 = 1_000_000;
 
@@ -965,7 +965,7 @@ const TestEnv = struct {
     alloc: std.mem.Allocator,
     tmp: testing.TmpDir,
     home_path: []u8,
-    fx_home: []u8,
+    tx_home: []u8,
     repo_a: []u8,
     repo_b: []u8,
     origin: []u8,
@@ -983,11 +983,11 @@ const TestEnv = struct {
         self.alloc = alloc;
         self.tmp = testing.tmpDir(.{});
         errdefer self.tmp.cleanup();
-        try self.tmp.dir.createDirPath(testing.io, "fxhome/sandbox");
+        try self.tmp.dir.createDirPath(testing.io, "txhome/sandbox");
         try self.tmp.dir.createDirPath(testing.io, "repo-a");
         try self.tmp.dir.createDirPath(testing.io, "repo-b");
-        self.fx_home = try io_mod.dirRealpathAlloc(alloc, self.tmp.dir, "fxhome");
-        errdefer alloc.free(self.fx_home);
+        self.tx_home = try io_mod.dirRealpathAlloc(alloc, self.tmp.dir, "txhome");
+        errdefer alloc.free(self.tx_home);
         self.home_path = try io_mod.dirRealpathAlloc(alloc, self.tmp.dir, ".");
         errdefer alloc.free(self.home_path);
         self.repo_a = try io_mod.dirRealpathAlloc(alloc, self.tmp.dir, "repo-a");
@@ -1012,7 +1012,7 @@ const TestEnv = struct {
         self.host = .{
             .alloc = alloc,
             .slot = self.slot,
-            .fx_home = self.fx_home,
+            .tx_home = self.tx_home,
             .home = test_home,
             .loaded = config.absent_fingerprint,
             .base = vercel.resolveBaseUrl(self.origin),
@@ -1034,7 +1034,7 @@ const TestEnv = struct {
         self.alloc.free(self.repo_b);
         self.alloc.free(self.repo_a);
         self.alloc.free(self.home_path);
-        self.alloc.free(self.fx_home);
+        self.alloc.free(self.tx_home);
         self.alloc.destroy(self);
     }
 

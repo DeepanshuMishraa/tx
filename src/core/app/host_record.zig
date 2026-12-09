@@ -1,6 +1,6 @@
-//! The host record: which sessions ran together in one fx
+//! The host record: which sessions ran together in one tx
 //! process, so resuming one of them brings the others back. One JSON file
-//! per host in `~/.fx/hosts/`, named by the host's group id, listing the
+//! per host in `~/.tx/hosts/`, named by the host's group id, listing the
 //! open instances' session ids in launch order, each with the agent profile
 //! its instance runs in. Session files never change.
 //!
@@ -152,7 +152,7 @@ pub fn encode(alloc: Allocator, record: Record) ![]u8 {
 /// Rejects another version, a malformed file, any unsafe id or profile name,
 /// and a profile list that doesn't match the sessions. `encode` writes each
 /// id and name as a JSON string, so one saved as an array of numbers is not
-/// fx's.
+/// tx's.
 pub fn decode(arena: Allocator, group_id: []const u8, bytes: []const u8) !Record {
     if (!isValidId(group_id)) return error.InvalidHostRecord;
     const wire = json_decode.text_only.parseFromSliceLeaky(Wire, arena, bytes, .{ .ignore_unknown_fields = true }) catch

@@ -529,8 +529,8 @@ fn loadedCatalogStatusText(state: model_cache_runtime.ModelMenuCatalogState) ?[]
         const reason = state.public_only_reason orelse return "Using the public model catalog.";
         return switch (reason) {
             .no_credential => "Using the public model catalog; sign in or use an API key for team-private models.",
-            .fx_login_team_required => "Choose a Vercel team to load its private models.",
-            .fx_login_refresh_required => "Vercel sign-in must refresh before team-private models can load.",
+            .tx_login_team_required => "Choose a Vercel team to load its private models.",
+            .tx_login_refresh_required => "Vercel sign-in must refresh before team-private models can load.",
             .credential_refresh_required => "The selected sign-in must refresh before authenticated models can load.",
             .credential_refresh_failed => "Vercel sign-in refresh failed; using the public model catalog.",
             .authenticated_credential_rejected => "Your Gateway credential was rejected; using the public model catalog.",
@@ -541,7 +541,7 @@ fn loadedCatalogStatusText(state: model_cache_runtime.ModelMenuCatalogState) ?[]
     if (state.access_level == .authenticated) {
         const source = state.source orelse return "Using an authenticated AI Gateway catalog.";
         return switch (source) {
-            .fx_login => "Gateway catalog: authenticated with fx login.",
+            .tx_login => "Gateway catalog: authenticated with tx login.",
             .ai_gateway_api_key => "Note: Gateway catalog is authenticated with an API key",
             .vercel_oidc_token => "Gateway catalog: authenticated with the Vercel session.",
             .stored_key => "Gateway catalog: authenticated with the stored API key.",
@@ -560,9 +560,9 @@ fn retryableFailureText(failure: ?model_cache_runtime.ModelMenuCatalogState.Fail
     const value = failure orelse return null;
     if (!value.retryable) return null;
     return switch (value.category) {
-        .rate_limited => "AI Gateway rate limited model discovery; fx retries automatically.",
-        .transport, .gateway_unavailable => "Could not reach AI Gateway; fx retries automatically.",
-        else => "Could not refresh model catalog; fx retries automatically.",
+        .rate_limited => "AI Gateway rate limited model discovery; tx retries automatically.",
+        .transport, .gateway_unavailable => "Could not reach AI Gateway; tx retries automatically.",
+        else => "Could not refresh model catalog; tx retries automatically.",
     };
 }
 

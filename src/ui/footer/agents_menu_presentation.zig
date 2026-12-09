@@ -1,5 +1,5 @@
 //! The agent list ↓, Ctrl+X, and `/agents` open: a count, then one row per
-//! open agent, in columns. Each fx comes first, named "main", or "fx 2"
+//! open agent, in columns. Each tx comes first, named "main", or "tx 2"
 //! while several are open, with its subagents under it on a branch, and a
 //! subagent's own subagents under that one. A profile other than main
 //! comes last:
@@ -236,7 +236,7 @@ fn composeAgentRow(alloc: Allocator, projection: AgentsMenuProjection, index: us
     var name_start = indent;
     var name_width = columns.name;
     if (row.subagent) {
-        // The branch runs down a fx's subagents and ends at the last one, and
+        // The branch runs down a tx's subagents and ends at the last one, and
         // a subagent's own subagents hang off it on a branch of their own. It
         // is dim on every row, the selected one too, so it reads as one line.
         try line.appendSlice(alloc, ui_render.dim_style);

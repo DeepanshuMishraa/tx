@@ -33,7 +33,7 @@ pub const Builtin = struct {
 /// for the calls that use them.
 pub const Launch = struct {
     /// The provider program and its first arguments. The built-in runner's argv
-    /// is `fx __fx_runner__`.
+    /// is `tx __tx_runner__`.
     provider: []const []const u8,
     /// Passed to the provider before its subcommand. A third-party provider only.
     provider_args: []const []const u8 = &.{},

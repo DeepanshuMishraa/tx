@@ -63,7 +63,7 @@ const tar_name_bytes: usize = 4096;
 const io_buffer_bytes: usize = 64 * 1024;
 /// The decoded bytes produced per step. A multiple of 3, the size of one base64 group.
 const decode_bytes: usize = 768;
-const temp_prefix = ".fx-bring-back.";
+const temp_prefix = ".tx-bring-back.";
 const temp_suffix = ".tmp";
 const word_root = "root ";
 const word_missing = "missing ";
@@ -76,9 +76,9 @@ const word_gone = "gone ";
 
 /// The sandbox side of V9. `$1` is this run's stamp name, `$2` the number of pending stamp names
 /// that follow, each marked `b` when its run carries a baseline and `n` when not. The pending paths
-/// are read from `.git/fx-pending-back`, never passed as arguments. The files to bring back are taken
+/// are read from `.git/tx-pending-back`, never passed as arguments. The files to bring back are taken
 /// in this order, without repeats: the files newer than this run's stamp, then the older pending
-/// range, then the pending paths. The paths this run's push sent, in `.git/fx-sent-{run}`, are
+/// range, then the pending paths. The paths this run's push sent, in `.git/tx-sent-{run}`, are
 /// dropped from the pending range only. The script takes files while they fit `max_back_files` and
 /// `max_back_bytes` by size, and stdout is the base64 of a gzip tar of those. A file that does not
 /// fit, and every file after it, is printed on stderr as `deferred <escaped path>`, where a backslash
@@ -281,7 +281,7 @@ fn addSpent(arena: Allocator, names: *std.ArrayList([]const u8), name: []const u
 
 /// The script's arguments (see `script`): this run's stamp, the count of pending stamps, the count of spent
 /// stamps and the spent stamps, then the pending stamps oldest first. The pending names are not arguments: they reach the sandbox in
-/// `.git/fx-pending-back`. Each pending run's baseline is indexed by its stamp for the root the
+/// `.git/tx-pending-back`. Each pending run's baseline is indexed by its stamp for the root the
 /// script reports back.
 fn buildArgs(
     arena: Allocator,
@@ -439,7 +439,7 @@ fn applyArchive(reader: *std.Io.Reader, apply: *Apply) !void {
 /// The request body: the script as one argument, then its arguments (see `script`).
 fn encodeRequest(arena: Allocator, cwd: []const u8, args: []const []const u8) ![]u8 {
     var all: std.ArrayList([]const u8) = .empty;
-    try all.appendSlice(arena, &.{ "-c", script(), "fx" });
+    try all.appendSlice(arena, &.{ "-c", script(), "tx" });
     try all.appendSlice(arena, args);
     return sandbox.encodeJsonOmitNulls(arena, sandbox.CommandBody{
         .command = "bash",
@@ -510,7 +510,7 @@ pub const Note = union(enum) {
     linked: usize,
     /// A path the script deferred, still escaped (`\\`, `\n`, `\r`). `deferredBack` unescapes it.
     deferred: []const u8,
-    /// A path listed in `.git/fx-pushed` that the sandbox no longer has, still escaped. Its record leaves `files` (V9).
+    /// A path listed in `.git/tx-pushed` that the sandbox no longer has, still escaped. Its record leaves `files` (V9).
     gone: []const u8,
     other,
 };

@@ -1,4 +1,4 @@
-//! The notes of fx-compactor, kept beside the user's messages and the
+//! The notes of tx-compactor, kept beside the user's messages and the
 //! assistant's final replies, which stay word for word: what the assistant
 //! did in between, a line for every tool call, and the session's rules,
 //! facts, decisions and status. The conversation's model writes them for the
@@ -62,13 +62,13 @@ pub const Asked = struct {
 
 /// A request that follows the conversation reads like the user's next
 /// message, so the model is told not to note it.
-const from_fx = " This request comes from fx, not from the user, so leave it and the writing of these notes out of every note and entry.";
+const from_tx = " This request comes from tx, not from the user, so leave it and the writing of these notes out of every note and entry.";
 
 /// Appends the request for the notes. It lists the exact headings to write,
 /// since a model given an example heading may copy it instead.
 pub fn writeRequest(alloc: Allocator, text: *std.ArrayList(u8), asked: Asked) Allocator.Error!void {
     try text.appendSlice(alloc, if (asked.after_conversation)
-        "Write the compaction notes for the turns of the conversation above that are listed below; the turns after them stay in the conversation as they are. Answer with text only and call no tools." ++ from_fx
+        "Write the compaction notes for the turns of the conversation above that are listed below; the turns after them stay in the conversation as they are. Answer with text only and call no tools." ++ from_tx
     else
         "Write the compaction notes for the new turns above.");
     try text.appendSlice(alloc, " The user's messages and the assistant's final replies stay in the conversation word for word, so do not repeat them.");
@@ -125,12 +125,12 @@ pub fn writeFollowUp(alloc: Allocator, text: *std.ArrayList(u8), missing: []cons
     if (missing.len == 0) {
         try text.appendSlice(alloc, "Your notes left out the summary of the earlier compacted conversation. Write only that now, under this heading:\n\n");
         try writeEarlierSection(alloc, text, fold, after_conversation);
-        if (after_conversation) try text.appendSlice(alloc, "Answer with text only and call no tools." ++ from_fx);
+        if (after_conversation) try text.appendSlice(alloc, "Answer with text only and call no tools." ++ from_tx);
         return;
     }
     try text.appendSlice(alloc, "Your notes on the turns above left some out. Write the notes for only these turns now, each heading followed by its notes:\n\n");
     try writeHeadings(alloc, text, missing, null);
-    if (after_conversation) try text.appendSlice(alloc, "\nUnder each heading above are the turn's tool calls, so you can find them; do not copy those lines. Answer with text only and call no tools." ++ from_fx ++ "\n");
+    if (after_conversation) try text.appendSlice(alloc, "\nUnder each heading above are the turn's tool calls, so you can find them; do not copy those lines. Answer with text only and call no tools." ++ from_tx ++ "\n");
     try text.appendSlice(alloc, "\nUnder each heading, " ++ in_between_label ++ " with what the assistant did before its final reply, then a line for every tool call, starting with its ID, on why it was used and what it showed.\n\n" ++
         "Then any new entries from those turns under the same sections, each starting with its ID and the turn or tool call it comes from.");
     try writeHighestIds(alloc, text, highest);
@@ -841,7 +841,7 @@ pub const Call = struct {
 };
 
 /// `earlier` with the skills and MCP tools that `calls` used added, each
-/// counted, in the order first used. `toolbox_name` names a call to fx's
+/// counted, in the order first used. `toolbox_name` names a call to tx's
 /// toolbox tool, or is null where there is none. `arena` owns the result.
 pub fn addUsed(arena: Allocator, earlier: []const checkpoint.Used, calls: []const Call, toolbox_name: ?[]const u8) Allocator.Error![]const checkpoint.Used {
     var list: std.ArrayList(checkpoint.Used) = .empty;
@@ -868,7 +868,7 @@ const Found = struct { kind: checkpoint.Used.Kind, name: []const u8 };
 
 /// The skill or MCP tool a call used: a `skill` call's location (and
 /// resource), an MCP tool by its name, an `mcp_features` call by its server
-/// and action, or what a call to fx's toolbox tool, named `toolbox_name`,
+/// and action, or what a call to tx's toolbox tool, named `toolbox_name`,
 /// opened or ran.
 fn usedBy(arena: Allocator, call: Call, toolbox_name: ?[]const u8) Allocator.Error!?Found {
     if (toolbox_name != null and std.mem.eql(u8, call.name, toolbox_name.?)) {

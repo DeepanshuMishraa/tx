@@ -12,7 +12,7 @@ const std = @import("std");
 /// with a newer `v` makes the session read-only.
 pub const version: u32 = 1;
 
-/// Every kind the manager knows. The manager owns this set; fx content
+/// Every kind the manager knows. The manager owns this set; tx content
 /// lives inside `data` and `value` fields and is never interpreted here.
 pub const Kind = enum {
     session_created,
@@ -105,15 +105,15 @@ pub const Host = enum { app, ask, acp, sdk, child };
 pub const Reason = enum { cancel, failed, closed, crash };
 /// How a child's work item ended (D22). Hosts never write `lost`.
 pub const Outcome = enum { ok, failed, cancelled, interrupted, lost };
-/// `language` is the conversation language fx keeps per session, a JSON
+/// `language` is the conversation language tx keeps per session, a JSON
 /// string such as `"es"` or `"und-Latn"` (D18); the index lists it.
 /// `client_prompt` (a JSON string) is an ACP client's setting, and
 /// `tool_identities` the MCP tools a session called, which ACP and the
-/// terminal both write (D46). `moved_files` records a session moved off fx's
+/// terminal both write (D46). `moved_files` records a session moved off tx's
 /// side folder: its value names the blob that maps old handles to blobs,
 /// and its line lists every moved blob (D47). `compaction_records` names
-/// the blob that maps fx's compactor record names to blobs, and its line
-/// lists the map and the records it adds (D50). `v1_source` is fx's record
+/// the blob that maps tx's compactor record names to blobs, and its line
+/// lists the map and the records it adds (D50). `v1_source` is tx's record
 /// of the v1 session a converted one was copied from (D60).
 pub const SetKey = enum { prefs, title, permissions, usage, workspace, language, client_prompt, tool_identities, moved_files, compaction_records, v1_source };
 
@@ -165,7 +165,7 @@ pub const Body = union(Kind) {
     const Turn = struct { turn: u64 };
     pub const Piece = struct {
         turn: u64,
-        /// fx's name for the piece (`steering`, `tool_call`, ...); checked
+        /// tx's name for the piece (`steering`, `tool_call`, ...); checked
         /// by `validItemType`, never interpreted (D17).
         type: []const u8,
         data: []const u8,
@@ -191,7 +191,7 @@ pub const Body = union(Kind) {
             else => &.{},
         };
     }
-    /// `data` is fx's raw JSON about the child or the work (D22).
+    /// `data` is tx's raw JSON about the child or the work (D22).
     pub const WorkItem = struct { child: []const u8, work_id: []const u8, data: ?[]const u8 = null };
     pub const Finished = struct { child: []const u8, work_id: []const u8, outcome: Outcome, data: ?[]const u8 = null };
     const Snapshot = struct { covers_seq: u64, state: []const u8, compaction_offset: ?u64 };
@@ -394,7 +394,7 @@ pub const Fields = struct {
     ///
     /// It does not tokenize inside a value, so for damage there, such as a
     /// bad literal, number or escape, it can return fields where the strict
-    /// path returns `BadBody`. A line fx wrote holds no such value: each raw
+    /// path returns `BadBody`. A line tx wrote holds no such value: each raw
     /// value passed `checkJson` in `api.zig` when it was appended, and each
     /// line's CRC is checked before it is parsed.
     fn splitObject(arena: std.mem.Allocator, object: []const u8) (error{ OutOfMemory, Unusual })!Fields {
@@ -536,7 +536,7 @@ pub const Fields = struct {
 
     /// A field's value as `T`, or null when the field is absent or `null`.
     /// Every text the value holds is read only from a JSON string, the form
-    /// fx writes, at any depth. A JSON string's text is valid UTF-8, as
+    /// tx writes, at any depth. A JSON string's text is valid UTF-8, as
     /// `appendJsonString` needs to write it again.
     pub fn opt(f: Fields, comptime T: type, field_name: []const u8) BodyError!?T {
         const value = f.raw(field_name) orelse return null;
@@ -1090,7 +1090,7 @@ pub const new_id_len = 12;
 pub const blob_hash_len = 64;
 
 /// Pure: an item type is 1 to 32 of `a-z`, `0-9` and `_` (D17). The name is
-/// fx's; the manager checks only its form.
+/// tx's; the manager checks only its form.
 pub fn validItemType(name: []const u8) bool {
     if (name.len == 0 or name.len > max_item_type_len) return false;
     for (name) |c| switch (c) {
@@ -1118,7 +1118,7 @@ pub fn blobHash(bytes: []const u8) [blob_hash_len]u8 {
 }
 
 /// A fresh id: 9 random bytes as base64url, as v1 does. It never starts
-/// with `-`, so no command reads it as a flag, as `fx session` reads an id
+/// with `-`, so no command reads it as a flag, as `tx session` reads an id
 /// that starts with `--`.
 pub fn newId(io: std.Io, out: *[new_id_len]u8) void {
     var random_bytes: [9]u8 = undefined;

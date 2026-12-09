@@ -10,7 +10,7 @@ pub const Method = enum {
 };
 
 /// How long a request without its own deadline may take, in milliseconds,
-/// in the transport fx sends sign-in requests through (`builtins/gateway.zig`).
+/// in the transport tx sends sign-in requests through (`builtins/gateway.zig`).
 pub const default_request_timeout_ms: i64 = 15_000;
 
 pub const Request = struct {
@@ -29,7 +29,7 @@ pub const Request = struct {
     /// Set on a refresh's requests, from its token request until it saves the
     /// new tokens. Once sent, `Cancellable` never cuts one off: an issuer
     /// that rotates refresh tokens has retired the stored one by the time it
-    /// answers, so a dropped answer would sign out every fx process that
+    /// answers, so a dropped answer would sign out every tx process that
     /// shares the sign-in. Only the request's deadline ends it.
     outlives_cancel: bool = false,
     /// Set by a `Cancellable` with `cancel_until_sent` on a request that

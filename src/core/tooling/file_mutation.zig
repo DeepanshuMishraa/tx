@@ -526,9 +526,9 @@ fn applyWithTestControls(
     var random_bytes: [16]u8 = undefined;
     io_mod.getIo().random(&random_bytes);
     const suffix = std.fmt.bytesToHex(random_bytes, .lower);
-    var temp_name_buffer: [".fx-stage-".len + suffix.len]u8 = undefined;
-    @memcpy(temp_name_buffer[0..".fx-stage-".len], ".fx-stage-");
-    @memcpy(temp_name_buffer[".fx-stage-".len..], suffix[0..]);
+    var temp_name_buffer: [".tx-stage-".len + suffix.len]u8 = undefined;
+    @memcpy(temp_name_buffer[0..".tx-stage-".len], ".tx-stage-");
+    @memcpy(temp_name_buffer[".tx-stage-".len..], suffix[0..]);
     const temp_name = temp_name_buffer[0..];
 
     var stage = parent.createFile(io_mod.getIo(), temp_name, .{

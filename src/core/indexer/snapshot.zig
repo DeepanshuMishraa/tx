@@ -16,7 +16,7 @@ const Allocator = std.mem.Allocator;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 const Tree = tree_mod.Tree;
 
-const magic = "fx-file-index-v4\n";
+const magic = "tx-file-index-v4\n";
 const max_bytes: usize = 64 * 1024 * 1024;
 const max_path_bytes: usize = 4096;
 

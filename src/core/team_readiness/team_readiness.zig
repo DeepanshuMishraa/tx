@@ -1,8 +1,8 @@
-//! Decides what fx knows about each Vercel team of an fx login before the
+//! Decides what tx knows about each Vercel team of a tx login before the
 //! person picks one, which row the team list offers, and what a pick does.
 //!
 //! The team list (`/v2/teams`) can mark a team `limited`: the login has not
-//! signed in to it, for example through the team's SAML single sign-on. fx
+//! signed in to it, for example through the team's SAML single sign-on. tx
 //! asks AI Gateway for every other team's model list when the list loads,
 //! and the answers decide each row. Only a lasting answer refuses a team; a
 //! passing failure is asked again within a cap. A team that needs a sign-in
@@ -13,14 +13,14 @@
 //! only the standard library. Its callers carry out its answers.
 //! `tests/tla/team_readiness/TeamPick.tla` models it (design A, `list_check`).
 
-/// Requests fx sends for one team's model list before it stops asking
+/// Requests tx sends for one team's model list before it stops asking
 /// (`tests/tla/team_readiness/TeamPick.tla` RetriesBounded, MaxTries).
 pub const max_tries_per_team: u8 = 2;
 
-/// How long fx waits before it asks again after a passing failure.
+/// How long tx waits before it asks again after a passing failure.
 pub const retry_wait_ms: u32 = 1_000;
 
-/// Teams fx checks when the list loads. A row past the cap is checked when
+/// Teams tx checks when the list loads. A row past the cap is checked when
 /// the person picks it.
 pub const max_checked_teams: usize = 16;
 
@@ -67,7 +67,7 @@ pub const Refusal = enum {
     refused,
 };
 
-/// What fx knows about one team.
+/// What tx knows about one team.
 pub const State = union(enum) {
     /// Not asked yet: past `max_checked_teams`, or the check was cancelled.
     unchecked,
@@ -96,7 +96,7 @@ pub fn fromList(listed: Listed) State {
     return .{ .needs_team_sign_in = .{ .saml = listed.saml_enforced } };
 }
 
-/// What fx does after one answer.
+/// What tx does after one answer.
 pub const Next = union(enum) {
     settled: State,
     /// Ask again after this many milliseconds.
@@ -128,7 +128,7 @@ fn refusedWith(reason: Refusal, status: u16) Next {
     return .{ .settled = .{ .refused = .{ .reason = reason, .http_status = status } } };
 }
 
-/// Whether AI Gateway refused the login itself: every team fx asked about
+/// Whether AI Gateway refused the login itself: every team tx asked about
 /// answered 401. A 401 for one team while another team is served or still
 /// open is that team's refusal (`tests/tla/team_readiness/TeamPick.tla` TeamLevel401NotLogin).
 /// `rows` is a slice whose items have a `state: State` field.
@@ -145,7 +145,7 @@ pub fn loginRefusedEverywhere(rows: anytype) bool {
     return asked > 0;
 }
 
-/// The row the list offers: the saved team when fx can use it, else the
+/// The row the list offers: the saved team when tx can use it, else the
 /// first team it can use, else a team that needs a sign-in, so Enter starts
 /// that sign-in, else the saved team (`tests/tla/team_readiness/TeamPick.tla` NeverDefaultKnownRefused,
 /// KnowableDefaultNotRefused). `rows` is a slice whose items have a
@@ -166,8 +166,8 @@ pub fn defaultIndex(rows: anytype, saved: ?usize) usize {
     return if (saved) |index| (if (index < rows.len) index else 0) else 0;
 }
 
-/// The mark a team row shows, or "" for a team fx can use or has not asked
-/// about. The TUI team column and `fx teams` show the same marks.
+/// The mark a team row shows, or "" for a team tx can use or has not asked
+/// about. The TUI team column and `tx teams` show the same marks.
 pub fn rowMark(state: State) []const u8 {
     return switch (state) {
         .usable, .unchecked => "",
@@ -184,7 +184,7 @@ pub fn rowMark(state: State) []const u8 {
 
 /// What a pick of a row does.
 pub const PickPlan = enum {
-    /// Switch now, with the model list fx already has.
+    /// Switch now, with the model list tx already has.
     switch_now,
     /// Switch, and warn that AI Gateway did not answer for the team.
     switch_with_warning,
@@ -206,7 +206,7 @@ pub fn pickPlan(state: State) PickPlan {
     };
 }
 
-/// What fx does when a team sign-in finishes.
+/// What tx does when a team sign-in finishes.
 pub const SignInPlan = enum {
     /// Save the new login and select the team.
     select,

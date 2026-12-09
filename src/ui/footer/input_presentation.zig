@@ -503,7 +503,7 @@ pub fn composeHintRow(
     }
     // The right side reads status, then the hidden subagents' count, then the
     // agent indicator, as in "update ready: ctrl+g to reload · 1 subagent
-    // working · fx 1/3 ↓". When the row is short the count gives way first:
+    // working · tx 1/3 ↓". When the row is short the count gives way first:
     // the status names a key to press, and the count also shows in the wait
     // row and the agent list.
     const status_text = if (ctx.waiting_note.len > 0)
@@ -698,7 +698,7 @@ pub fn composeResumeMenuHintRow(alloc: Allocator, width: u16, ctrl_c_pending: bo
     return composeCatalogMenuHintRow(alloc, width, ctrl_c_pending, .scope, .{});
 }
 
-/// fx's hint line: the widest of `variants` that fits, or the warning that
+/// tx's hint line: the widest of `variants` that fits, or the warning that
 /// a second Ctrl+C exits.
 pub fn composeVariantHintRow(alloc: Allocator, width: u16, ctrl_c_pending: bool, variants: []const []const u8) !std.ArrayList(u8) {
     var row: std.ArrayList(u8) = .empty;

@@ -1,7 +1,7 @@
-//! The hook process groups fx has started and not yet reaped. They are in the
-//! one list of the children fx started (`process_group`), each with the
+//! The hook process groups tx has started and not yet reaped. They are in the
+//! one list of the children tx started (`process_group`), each with the
 //! runtime that started it, so a runtime's end stops only its own hooks and a
-//! cancel stops the hooks of every runtime, never a child of fx's own.
+//! cancel stops the hooks of every runtime, never a child of tx's own.
 //! Nothing here allocates, locks, or traces.
 
 const std = @import("std");
@@ -23,8 +23,8 @@ pub fn newOwner() Owner {
     }
 }
 
-/// Stops every hook group, whatever runtime started it, and no child of fx's
-/// own: for `fx ask`'s Ctrl+C, a cancel (`tests/tla/recovery/HeadlessClose.tla`
+/// Stops every hook group, whatever runtime started it, and no child of tx's
+/// own: for `tx ask`'s Ctrl+C, a cancel (`tests/tla/recovery/HeadlessClose.tla`
 /// CancelScope). Signal-safe: it only loads atomics and calls `kill(2)`.
 pub fn killAll() void {
     process_group.killTurnChildren();

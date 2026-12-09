@@ -1,4 +1,4 @@
-//! The one parser for fx's command-line flags. It reads arguments against a
+//! The one parser for tx's command-line flags. It reads arguments against a
 //! command's `OptionDoc` list, the same list the command's help is rendered
 //! from, so a flag can't be accepted without being documented.
 //!
@@ -278,7 +278,7 @@ fn editDistance(a: []const u8, b: []const u8) ?usize {
 }
 
 /// The candidate closest to a mistyped `word` among those offered so far, at
-/// most `max_edits` edits away. Every "did you mean" suggestion fx prints uses
+/// most `max_edits` edits away. Every "did you mean" suggestion tx prints uses
 /// this rule; on a tie the first candidate offered wins.
 pub const Nearest = struct {
     word: []const u8,

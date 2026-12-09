@@ -152,7 +152,7 @@ pub const Result = union(enum) {
 };
 
 /// Runs `argv` without a shell and returns the decoded token, or why none came.
-/// The caller owns the result and calls `deinit`. A null `cwd` inherits fx's
+/// The caller owns the result and calls `deinit`. A null `cwd` inherits tx's
 /// directory, and a null `cancel_flag` means the run cannot be cancelled.
 pub fn run(
     alloc: std.mem.Allocator,
@@ -225,7 +225,7 @@ fn firstLine(stderr: []const u8) []const u8 {
 /// names appear in both, so any other error counts as the helper not running.
 fn runError(alloc: std.mem.Allocator, timeout_ms: u32, err: std.process.RunError) std.mem.Allocator.Error!Result {
     return switch (err) {
-        error.StreamTooLong => failedWith(alloc, .output_too_large, "the helper printed more output than fx reads", .{}),
+        error.StreamTooLong => failedWith(alloc, .output_too_large, "the helper printed more output than tx reads", .{}),
         error.Timeout => failedWith(alloc, .timed_out, "the helper did not finish within {d} ms", .{timeout_ms}),
         error.OutOfMemory => error.OutOfMemory,
         else => failedWith(alloc, .spawn_failed, "the helper could not be run: {s}", .{@errorName(err)}),

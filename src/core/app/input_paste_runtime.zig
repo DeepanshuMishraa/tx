@@ -318,7 +318,7 @@ pub fn PasteEditRuntime(comptime App: type) type {
             return true;
         }
 
-        /// Drops the paste whose bytes fx cannot keep, and says so. `reason`
+        /// Drops the paste whose bytes tx cannot keep, and says so. `reason`
         /// is `.invalid_utf8` or `.unsupported_bytes`; the reset traces it.
         fn rejectUnsupportedPaste(app: *App, reason: paste_framing.ResetReason, render_reason: render_request.Reason) !void {
             app.input_runtime.paste.resetWithTrace(reason);

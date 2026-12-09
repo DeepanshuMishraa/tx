@@ -461,7 +461,7 @@ pub const Store = struct {
         title: ?[]u8,
     };
 
-    /// What `fx session recover` keeps of a damaged session, read from its
+    /// What `tx session recover` keeps of a damaged session, read from its
     /// folder `dir`, which the caller holds locked: its state up to the last
     /// frame v1 validates, or a schema-3 session's manifest boundary (D64).
     /// `error.SessionRecoveryNotNeeded` when nothing is damaged. Caller owns

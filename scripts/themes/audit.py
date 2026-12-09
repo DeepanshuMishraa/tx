@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checks the named themes that ship with fx (src/core/shared/themes/).
+"""Checks the named themes that ship with tx (src/core/shared/themes/).
 
 Each named theme is a pair of files, <name>-dark.json and <name>-light.json,
-and fx loads the one that matches the terminal's mode. The JSON files are
+and tx loads the one that matches the terminal's mode. The JSON files are
 the source of truth: change a color there, then run
 
     python3 scripts/themes/audit.py            # every theme

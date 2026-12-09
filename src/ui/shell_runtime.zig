@@ -280,7 +280,7 @@ pub const TerminalState = struct {
 
     /// Writes to stdout itself, not through the one tty writer: the reset
     /// frame right after it writes the same clear through the writer, and
-    /// tmux must show the cleared screen before fx drops the pane's history,
+    /// tmux must show the cleared screen before tx drops the pane's history,
     /// which a busy terminal would hold back. Bytes still owed before it can
     /// only finish a sequence that this clear and the reset frame then wipe.
     pub fn clearTmuxScreenAndHistory(_: *TerminalState, alloc: Allocator) void {
@@ -528,7 +528,7 @@ fn runTmuxHistoryClear(alloc: Allocator, pane: []const u8) !void {
 }
 
 pub fn detectSyncUpdatesEnabled(_: Allocator) bool {
-    return syncUpdatesEnabledForValues(io_mod.getenv("FX_SYNC_UPDATES"), io_mod.getenv("TERM"));
+    return syncUpdatesEnabledForValues(io_mod.getenv("TX_SYNC_UPDATES"), io_mod.getenv("TERM"));
 }
 
 pub fn detectHistoryResetUsesRis(_: Allocator) bool {

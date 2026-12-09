@@ -5,7 +5,7 @@
 //! cached history stays intact. The turn that captures the copy saves it
 //! with its execution memory. When the current runtime context differs from
 //! what the model last saw, an update note with the whole current context
-//! joins the conversation at the step boundary where fx noticed it: on that
+//! joins the conversation at the step boundary where tx noticed it: on that
 //! turn's user message, or on the tool result of the step that changed it
 //! (D94, `tests/tla/prompt_context/PromptCache.tla` "outside" and "switch").
 
@@ -60,7 +60,7 @@ pub const State = struct {
             index -= 1;
             const execution = switch (history[index]) {
                 // A provider's compaction block keeps the copy the turns after
-                // it were sent with, so nothing before them changes; fx's own
+                // it were sent with, so nothing before them changes; tx's own
                 // summary keeps the new copy the turn that wrote it started,
                 // or none, and then the next turn starts one.
                 .compacted_summary => |entry| {
@@ -109,7 +109,7 @@ pub const State = struct {
         return note;
     }
 
-    /// Sends what later turns will send after fx's own summary, written in
+    /// Sends what later turns will send after tx's own summary, written in
     /// this turn: the copy `init` finds after it, which is a kept turn's own
     /// copy when one holds it, or else the current runtime context the
     /// summary saved (D94, `compactor.Request.summary_runtime_context`). The

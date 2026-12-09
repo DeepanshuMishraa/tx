@@ -16,7 +16,7 @@ pub const Sink = struct {
     /// Who the requests go to, as the record names it.
     provider: []const u8,
     /// Whether the requests go to a custom connection, the only kind whose
-    /// reply's model name fx compares with the requested one.
+    /// reply's model name tx compares with the requested one.
     custom_connection: bool = false,
 
     pub fn record(self: Sink, value: types.ModelCallRecord) void {
@@ -25,7 +25,7 @@ pub const Sink = struct {
 };
 
 /// Keeps a reply's model name on the record only for a custom connection.
-/// AI Gateway and the built-in providers name their own models, which fx
+/// AI Gateway and the built-in providers name their own models, which tx
 /// does not compare.
 pub fn gateServedModel(record: *types.ModelCallRecord, custom_connection: bool) void {
     if (!custom_connection) record.served_model = null;
@@ -121,7 +121,7 @@ fn checked(text: ?[]const u8) ?[]const u8 {
 }
 
 /// The reply's model when it differs from the requested one, else null. The
-/// record keeps only a different answer, as the notice and `fx ask --json` do.
+/// record keeps only a different answer, as the notice and `tx ask --json` do.
 fn servedAnswer(requested: []const u8, reply: ?[]const u8) ?[]const u8 {
     const served = checked(reply) orelse return null;
     return if (served_model.differs(requested, served)) served else null;

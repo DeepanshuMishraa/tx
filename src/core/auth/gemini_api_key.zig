@@ -35,7 +35,7 @@ fn selectBackendLabel(uses_keychain: bool) []const u8 {
     return if (uses_keychain) keychain_label else profile_label;
 }
 
-/// Lets the Keychain prompt for the key in its own process, so fx never holds
+/// Lets the Keychain prompt for the key in its own process, so tx never holds
 /// it. Returns false, without prompting, where `save` writes the profile file;
 /// the caller then reads the key itself.
 pub fn storeInteractive() host.SecretStoreWriteError!bool {
@@ -92,11 +92,11 @@ fn presenceInProfile() host.SecretStorePresence {
     var home_dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), profile_paths.rootParent(home), .{}) catch
         return .unavailable;
     defer home_dir.close(io_mod.getIo());
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .follow_symlinks = false,
     }) catch |err| return if (err == error.FileNotFound) .missing else .unavailable;
-    defer fx_dir.close(io_mod.getIo());
-    var current = (session_presence.openCurrent(fx_dir, profile_paths.gemini_api_key_file_name) catch
+    defer tx_dir.close(io_mod.getIo());
+    var current = (session_presence.openCurrent(tx_dir, profile_paths.gemini_api_key_file_name) catch
         return .unavailable) orelse return .missing;
     defer current.file.close(io_mod.getIo());
 
@@ -133,7 +133,7 @@ fn loadFromProfile(alloc: Allocator) host.SecretStoreLoadError!?[]u8 {
     };
     defer home_dir.close(io_mod.getIo());
 
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .iterate = true,
         .follow_symlinks = false,
     }) catch |err| switch (err) {
@@ -143,13 +143,13 @@ fn loadFromProfile(alloc: Allocator) host.SecretStoreLoadError!?[]u8 {
             return error.StoredKeyUnreadable;
         },
     };
-    defer fx_dir.close(io_mod.getIo());
+    defer tx_dir.close(io_mod.getIo());
 
-    return loadFromDir(alloc, &fx_dir);
+    return loadFromDir(alloc, &tx_dir);
 }
 
-fn loadFromDir(alloc: Allocator, fx_dir: *std.Io.Dir) host.SecretStoreLoadError!?[]u8 {
-    var current = (session_presence.openCurrent(fx_dir.*, profile_paths.gemini_api_key_file_name) catch |err| {
+fn loadFromDir(alloc: Allocator, tx_dir: *std.Io.Dir) host.SecretStoreLoadError!?[]u8 {
+    var current = (session_presence.openCurrent(tx_dir.*, profile_paths.gemini_api_key_file_name) catch |err| {
         debug_trace.logf("gemini_api_key", "load failed step=open_file err={t}", .{err});
         return error.StoredKeyUnreadable;
     }) orelse return null;
@@ -189,16 +189,16 @@ fn storeInProfile(alloc: Allocator, value: []const u8) host.SecretStoreWriteErro
     };
     defer home_dir.close();
 
-    var fx_dir = io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName()) catch |err| {
+    var tx_dir = io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName()) catch |err| {
         return writeFailed("open_profile", err);
     };
-    defer fx_dir.close();
+    defer tx_dir.close();
 
-    return storeInDir(alloc, &fx_dir, value);
+    return storeInDir(alloc, &tx_dir, value);
 }
 
-fn storeInDir(alloc: Allocator, fx_dir: *io_mod.VerifiedDir, value: []const u8) host.SecretStoreWriteError!void {
-    io_mod.durableReplaceVerified(alloc, fx_dir, profile_paths.gemini_api_key_file_name, value) catch |err| switch (err) {
+fn storeInDir(alloc: Allocator, tx_dir: *io_mod.VerifiedDir, value: []const u8) host.SecretStoreWriteError!void {
+    io_mod.durableReplaceVerified(alloc, tx_dir, profile_paths.gemini_api_key_file_name, value) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return writeFailed("replace", err),
     };
@@ -212,20 +212,20 @@ fn deleteFromProfile() host.SecretStoreWriteError!bool {
     };
     defer home_dir.close(io_mod.getIo());
 
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .follow_symlinks = false,
     }) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return writeFailed("open_profile", err),
     };
-    defer fx_dir.close(io_mod.getIo());
+    defer tx_dir.close(io_mod.getIo());
 
-    fx_dir.deleteFile(io_mod.getIo(), profile_paths.gemini_api_key_file_name) catch |err| switch (err) {
+    tx_dir.deleteFile(io_mod.getIo(), profile_paths.gemini_api_key_file_name) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return writeFailed("delete", err),
     };
     const durable: io_mod.DurableOps = .{};
-    durable.sync_dir(durable.ctx, fx_dir) catch |err| {
+    durable.sync_dir(durable.ctx, tx_dir) catch |err| {
         debug_trace.logf("gemini_api_key", "delete sync_dir failed err={s}", .{@errorName(err)});
     };
     return true;

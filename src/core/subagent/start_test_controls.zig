@@ -1,5 +1,5 @@
 //! Test controls for the start of a subagent's work. With
-//! `FX_TEST_SUBAGENT_START_HELD` and `FX_TEST_SUBAGENT_START_RELEASE` set, the
+//! `TX_TEST_SUBAGENT_START_HELD` and `TX_TEST_SUBAGENT_START_RELEASE` set, the
 //! slot of a new work writes `<held>.<n>` for the n-th start in the process,
 //! naming the child, then waits until `<release>` or `<release>.<n>` exists,
 //! for at most a minute, before the work's worker attaches. A stop or a quit
@@ -9,14 +9,14 @@
 //! (`tests/e2e/gateway-stream-lifecycle.test.ts`, "a message right after
 //! starting a subagent joins its first task";
 //! `tests/tla/drivers/subagent/stop-message.test.ts`).
-//! `FX_TEST_SUBAGENT_START_WAIT_MS` shortens how long a message waits for such
+//! `TX_TEST_SUBAGENT_START_WAIT_MS` shortens how long a message waits for such
 //! a start before it goes to the subagent's next turn.
-//! `FX_TEST_SUBAGENT_START_FAIL=<n>` makes the first n starts in the process
+//! `TX_TEST_SUBAGENT_START_FAIL=<n>` makes the first n starts in the process
 //! fail where the slot's thread would spawn, after the work is saved, so a test
 //! can see what a failed start leaves behind
 //! (`tests/e2e/gateway-stream-lifecycle.test.ts`, "a subagent whose start
 //! failed is idle and takes the next message"). Only tests set the
-//! controls, so the libfx artifacts leave them out.
+//! controls, so the libtx artifacts leave them out.
 const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
@@ -45,9 +45,9 @@ pub var test_fail_spawn: if (builtin.is_test) bool else void = if (builtin.is_te
 
 /// Whether the start that is about to spawn its slot's thread fails instead.
 pub fn spawnFails() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_fail_spawn;
-    const raw = io_mod.getenv("FX_TEST_SUBAGENT_START_FAIL") orelse return false;
+    const raw = io_mod.getenv("TX_TEST_SUBAGENT_START_FAIL") orelse return false;
     const limit = std.fmt.parseInt(u32, raw, 10) catch return false;
     return failed_starts.fetchAdd(1, .seq_cst) < limit;
 }
@@ -60,7 +60,7 @@ pub var test_fail_next_work: if (builtin.is_test) bool else void = if (builtin.i
 /// Whether the waiting message that is about to be saved as a subagent's next
 /// work fails to be saved instead.
 pub fn nextWorkFails() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_fail_next_work;
     return false;
 }
@@ -72,7 +72,7 @@ pub var test_fail_leftover_at: if (builtin.is_test) ?usize else void = if (built
 
 /// Whether the leftover at `index` of an ended work fails to be queued again.
 pub fn leftoverInsertFails(index: usize) bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return if (test_fail_leftover_at) |at| at == index else false;
     return false;
 }
@@ -85,7 +85,7 @@ pub var test_failed_start_ended: if (builtin.is_test) ?*const fn (child_id: []co
 /// Called by `Runtime.endUserWork` between the end of a waiting message's
 /// failed start and the building of its report.
 pub fn failedStartEnded(child_id: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_failed_start_ended) |hook| hook(child_id);
     }
@@ -94,20 +94,20 @@ pub fn failedStartEnded(child_id: []const u8) void {
 /// Whether a work's start may be held, so the slot checks only when a test
 /// asked.
 pub fn armed() bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) return test_hold != null;
-    return end_test_controls.holdFiles("FX_TEST_SUBAGENT_START_HELD", "FX_TEST_SUBAGENT_START_RELEASE") != null;
+    return end_test_controls.holdFiles("TX_TEST_SUBAGENT_START_HELD", "TX_TEST_SUBAGENT_START_RELEASE") != null;
 }
 
 /// Called by the slot of `child_id` once the work's turn is built, before its
 /// worker attaches. `cancel` is the work's cancel flag.
 pub fn holdStart(child_id: []const u8, cancel: *const std.atomic.Value(bool)) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_hold) |hold| hold(child_id);
         return;
     }
-    const files = end_test_controls.holdFiles("FX_TEST_SUBAGENT_START_HELD", "FX_TEST_SUBAGENT_START_RELEASE") orelse return;
+    const files = end_test_controls.holdFiles("TX_TEST_SUBAGENT_START_HELD", "TX_TEST_SUBAGENT_START_RELEASE") orelse return;
     const n = holds.fetchAdd(1, .seq_cst) + 1;
     var marker_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const marker = std.mem.print(&marker_buf, "{s}.{d}", .{ files.held, n }) catch return;
@@ -129,7 +129,7 @@ pub var test_start_wait_begins: if (builtin.is_test) ?*const fn (child_id: []con
 /// Called by `Runtime.executeManaged` when a message begins to wait for the
 /// start of `child_id`'s work.
 pub fn startWaitBegins(child_id: []const u8) void {
-    if (comptime build_options.libfx) return;
+    if (comptime build_options.libtx) return;
     if (builtin.is_test) {
         if (test_start_wait_begins) |hook| hook(child_id);
     }
@@ -137,8 +137,8 @@ pub fn startWaitBegins(child_id: []const u8) void {
 
 /// How long a message waits for a starting work's turn to begin.
 pub fn waitLimitMs() u64 {
-    if (comptime build_options.libfx) return default_wait_limit_ms;
+    if (comptime build_options.libtx) return default_wait_limit_ms;
     if (builtin.is_test) return test_wait_limit_ms orelse default_wait_limit_ms;
-    const raw = io_mod.getenv("FX_TEST_SUBAGENT_START_WAIT_MS") orelse return default_wait_limit_ms;
+    const raw = io_mod.getenv("TX_TEST_SUBAGENT_START_WAIT_MS") orelse return default_wait_limit_ms;
     return std.fmt.parseInt(u64, raw, 10) catch default_wait_limit_ms;
 }

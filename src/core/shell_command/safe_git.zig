@@ -1,10 +1,10 @@
-//! The one way fx runs git itself: the `fx pr` and `fx issue` snapshot, the
+//! The one way tx runs git itself: the `tx pr` and `tx issue` snapshot, the
 //! agent's auto-run `git status`, `git diff` and `git log`, and the workspace
-//! capture route into an fx-owned store. A repository's own
+//! capture route into a tx-owned store. A repository's own
 //! config can name programs: fsmonitor, hooks, a pager, diff drivers, filter
 //! drivers and a signature verifier. Every invocation turns those off, while
 //! the user's global and system config stay trusted, so a global Git LFS still
-//! works. When fx cannot establish that, `prepare` refuses and git does not run.
+//! works. When tx cannot establish that, `prepare` refuses and git does not run.
 //!
 //! TLA+ model: `tests/tla/shell_command/GitAdmission.tla`.
 
@@ -39,7 +39,7 @@ pub const Refusal = enum {
     repo_config_unavailable,
     /// `-c` splits at the first `=`, so such a driver cannot be blanked.
     unsupported_filter_name,
-    /// git would use a different repository than the one whose config fx read.
+    /// git would use a different repository than the one whose config tx read.
     repository_mismatch,
     /// git could not list the hooks that config defines.
     hook_config_unavailable,
@@ -59,7 +59,7 @@ pub const Ready = struct {
     filter_names: []const []const u8,
     /// Hooks that config defines with `hook.<name>.command` (git 2.54), as git reads config in this repository: its own, global and system config and their includes. Each command turns them off.
     hook_names: []const []const u8 = &.{},
-    /// The git directory fx's discovery found for the directory, without
+    /// The git directory tx's discovery found for the directory, without
     /// running git; null when no repository holds it.
     git_dir: ?[]const u8 = null,
 };
@@ -73,7 +73,7 @@ pub const Subcommand = enum { status, diff, log, branch, rev_parse };
 
 /// Decides whether git may run in the absolute directory `cwd`: reads the
 /// repository's config as data, checks the trusted git's version once per
-/// process, and confirms git resolves the same repository fx read. All memory
+/// process, and confirms git resolves the same repository tx read. All memory
 /// belongs to `arena`.
 pub fn prepare(arena: Allocator, cwd: []const u8) Allocator.Error!Prepared {
     return prepareWith(arena, cwd, unbounded_checks) catch |err| switch (err) {
@@ -255,7 +255,7 @@ fn appendPrelude(arena: Allocator, argv: *std.ArrayList([]const u8), ready: Read
     try appendHooksOff(arena, argv, ready.hook_names);
 }
 
-/// `appendPrelude` for fx's own capture reads, which never fetch: a
+/// `appendPrelude` for tx's own capture reads, which never fetch: a
 /// repository whose config names a promisor remote cannot make them start a
 /// transport. git before 2.45 ignores `GIT_NO_LAZY_FETCH` (`blockLazyFetch`),
 /// and `protocol.allow=never` makes any fetch fail before it starts one.
@@ -264,7 +264,7 @@ fn appendCapturePrelude(arena: Allocator, argv: *std.ArrayList([]const u8), read
     try argv.appendSlice(arena, &.{ "-c", "protocol.allow=never" });
 }
 
-/// Turns off lazy fetch in `base`, for fx's own capture reads and store
+/// Turns off lazy fetch in `base`, for tx's own capture reads and store
 /// commands.
 fn blockLazyFetch(base: *std.process.Environ.Map) Allocator.Error!void {
     try base.put("GIT_NO_LAZY_FETCH", "1");
@@ -272,7 +272,7 @@ fn blockLazyFetch(base: *std.process.Environ.Map) Allocator.Error!void {
 
 /// The child environment for every safe git call: a fixed PATH and locale, no
 /// prompts, pagers or optional locks, and only the variables that locate the
-/// user's own git config. Nothing else from fx's environment, such as
+/// user's own git config. Nothing else from tx's environment, such as
 /// `GIT_DIR` or `GIT_CONFIG_PARAMETERS`, reaches git.
 pub fn environment(alloc: Allocator) Allocator.Error!std.process.Environ.Map {
     var map = std.process.Environ.Map.init(alloc);
@@ -346,9 +346,9 @@ fn leadingNumber(text: []const u8) ?u32 {
     return std.fmt.parseUnsigned(u32, text[0..end], 10) catch null;
 }
 
-/// Confirms git resolves the repository whose config fx read. git accepts a
-/// git directory used as the workspace, and fx's discovery does not, so
-/// without this check git could run with config fx never read. `rev-parse`
+/// Confirms git resolves the repository whose config tx read. git accepts a
+/// git directory used as the workspace, and tx's discovery does not, so
+/// without this check git could run with config tx never read. `rev-parse`
 /// reads config but runs none of the programs above.
 fn sameRepository(arena: Allocator, ready: Ready, cwd: []const u8, expected: ?[]const u8, checks: CheckRunner) CheckError!bool {
     var argv: std.ArrayList([]const u8) = .empty;
@@ -388,8 +388,8 @@ fn runCaptured(arena: Allocator, argv: []const []const u8, cwd: []const u8, outp
     };
 }
 
-// Workspace capture route. Captures write objects only into an fx-owned bare
-// store whose config fx created; the user's repository config is never read
+// Workspace capture route. Captures write objects only into a tx-owned bare
+// store whose config tx created; the user's repository config is never read
 // there. `GIT_DIR`, the capture index and the work tree are set explicitly, so
 // git does not discover the user's `.git`. Every command is typed: there is no
 // pass-through of arbitrary arguments. Global and system config stay trusted,
@@ -437,7 +437,7 @@ pub const Failure = enum {
     terminated,
     /// git exited 0 but dropped a path it would not record.
     path_rejected,
-    /// Config defines a hook for the store that fx cannot turn off, or the store's hooks could not be listed.
+    /// Config defines a hook for the store that tx cannot turn off, or the store's hooks could not be listed.
     hooks_refused,
 };
 
@@ -677,7 +677,7 @@ pub const StoreCommand = union(enum) {
     /// commits link only to earlier captures, so no user history comes in.
     /// Only for a caller that holds every capture lock of the store, so no
     /// capture has written objects it has not yet named. Prefer `gc_locked`:
-    /// a prune that outlives its caller, such as one a killed fx left, can
+    /// a prune that outlives its caller, such as one a killed tx left, can
     /// still be running when the next capture writes objects.
     gc,
     /// `gc`, but the prune keeps every loose object modified at or after
@@ -705,11 +705,11 @@ pub const Listing = enum {
 
 pub const StoreError = Allocator.Error || error{InvalidArgument};
 
-const capture_ref_prefix = "refs/fx/sessions/";
-const capture_identity_name = "fx capture";
-const capture_identity_email = "capture@fx.invalid";
-/// Whether git runs in its own process group fx can signal. WASI and
-/// freestanding builds, such as the libfx WebAssembly core, have no processes.
+const capture_ref_prefix = "refs/tx/sessions/";
+const capture_identity_name = "tx capture";
+const capture_identity_email = "capture@tx.invalid";
+/// Whether git runs in its own process group tx can signal. WASI and
+/// freestanding builds, such as the libtx WebAssembly core, have no processes.
 const has_process_groups = switch (builtin.target.os.tag) {
     .windows, .wasi, .freestanding => false,
     else => true,
@@ -1055,7 +1055,7 @@ pub const FactsFailure = enum {
     cancelled,
     /// `rev-parse` could not report the repository's paths and format.
     paths_unreadable,
-    /// git answered, but not in the shape fx asked for.
+    /// git answered, but not in the shape tx asked for.
     unexpected_output,
     /// HEAD names a broken ref or something other than a commit.
     head_unreadable,
@@ -1325,7 +1325,7 @@ fn validateOid(oid: []const u8) error{InvalidArgument}!void {
     if (!isOid(oid, .sha1) and !isOid(oid, .sha256)) return error.InvalidArgument;
 }
 
-/// `refs/fx/sessions/<session>/<worktree>`, each segment
+/// `refs/tx/sessions/<session>/<worktree>`, each segment
 /// `[A-Za-z0-9_-]{1,128}`. Exactly two segments: a one-segment ref would block
 /// every worktree ref of that session, which git stores below it.
 fn validateRef(ref: []const u8) error{InvalidArgument}!void {
@@ -1502,7 +1502,7 @@ fn writeInput(io: std.Io, path: []const u8, bytes: []const u8) !void {
 }
 
 /// Sends SIGTERM to the child's process group, which includes any filter git
-/// started, then SIGCONT: the group runs in the background of fx's terminal,
+/// started, then SIGCONT: the group runs in the background of tx's terminal,
 /// so a member stopped by reading it would otherwise never act on SIGTERM and
 /// `child.kill` would wait for it forever.
 fn terminateGroup(child: *std.process.Child) void {
@@ -1524,7 +1524,7 @@ fn terminateGroup(child: *std.process.Child) void {
 /// git runs it. Setup and control runs use plain git; helper runs use the
 /// helper's environment. Both are isolated from the developer's git config.
 /// There is no pager route here: git never pages when its output is not a
-/// terminal, and fx always pipes it, so `--no-pager` and `GIT_PAGER=cat` are
+/// terminal, and tx always pipes it, so `--no-pager` and `GIT_PAGER=cat` are
 /// covered by the argv and environment tests above.
 const SentinelRepo = struct {
     arena: Allocator,

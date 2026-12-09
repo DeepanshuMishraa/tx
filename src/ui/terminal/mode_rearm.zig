@@ -1,17 +1,17 @@
-//! Schedules turning a terminal mode on again while fx runs. A terminal reset,
+//! Schedules turning a terminal mode on again while tx runs. A terminal reset,
 //! or another program's restore on the same terminal, can turn a DEC private
-//! mode off under a running fx, and nothing tells fx. Each owner of such a
+//! mode off under a running tx, and nothing tells tx. Each owner of such a
 //! mode keeps one `Schedule` and writes the mode's enable sequence again when
 //! the schedule is due. Enabling a mode that is already on changes nothing, so
 //! the extra writes are harmless.
 const std = @import("std");
 
-/// How often fx turns each mode on again.
+/// How often tx turns each mode on again.
 pub const interval_ms: i64 = 30_000;
 
 pub const Schedule = struct {
     /// When the mode is next due. Null until the first check, which schedules
-    /// it one interval out, because fx turned the mode on just before.
+    /// it one interval out, because tx turned the mode on just before.
     next_ms: ?i64 = null,
 
     /// Makes the mode due at once, such as after a job-control resume whose

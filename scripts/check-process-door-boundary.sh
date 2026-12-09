@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every child fx starts goes through the process door,
+# Every child tx starts goes through the process door,
 # src/core/shared/process_group.zig: from a close's save no child starts, and
 # a close stops every child the door lists, by the stop each was listed with
 # (tests/tla/recovery/HeadlessClose.tla CloseStop, NoStepAfterClose).

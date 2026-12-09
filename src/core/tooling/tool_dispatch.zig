@@ -72,7 +72,7 @@ pub const web_search_unavailable_message = "web_search is unavailable: no local 
 pub const terminal_unavailable_message =
     "{\"error\":{\"tool\":\"shell\",\"code\":\"unsupported_host\",\"retryable\":false}}";
 const terminal_saved_session_required_message =
-    "TTY shell actions require a saved fx session.";
+    "TTY shell actions require a saved tx session.";
 const terminal_saved_session_required_suggestion =
     "Use shell.run with tty=false, or rerun without --no-save.";
 
@@ -338,7 +338,7 @@ pub const DispatchContext = struct {
     web_fetch_artifact_error: ?anyerror = null,
     web_search_backend: ?WebSearchBackend = null,
     /// The AI Gateway routing for this call's own model requests, such as
-    /// fx's web search worker (`tool_runtime.Context.gatewayRouting`).
+    /// tx's web search worker (`tool_runtime.Context.gatewayRouting`).
     gateway_routing: model_capabilities.GatewayRouting = .{},
     tool_call_id: []const u8 = "",
     tool_call_name: []const u8 = "",
@@ -362,7 +362,7 @@ pub const DispatchContext = struct {
     /// This tool call's own permission check and MCP call, valid while it
     /// runs; `toolbox {run}` uses it (`mcp_call_capability.zig`).
     mcp_call_capability: ?mcp_call_capability.Capability = null,
-    /// What the agent lends a command's `fx mcp call` for the command's life,
+    /// What the agent lends a command's `tx mcp call` for the command's life,
     /// and where this tool call shows the rows of those calls while it follows
     /// the command. Only the shell tool uses them.
     mcp_call_agent: ?mcp_call_capability.AgentCapability = null,
@@ -585,11 +585,11 @@ pub const Tool = struct {
     description: []const u8,
     model_schema: model_tool_schema.FunctionSchema,
     model_visible: bool = true,
-    /// fx's own discovery or bookkeeping step rather than work the user asked
+    /// tx's own discovery or bookkeeping step rather than work the user asked
     /// for. Hosts may hide these calls.
     internal: bool = false,
     write_provider_advertisement_fn: ?WriteProviderAdvertisementFn = null,
-    /// Set when the provider runs the tool instead of fx dispatch. Such a tool
+    /// Set when the provider runs the tool instead of tx dispatch. Such a tool
     /// never reaches a call-time permission check, so advertisement is its only
     /// enforcement point and requires an already-settled allow.
     provider_executed: bool = false,
@@ -734,7 +734,7 @@ pub fn toolActivityKind(registry: Registry, tool_name: []const u8) core_types.To
 }
 
 /// Whether a cancel that lands while the call runs makes it a cancelled
-/// command, which drops its result. A command fx runs itself is one. A host
+/// command, which drops its result. A command tx runs itself is one. A host
 /// tool reads as a command but runs in the client, which can answer as the user
 /// cancels, and that finished answer is kept like an MCP call's.
 pub fn cancelMakesCommandCancelled(registry: Registry, tool_name: []const u8) bool {
@@ -780,7 +780,7 @@ pub fn toolCallPresentation(
 }
 
 /// What a call does, live and when a saved session replays it. A provider
-/// runs its own web search, such as `exa_search`, which fx does not hold,
+/// runs its own web search, such as `exa_search`, which tx does not hold,
 /// and the search only reads.
 pub fn toolActivityKindForCall(
     registry: Registry,

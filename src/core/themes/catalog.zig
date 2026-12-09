@@ -1,5 +1,5 @@
-//! Every theme fx can show, in the order `/theme` lists them: `off` and `fx`,
-//! the themes fx ships, the files in `~/.fx/themes`, then enabled mods'
+//! Every theme tx can show, in the order `/theme` lists them: `off` and `tx`,
+//! the themes tx ships, the files in `~/.tx/themes`, then enabled mods'
 //! themes. A file that does not load is listed with why. A scan reads only
 //! the files that changed since the scan it starts from.
 
@@ -16,7 +16,7 @@ const sort_utils = @import("../shared/sort_utils.zig");
 const text_utils = @import("../shared/text_utils.zig");
 const mod_registry = @import("../mods/registry.zig");
 const source = @import("source.zig");
-const mods_mod = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods_mod = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -117,7 +117,7 @@ pub fn scan(gpa: Allocator, dirs: Dirs, previous: ?*const Snapshot, cancel: ?*co
     var stamps: std.ArrayList(Stamp) = .empty;
 
     try entries.append(arena, .{ .name = "off", .kind = .reserved, .description = "the terminal's own colors" });
-    try entries.append(arena, .{ .name = "fx", .kind = .reserved, .description = "fx's own colors, the default" });
+    try entries.append(arena, .{ .name = "tx", .kind = .reserved, .description = "tx's own colors, the default" });
 
     var scanner: FolderScanner = .{ .arena = arena, .gpa = gpa, .previous = previous, .stamps = &stamps, .cancel = cancel };
     var files: std.ArrayList(Entry) = .empty;
@@ -130,7 +130,7 @@ pub fn scan(gpa: Allocator, dirs: Dirs, previous: ?*const Snapshot, cancel: ?*co
     try entries.appendSlice(arena, files.items);
 
     var clashes: std.ArrayList(Clash) = .empty;
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         if (dirs.mods) |mods_dir| try scanner.scanMods(&entries, &clashes, mods_dir);
     }
 
@@ -225,8 +225,8 @@ const FolderScanner = struct {
     }
 
     /// Appends each enabled mod's themes that no earlier source has. A name
-    /// two mods have loads from neither: it is listed with why unless fx
-    /// ships a theme of that name, and recorded in `clashes` for `fx doctor`.
+    /// two mods have loads from neither: it is listed with why unless tx
+    /// ships a theme of that name, and recorded in `clashes` for `tx doctor`.
     fn scanMods(self: *FolderScanner, entries: *std.ArrayList(Entry), clashes: *std.ArrayList(Clash), mods_dir: []const u8) !void {
         const Ctx = struct { scanner: *FolderScanner, entries: *std.ArrayList(Entry), clashes: *std.ArrayList(Clash) };
         const Body = struct {
@@ -250,7 +250,7 @@ const FolderScanner = struct {
                     for (found.items) |other| {
                         if (std.mem.eql(u8, other.name, entry.name)) try owners.append(scanner.arena, other.mod.?);
                     }
-                    // A name fx keeps for its own values, or one it cannot
+                    // A name tx keeps for its own values, or one it cannot
                     // take, never loads from a mod, so mods that have it do
                     // not clash: it is listed once, at its first mod, with why.
                     if (entry.problem == .reserved_name or entry.problem == .bad_name) {
@@ -261,12 +261,12 @@ const FolderScanner = struct {
                         if (earlier.kind == .shipped and std.mem.eql(u8, earlier.name, entry.name)) break index;
                     } else null;
                     if (owners.items.len == 1) {
-                        // One mod's theme stands in for the one fx ships.
+                        // One mod's theme stands in for the one tx ships.
                         if (shipped_index) |index| ctx.entries.items[index] = entry else try ctx.entries.append(scanner.arena, entry);
                         continue;
                     }
                     // A clash is listed once, at its first mod. The loader
-                    // falls back to the theme fx ships by that name.
+                    // falls back to the theme tx ships by that name.
                     if (!std.mem.eql(u8, owners.items[0], entry.mod.?)) continue;
                     try ctx.clashes.append(scanner.arena, .{ .name = entry.name, .mods = try owners.toOwnedSlice(scanner.arena) });
                     if (shipped_index == null) {
@@ -289,8 +289,8 @@ fn findEntry(entries: []const Entry, name: []const u8) ?*const Entry {
     return null;
 }
 
-/// Whether one of `entries` is the person's own file named `name`. Fx's
-/// own `off` and `fx` come first in the list, so the first entry of a name
+/// Whether one of `entries` is the person's own file named `name`. Tx's
+/// own `off` and `tx` come first in the list, so the first entry of a name
 /// need not be the file.
 fn hasFileEntry(entries: []const Entry, name: []const u8) bool {
     for (entries) |entry| {
@@ -318,7 +318,7 @@ pub fn describe(alloc: Allocator, entry: *const Entry) ![]const u8 {
     return fmt_rt.allocPrint(alloc, "{s}{s}", .{ owner, mode });
 }
 
-/// The catalog a running fx shows. It starts with the themes that need no
+/// The catalog a running tx shows. It starts with the themes that need no
 /// file, scans the folders as an Io task when asked, and takes a finished
 /// scan in `poll`, so no scan runs on the input path (R2.1).
 pub const Live = struct {
@@ -508,7 +508,7 @@ const ScanTask = struct {
         return result;
     }
 
-    /// Stops the scan between files and frees it, as fx exits.
+    /// Stops the scan between files and frees it, as tx exits.
     fn finish(self: *ScanTask, gpa: Allocator) void {
         self.cancel.store(true, .release);
         var result = self.take(gpa);

@@ -18,12 +18,12 @@ pub fn derive(
     account_id: ?[]const u8,
 ) ?Identity {
     var hash = Sha256.init(.{});
-    hash.update("fx-credential-authority-v1\x00");
+    hash.update("tx-credential-authority-v1\x00");
     hash.update(@tagName(source));
     switch (source) {
         .vercel_oidc_token,
         .ai_gateway_api_key,
-        .fx_login,
+        .tx_login,
         .stored_key,
         .gemini_api_key,
         .host_managed,

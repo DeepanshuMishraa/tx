@@ -290,7 +290,7 @@ fn parseMode(wire: Wire, mode: ?std.json.Value) Mode {
     return .unknown;
 }
 
-/// The host to show for `url`, by the rule the engine shares (`mcp.elicitation_url`): `InvalidUrl` for a URL fx cannot
+/// The host to show for `url`, by the rule the engine shares (`mcp.elicitation_url`): `InvalidUrl` for a URL tx cannot
 /// read, `InsecureUrl` for one it will not open.
 fn classifyUrl(alloc: Allocator, url: []const u8, limits: Limits) Error![]u8 {
     if (url.len == 0 or url.len > limits.max_string_bytes) return error.InvalidUrl;

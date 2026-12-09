@@ -6,7 +6,7 @@
 //!
 //! Each store is one case of the union, and every call switches over all of
 //! them, so a store added here does not compile until it answers every fact.
-//! Today the sink has the native session log; the libfx journal and the
+//! Today the sink has the native session log; the libtx journal and the
 //! snapshot store come next, and keep their own formats
 //! (`tests/tla/session_manager/system-design.md` D63). `src/acp` reaches the
 //! session log only through here (the last test in this file).
@@ -45,7 +45,7 @@ pub const Fact = enum {
 };
 
 pub const SessionSink = union(enum) {
-    /// No store keeps the session: a libfx session before its journal
+    /// No store keeps the session: a libtx session before its journal
     /// opens, or one in a host's snapshot store, which `src/acp` still
     /// writes beside the sink.
     none,

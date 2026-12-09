@@ -39,7 +39,7 @@ pub const Network = union(enum) {
 
 pub const Parsed = union(enum) {
     policy: Network,
-    /// The first word fx does not understand, as the user wrote it (N27).
+    /// The first word tx does not understand, as the user wrote it (N27).
     unknown_argument: []const u8,
 };
 
@@ -120,17 +120,17 @@ pub fn hostKey(arena: Allocator, user_id: []const u8, hostname: []const u8) Allo
     return arena.dupe(u8, hex[0..host_key_bytes]);
 }
 
-/// The prefix every isolated sandbox of this host shares, `fx-iso-{host_key}-` (I1).
+/// The prefix every isolated sandbox of this host shares, `tx-iso-{host_key}-` (I1).
 pub fn namePrefix(arena: Allocator, key: []const u8) Allocator.Error![]const u8 {
-    return fmt_rt.allocPrint(arena, "fx-iso-{s}-", .{key});
+    return fmt_rt.allocPrint(arena, "tx-iso-{s}-", .{key});
 }
 
-/// A new isolated sandbox name, `fx-iso-{host_key}-{12 hex}` (I2).
+/// A new isolated sandbox name, `tx-iso-{host_key}-{12 hex}` (I2).
 pub fn newSandboxName(arena: Allocator, key: []const u8) Allocator.Error![]const u8 {
     var bytes: [name_random_bytes]u8 = undefined;
     io_mod.getIo().random(&bytes);
     const hex = std.fmt.bytesToHex(bytes, .lower);
-    return fmt_rt.allocPrint(arena, "fx-iso-{s}-{s}", .{ key, hex[0..] });
+    return fmt_rt.allocPrint(arena, "tx-iso-{s}-{s}", .{ key, hex[0..] });
 }
 
 pub const Listed = struct {

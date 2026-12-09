@@ -30,7 +30,7 @@ pub const Parsed = union(enum) {
     invalid: Problem,
 };
 
-/// Classifies the argument of `fx mod add` or `fx mod update`. A URL starts
+/// Classifies the argument of `tx mod add` or `tx mod update`. A URL starts
 /// with `https://`, `ssh://`, `file://` or `git@host:`; any other argument is
 /// a local path. The ref is the text after the last `@` that comes after the
 /// path's start, so `git@host:org/repo` has no ref and `git@host:org/repo@v1`
@@ -104,7 +104,7 @@ fn isCommit(text: []const u8) bool {
     return true;
 }
 
-/// The `.fx-mod-source.json` the store writes into each version folder.
+/// The `.tx-mod-source.json` the store writes into each version folder.
 pub const Record = struct {
     source: []const u8,
     ref: ?[]const u8,
@@ -290,7 +290,7 @@ fn cloneInto(
     var clone_args: collections.List([]const u8) = .empty;
     defer clone_args.deinit(alloc);
     // --quiet keeps git's progress lines off stderr, so the first line of a
-    // failure is git's own reason (`gitFailed`), never a folder fx made.
+    // failure is git's own reason (`gitFailed`), never a folder tx made.
     try clone_args.appendSlice(alloc, &.{ "clone", "--quiet", "--depth", "1" });
     if (git.ref) |ref| {
         if (commit_ref == null) try clone_args.appendSlice(alloc, &.{ "--branch", ref });

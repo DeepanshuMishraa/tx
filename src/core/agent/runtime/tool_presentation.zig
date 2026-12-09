@@ -861,7 +861,7 @@ pub fn activityKind(registry: tool_dispatch.Registry, tool_name: []const u8) typ
 }
 
 /// What a call does, as its rows show it. A toolbox run of a built-in tool
-/// does what the call fx runs for it does (`toolbox.shownBuiltinRun`), so a
+/// does what the call tx runs for it does (`toolbox.shownBuiltinRun`), so a
 /// question asked through toolbox is a question, as a direct one is.
 pub fn activityKindForCall(
     registry: tool_dispatch.Registry,
@@ -1463,7 +1463,7 @@ pub fn finishExecutedToolStatus(
             );
             if (std.mem.eql(u8, call.name, "shell")) {
                 if (try tool_result_errors.isTerminalEndedFailure(display_result)) {
-                    break :blk try arena.print("{s} · ended when fx exited", .{base});
+                    break :blk try arena.print("{s} · ended when tx exited", .{base});
                 }
                 if (try tool_result_errors.inspectTerminalActionFieldCorrection(
                     display_result,
@@ -1846,7 +1846,7 @@ fn commandArtifactHandle(
         else => return null,
     };
     const handle = std.Io.Dir.path.basename(output_file);
-    if (!std.mem.startsWith(u8, handle, "fx-command-") or
+    if (!std.mem.startsWith(u8, handle, "tx-command-") or
         !std.mem.endsWith(u8, handle, ".log") or
         std.mem.endsWith(u8, handle, ".stdout.log") or
         std.mem.endsWith(u8, handle, ".stderr.log")) return null;

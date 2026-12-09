@@ -1,11 +1,11 @@
-"""Fail CI when fx's user-facing controls drift from the shape rules.
+"""Fail CI when tx's user-facing controls drift from the shape rules.
 
 The check reads the real source rather than a model of it:
 
-  env       every FX_* name in src/ is registered with a job and a stability,
-            test hooks and only test hooks start with FX_TEST_, every other
+  env       every TX_* name in src/ is registered with a job and a stability,
+            test hooks and only test hooks start with TX_TEST_, every other
             env var read by name is listed, nothing is stale, and the
-            overrides fx config list reports are stable
+            overrides tx config list reports are stable
   flags     flags are kebab-case and carry no value inside their name
   parsing   CLI code reads flags through cli_flags and the option lists help
             renders, so no command compares an argument with a flag by hand
@@ -13,7 +13,7 @@ The check reads the real source rather than a model of it:
             src/core/config/settings_keys.zig marks exactly the keys
             parseProjectSafeFields reads as project-safe
   warnings  every key the profile parser reads is in the settings list as
-            profile-only, so fx doctor knows it and a project .fx.json that
+            profile-only, so tx doctor knows it and a project .tx.json that
             sets it gets a warning
 
 Known exceptions live in scripts/cli_shape_registry.json, each with the reason
@@ -46,7 +46,7 @@ ENV_SETTINGS = "src/core/config/env_settings.zig"
 SETTINGS_KEYS = "src/core/config/settings_keys.zig"
 ACP_SESSIONS = "src/acp/sessions.zig"
 ACP_SERVER = "src/acp/server.zig"
-LIBFX_TYPES = "sdk/types/libfx.d.cts"
+LIBTX_TYPES = "sdk/types/libtx.d.cts"
 
 JOBS = {
     "setting-override",
@@ -63,20 +63,20 @@ STABILITIES = {"stable", "experimental", "deprecated", "internal"}
 KEBAB_FLAG = re.compile(r"^--[a-z0-9]+(?:-[a-z0-9]+)*$")
 SHORT_FLAG = re.compile(r"^-[A-Za-z0-9]$")
 SNAKE_KEY = re.compile(r"^[a-z][a-z0-9_]*$")
-FX_LITERAL = re.compile(r'"(FX_[A-Z0-9_]+)"')
+TX_LITERAL = re.compile(r'"(TX_[A-Z0-9_]+)"')
 GETENV_LITERAL = re.compile(r'getenv\("([A-Za-z_][A-Za-z0-9_]*)"\)')
 FLAG_LITERAL = re.compile(r'"(--?[A-Za-z0-9][A-Za-z0-9_<>-]*)=?"')
 KEY_READ = re.compile(r'\.(?:get|getPtr|contains)\("([^"]+)"\)')
 # An ACP config option as sessions.zig writes it: {\"id\":\"model\",\"name\":...
 ACP_CONFIG_ID = re.compile(r'\\"id\\":\\"([a-z_]+)\\",\\"name\\"')
-# fx's version, and the release that drops the old spellings.
+# tx's version, and the release that drops the old spellings.
 VERSION = re.compile(r'^pub const version = "(\d+)\.(\d+)\.(\d+)";', re.M)
 OLD_SPELLING_REMOVAL = re.compile(r'^pub const old_spelling_removal = "(\d+)\.(\d+)\.(\d+)";', re.M)
 # A config option ID that session/set_config_option accepts.
 ACP_SET_ID = re.compile(r'std\.mem\.eql\(u8, config_id, "([a-z_]+)"\)')
-LIBFX_MODEL_FIELD = re.compile(r"^\s+([a-z][A-Za-z]*)\??:")
-# The libfx types a non-model run option is a field of: each provider config.
-LIBFX_PROVIDER_TYPES = ("FxGatewayProvider", "FxSubscriptionProvider", "FxCustomProvider")
+LIBTX_MODEL_FIELD = re.compile(r"^\s+([a-z][A-Za-z]*)\??:")
+# The libtx types a non-model run option is a field of: each provider config.
+LIBTX_PROVIDER_TYPES = ("TxGatewayProvider", "TxSubscriptionProvider", "TxCustomProvider")
 TOP_LEVEL_KEY_READ = re.compile(r'\broot\.object\.(?:get|getPtr|contains)\("([^"]+)"\)')
 SETTING_ENTRY = re.compile(r'\.name = "([^"]+)", \.where = \.([a-z_]+)')
 TEST_START = re.compile(rf"^{WHITESPACE}*test\b")
@@ -257,11 +257,11 @@ class Checker:
         for source in sorted((self.root / "src").rglob("*.zig")):
             path = source.relative_to(self.root).as_posix()
             for line in self.lines(path):
-                for match in FX_LITERAL.finditer(line.text):
+                for match in TX_LITERAL.finditer(line.text):
                     seen.setdefault(match.group(1), line)
                 for match in GETENV_LITERAL.finditer(line.text):
                     name = match.group(1)
-                    if not name.startswith("FX_"):
+                    if not name.startswith("TX_"):
                         seen_external.setdefault(name, line)
         for name in sorted(set(not_env) - set(seen)):
             self.report(None, "env", f"not_env lists {name}, which src/ no longer contains; remove it")
@@ -271,19 +271,19 @@ class Checker:
                     line,
                     "env",
                     f"{name} is not in {REGISTRY}. Register it with a job and a "
-                    "stability, or reuse an existing variable (Env vars in .fx/skills/fx-cli-shape/references/rules.md).",
+                    "stability, or reuse an existing variable (Env vars in .tx/skills/tx-cli-shape/references/rules.md).",
                 )
         for name, entry in sorted(registered.items()):
             if name not in seen:
                 self.report(None, "env", f"{name} is registered but no longer appears in src/; remove it")
             if entry.get("job") not in JOBS:
                 self.report(None, "env", f"{name} has job {entry.get('job')!r}; use one of {sorted(JOBS)}")
-            if (entry.get("job") == "test") != name.startswith("FX_TEST_"):
+            if (entry.get("job") == "test") != name.startswith("TX_TEST_"):
                 self.report(
                     None,
                     "env",
                     f"{name} has job {entry.get('job')!r}, but test hooks and only test hooks "
-                    "start with FX_TEST_; rename it or change its job",
+                    "start with TX_TEST_; rename it or change its job",
                 )
             if entry.get("stability") not in STABILITIES:
                 self.report(
@@ -296,20 +296,20 @@ class Checker:
                 self.report(
                     line,
                     "env",
-                    f"{name} is read but is neither an FX_* variable nor listed in "
-                    f"external_env in {REGISTRY}. fx's own variables use the FX_ prefix.",
+                    f"{name} is read but is neither an TX_* variable nor listed in "
+                    f"external_env in {REGISTRY}. tx's own variables use the TX_ prefix.",
                 )
         for name in sorted(external - set(seen_external)):
             self.report(None, "env", f"external_env lists {name}, which src/ no longer reads; remove it")
 
     def check_documented_overrides(self) -> None:
-        """fx config list shows the variables env_settings.collect reads as the
-        documented FX_* setting overrides, and every variable fx.sh documents is
+        """tx config list shows the variables env_settings.collect reads as the
+        documented TX_* setting overrides, and every documented variable is
         stable. An unregistered name is check_env's to report."""
         registered = self.registry.get("env", {})
         overrides: dict[str, Line] = {}
         for line in function_body(self.lines(ENV_SETTINGS), "collect"):
-            for match in FX_LITERAL.finditer(line.text):
+            for match in TX_LITERAL.finditer(line.text):
                 overrides.setdefault(match.group(1), line)
         for name, line in sorted(overrides.items()):
             stability = registered.get(name, {}).get("stability")
@@ -317,7 +317,7 @@ class Checker:
                 self.report(
                     line,
                     "env",
-                    f"{name} is an override fx config list reports, so fx.sh documents it; "
+                    f"{name} is an override tx config list reports, so it is documented; "
                     f"its stability is {stability!r}, and documented variables are stable",
                 )
 
@@ -336,7 +336,7 @@ class Checker:
                 line,
                 "flags",
                 f'"{flag}" must be kebab-case with no value inside the name; '
-                "pass values as an argument (Flags in .fx/skills/fx-cli-shape/references/rules.md)",
+                "pass values as an argument (Flags in .tx/skills/tx-cli-shape/references/rules.md)",
             )
 
     def check_parsing(self) -> None:
@@ -366,7 +366,7 @@ class Checker:
                         "parsing",
                         f"{flag} is compared with an argument by hand. Add it to the "
                         f"command's option list in {COMMANDS} and read it through "
-                        "cli_flags (Flags and One source of truth in .fx/skills/fx-cli-shape/references/rules.md), or list it in "
+                        "cli_flags (Flags and One source of truth in .tx/skills/tx-cli-shape/references/rules.md), or list it in "
                         f"hand_parsed_flags in {REGISTRY} with the reason.",
                     )
         for flag in sorted(set(allowed) - seen):
@@ -383,7 +383,7 @@ class Checker:
                 key = match.group(1)
                 if SNAKE_KEY.match(key) or self.excepted("setting_keys", key):
                     continue
-                self.report(line, "settings", f'settings key "{key}" must be snake_case (Settings in .fx/skills/fx-cli-shape/references/rules.md)')
+                self.report(line, "settings", f'settings key "{key}" must be snake_case (Settings in .tx/skills/tx-cli-shape/references/rules.md)')
         listed = {
             match.group(1): (line, match.group(2))
             for line in self.lines(SETTINGS_KEYS)
@@ -401,9 +401,9 @@ class Checker:
                 self.report(
                     line,
                     "warnings",
-                    f'"{key}" is profile-only, so a project .fx.json that sets it is '
+                    f'"{key}" is profile-only, so a project .tx.json that sets it is '
                     f"ignored. List it in {SETTINGS_KEYS} with .where = .profile so the "
-                    "user is told and fx doctor knows the key.",
+                    "user is told and tx doctor knows the key.",
                 )
         project_reads: set[str] = set()
         for line in project:
@@ -416,7 +416,7 @@ class Checker:
                 self.report(
                     line,
                     "settings",
-                    f'.fx.json may set "{key}", so list it in {SETTINGS_KEYS} with .where = .project_safe.',
+                    f'.tx.json may set "{key}", so list it in {SETTINGS_KEYS} with .where = .project_safe.',
                 )
         for key, (line, where) in sorted(listed.items()):
             if where == "project_safe" and key not in project_reads:
@@ -430,7 +430,7 @@ class Checker:
 
     def check_run_options(self) -> None:
         """Each option a run can set has one row naming it on every surface,
-        so an ACP config option or a libfx model option can't drift from the
+        so an ACP config option or a libtx model option can't drift from the
         flag, setting, and variable it stands for."""
         rows = {name: row for name, row in self.registry.get("run_options", {}).items() if not name.startswith("_")}
         if not rows:
@@ -439,7 +439,7 @@ class Checker:
         commands = "\n".join(line.text for line in self.lines(COMMANDS))
         settings = {match.group(1) for line in self.lines(SETTINGS_KEYS) if (match := SETTING_ENTRY.search(line.text))}
         env = self.registry.get("env", {})
-        libfx = (self.root / LIBFX_TYPES).read_text()
+        libtx = (self.root / LIBTX_TYPES).read_text()
         for name, row in sorted(rows.items()):
             if not re.search(rf'"{re.escape(str(row.get("flag")))}(?=[ ",])', commands):
                 self.report(None, "names", f'run_options "{name}" names flag {row.get("flag")}, which {COMMANDS} doesn\'t list')
@@ -450,11 +450,11 @@ class Checker:
             job = env.get(row.get("env"), {}).get("job")
             if job != "setting-override" and (job is None or job in JOBS):
                 self.report(None, "names", f'run_options "{name}" names {row.get("env")}, which the registry doesn\'t list as a setting-override')
-            option = row.get("libfx")
+            option = row.get("libtx")
             if option and not option.startswith("model."):
-                for type_name in LIBFX_PROVIDER_TYPES:
-                    if option not in (interface_fields(libfx, type_name) or set()):
-                        self.report(None, "names", f'run_options "{name}" names libfx option {option}, which {type_name} in {LIBFX_TYPES} doesn\'t declare')
+                for type_name in LIBTX_PROVIDER_TYPES:
+                    if option not in (interface_fields(libtx, type_name) or set()):
+                        self.report(None, "names", f'run_options "{name}" names libtx option {option}, which {type_name} in {LIBTX_TYPES} doesn\'t declare')
 
         acp_ids: dict[str, Line] = {}
         for line in self.lines(ACP_SESSIONS):
@@ -476,18 +476,18 @@ class Checker:
         for config_id in sorted(named_acp - set_ids.keys()):
             self.report(None, "names", f'run_options names ACP config option "{config_id}", which set_config_option in {ACP_SERVER} doesn\'t take')
 
-        fields = libfx_model_fields(libfx)
+        fields = libtx_model_fields(libtx)
         if fields is None:
-            raise ShapeSourceError(f"cannot find FxModelOptions in {LIBFX_TYPES}")
-        named_fields = {row["libfx"].removeprefix("model.") for row in rows.values() if row.get("libfx", "").startswith("model.")}
+            raise ShapeSourceError(f"cannot find TxModelOptions in {LIBTX_TYPES}")
+        named_fields = {row["libtx"].removeprefix("model.") for row in rows.values() if row.get("libtx", "").startswith("model.")}
         for field in sorted(fields - named_fields):
-            self.report(None, "names", f'libfx model option "{field}" needs a run_options row in {REGISTRY}', LIBFX_TYPES)
+            self.report(None, "names", f'libtx model option "{field}" needs a run_options row in {REGISTRY}', LIBTX_TYPES)
         for field in sorted(named_fields - fields):
-            self.report(None, "names", f'run_options names libfx model option "{field}", which FxModelOptions doesn\'t declare')
+            self.report(None, "names", f'run_options names libtx model option "{field}", which TxModelOptions doesn\'t declare')
 
     def check_removal(self) -> None:
         """A spelling that warns it stops working at a release is named by
-        old_spelling_removal; once fx reaches that version it must be gone. With
+        old_spelling_removal; once tx reaches that version it must be gone. With
         no such constant, no spelling is scheduled, so there is nothing to check."""
         command_specs = zig_text.read(self.root / COMMAND_SPECS)
         if OLD_SPELLING_REMOVAL.search(command_specs) is None:
@@ -499,8 +499,8 @@ class Checker:
             self.report(
                 None,
                 "removal",
-                f"fx {shown} drops the old spellings that warn they stop working in it: remove them, then move or delete "
-                f"old_spelling_removal (see decided-names.md in .fx/skills/fx-cli-shape/references)",
+                f"tx {shown} drops the old spellings that warn they stop working in it: remove them, then move or delete "
+                f"old_spelling_removal (see decided-names.md in .tx/skills/tx-cli-shape/references)",
                 COMMAND_SPECS,
             )
 
@@ -513,9 +513,9 @@ def version_tuple(pattern: re.Pattern[str], text: str, path: str) -> tuple[int, 
     return (major, minor, patch)
 
 
-def libfx_model_fields(text: str) -> set[str] | None:
-    """The fields of `FxModelOptions`, or None when the interface is missing."""
-    return interface_fields(text, "FxModelOptions")
+def libtx_model_fields(text: str) -> set[str] | None:
+    """The fields of `TxModelOptions`, or None when the interface is missing."""
+    return interface_fields(text, "TxModelOptions")
 
 
 def interface_fields(text: str, name: str) -> set[str] | None:
@@ -526,7 +526,7 @@ def interface_fields(text: str, name: str) -> set[str] | None:
         return None
     end = text.find("\n}", match.end())
     body = text[match.end():end].splitlines()
-    return {field.group(1) for line in body if (field := LIBFX_MODEL_FIELD.match(line))}
+    return {field.group(1) for line in body if (field := LIBTX_MODEL_FIELD.match(line))}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -541,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(problem.render())
     if problems:
-        print(f"{len(problems)} shape problem(s). See .fx/skills/fx-cli-shape/SKILL.md.")
+        print(f"{len(problems)} shape problem(s). See .tx/skills/tx-cli-shape/SKILL.md.")
         return 1
     print("CLI shape: ok")
     return 0

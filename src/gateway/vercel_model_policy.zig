@@ -11,8 +11,8 @@ pub fn capabilitiesForModel(model: []const u8) model_capabilities.Capabilities {
     return capabilities;
 }
 
-/// The cache markers fx sends for `model`. AI Gateway's automatic caching
-/// covers most families; fx adds markers only where the provider honors them:
+/// The cache markers tx sends for `model`. AI Gateway's automatic caching
+/// covers most families; tx adds markers only where the provider honors them:
 /// Anthropic models, OpenAI GPT-5.6 and later through explicit breakpoints,
 /// and Amazon Nova through Bedrock cache points, which the Gateway never adds.
 pub fn cacheMarkers(model: []const u8) model_capabilities.CacheMarkers {
@@ -43,7 +43,7 @@ pub const ProviderCompaction = model_capabilities.ProviderCompaction;
 
 /// The provider whose own on-demand compaction writes `model`'s compaction
 /// block. Its block keeps the reasoning of the turns sent after it, which
-/// fx's own summary cannot: the provider binds that reasoning to everything
+/// tx's own summary cannot: the provider binds that reasoning to everything
 /// sent before it. Claude 4.6 and later answer Anthropic's on-demand
 /// compaction (Claude 4.5 rejects it), and GPT-6 and later answer OpenAI's.
 pub fn providerCompaction(model: []const u8) ?ProviderCompaction {
@@ -62,7 +62,7 @@ pub fn providerCompaction(model: []const u8) ?ProviderCompaction {
 /// route wrote, so every route's stream asks this for every form a route
 /// names a model in: with or without the `anthropic/` or `openai/` prefix,
 /// and in Anthropic's own `claude-opus-4-6` form, with a date or another
-/// suffix after it or not. fx's own summary keeps no such reply after it.
+/// suffix after it or not. tx's own summary keeps no such reply after it.
 pub fn bindsReasoningAnyForm(model: []const u8) bool {
     const bare = withoutVendor(model);
     if (std.mem.startsWith(u8, bare, "claude-")) {

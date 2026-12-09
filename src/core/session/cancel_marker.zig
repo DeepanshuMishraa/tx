@@ -3,7 +3,7 @@
 //! (D108).
 //!
 //! The thread that takes a cancel (the ACP reader, the terminal's input, or
-//! `fx ask`'s signal handler) only sets the turn's cancel flag and calls
+//! `tx ask`'s signal handler) only sets the turn's cancel flag and calls
 //! `wake`, so no input or render path waits on the disk (`RULES.md` R2.1).
 //! The marker then runs the session adapter's scan, which writes each
 //! missing mark. A close calls `waitMarked`, which waits for a scan that
@@ -18,7 +18,7 @@
 //!
 //! The sessions that watch a cancel own it (`RULES.md` R3.9): it runs from
 //! the first `start` while one of them is open, and the end of the last one
-//! stops it and awaits it (`release`), so an embedded libfx host that
+//! stops it and awaits it (`release`), so an embedded libtx host that
 //! destroys its engine keeps no marker. The closer ends the process with the
 //! task running, as it ends every other thread: a scan holds nothing across
 //! that end.

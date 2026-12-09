@@ -80,7 +80,7 @@ const IdleWatch = struct {
 pub const cdn_base = "https://releases.fx.sh";
 
 pub fn resolveCdnBase() []const u8 {
-    if (io_mod.getenv("FX_TEST_UPGRADE_BASE_URL")) |url| {
+    if (io_mod.getenv("TX_TEST_UPGRADE_BASE_URL")) |url| {
         if (isLoopbackE2eUpgradeBase(url)) return url;
     }
     return cdn_base;
@@ -456,7 +456,7 @@ fn openFailure(err: anyerror) GetError {
     return if (err == error.Canceled) error.Cancelled else error.Failed;
 }
 
-/// The statuses fx follows, as std follows them. A 304 is not one, even with a
+/// The statuses tx follows, as std follows them. A 304 is not one, even with a
 /// `Location`: it says the answer did not change (RFC 9110 section 15.4.5).
 fn isRedirect(status: std.http.Status) bool {
     return switch (status) {

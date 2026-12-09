@@ -220,7 +220,7 @@ fn innerParseFromValue(
     }
 }
 
-/// The functions above for text that fx wrote as JSON strings and reads
+/// The functions above for text that tx wrote as JSON strings and reads
 /// back from a file or a host another writer can reach: a byte slice or
 /// array reads only from a JSON string, and an array of numbers there fails
 /// with `error.UnexpectedToken`. A typed parse of text otherwise takes such
@@ -718,7 +718,7 @@ fn parseObject(
     if (.object_begin != try source.next()) return error.UnexpectedToken;
 
     var seen: std.bit_set.Static(max_fields) = .empty;
-    // fx writes fields in declaration order, so the next key is usually the
+    // tx writes fields in declaration order, so the next key is usually the
     // field after the last one matched; try it before scanning.
     var expected: usize = 0;
     while (true) {
@@ -774,7 +774,7 @@ fn parseObject(
     }
 }
 
-/// Parses one value, handling strings and scalars, most of what fx parses,
+/// Parses one value, handling strings and scalars, most of what tx parses,
 /// without a call; anything else goes through `parseInto`.
 inline fn parseLeaf(
     allocator: Allocator,

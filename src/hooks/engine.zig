@@ -9,9 +9,9 @@ const merge = @import("merge.zig");
 const protocol = @import("protocol.zig");
 const limits = @import("limits.zig");
 
-/// One of fx's own in-process handlers, such as sound. Builtins run before user hooks.
+/// One of tx's own in-process handlers, such as sound. Builtins run before user hooks.
 pub const Builtin = struct {
-    /// Shown in traces and notices, such as "fx.sound".
+    /// Shown in traces and notices, such as "tx.sound".
     name: []const u8,
     /// The events it runs for.
     events: std.EnumSet(event.EventName),
@@ -198,12 +198,12 @@ fn failure(kind: answer.FailureKind, exit_code: ?u8, detail: []const u8) answer.
     return .{ .failure = .{ .kind = kind, .exit_code = exit_code, .detail = detail } };
 }
 
-/// The environment fx adds for every hook process of this event. The chat
+/// The environment tx adds for every hook process of this event. The chat
 /// and the subagent's names go in the request, and the host sets them.
 fn buildEnv(arena: std.mem.Allocator, ev: event.Event) std.mem.Allocator.Error![]const host.EnvVar {
     var list: std.ArrayList(host.EnvVar) = .empty;
-    try list.append(arena, .{ .name = "FX_PROJECT_DIR", .value = ev.scope.project_dir });
-    try list.append(arena, .{ .name = "FX_HOOK_EVENT", .value = ev.name.fileName() });
+    try list.append(arena, .{ .name = "TX_PROJECT_DIR", .value = ev.scope.project_dir });
+    try list.append(arena, .{ .name = "TX_HOOK_EVENT", .value = ev.name.fileName() });
     try list.append(arena, .{ .name = "CLAUDE_PROJECT_DIR", .value = ev.scope.project_dir });
     return try list.toOwnedSlice(arena);
 }

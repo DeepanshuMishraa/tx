@@ -18,18 +18,18 @@ const request_deadlines = @import("request_deadlines.zig");
 const sse = @import("sse.zig");
 const catalog_fetch_failure = @import("catalog_fetch_failure.zig");
 const testing_listener = @import("../core/shared/testing_listener.zig");
-const command_auth = if (build_options.libfx) struct {} else @import("../core/auth/command_auth.zig");
-const ExtraHeader = if (build_options.libfx) struct { name: []const u8, value: []u8 } else @import("../core/auth/command_helper.zig").Header;
+const command_auth = if (build_options.libtx) struct {} else @import("../core/auth/command_auth.zig");
+const ExtraHeader = if (build_options.libtx) struct { name: []const u8, value: []u8 } else @import("../core/auth/command_helper.zig").Header;
 const Allocator = std.mem.Allocator;
 
-/// fx's own bounds, for a connection whose settings name none.
+/// tx's own bounds, for a connection whose settings name none.
 pub const default_connect_ms: u32 = 30_000;
 pub const default_first_response_ms: u32 = 120_000;
 /// How long an error body or a model list may take to arrive.
 const short_reply_ms: u32 = 30_000;
 const max_error_bytes = 64 * 1024;
 const max_secret_bytes = 16 * 1024;
-/// The largest model list fx reads. A router lists thousands of models.
+/// The largest model list tx reads. A router lists thousands of models.
 pub const max_models_bytes = 4 * 1024 * 1024;
 
 /// Reads a successful streamed reply. `progress` is told about each event.
@@ -171,7 +171,7 @@ fn firstResponseMs(definition: *const definitions.Definition) u32 {
 pub fn send(alloc: Allocator, definition: *const definitions.Definition, request: streams.ModelRequest, payload: []const u8, consume: ConsumeFn) !streams.Result {
     if (request.cancel_flag.load(.seq_cst)) return error.Cancelled;
     if (definition.auth == .command) {
-        if (comptime build_options.libfx) return error.ConfiguredCommandAuthUnavailable;
+        if (comptime build_options.libtx) return error.ConfiguredCommandAuthUnavailable;
         _ = try tokenOf(definition, request);
         var lease = command_auth.token(alloc, commandConnection(definition), request.cancel_flag, request.deadline) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
@@ -409,7 +409,7 @@ pub fn fetchModelIds(alloc: Allocator, definition: *const definitions.Definition
     const bound_ms = definition.timeouts.first_response_ms orelse short_reply_ms;
     const deadline = std.Io.Clock.Timestamp.fromNow(io.getIo(), .{ .clock = .awake, .raw = .fromMilliseconds(bound_ms) });
     if (definition.auth == .command) {
-        if (comptime build_options.libfx) return .{ .failure = .credential };
+        if (comptime build_options.libtx) return .{ .failure = .credential };
         var lease = command_auth.token(alloc, commandConnection(definition), cancel, deadline) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.Cancelled => .{ .failure = .cancelled },

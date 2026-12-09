@@ -21,10 +21,10 @@ fn slotOf(sig: std.posix.SIG) usize {
     return std.mem.findScalar(std.posix.SIG, &surface_signals, sig) orelse @panic("exit signal is not in surface_signals");
 }
 
-/// Stops the groups of fx's runs in flight and the hook groups, then re-raises the signal with its default
+/// Stops the groups of tx's runs in flight and the hook groups, then re-raises the signal with its default
 /// action, so the process ends by that signal, as it would without this handler. A run passes a signal at
 /// its default on to its group itself, but this handler replaces the default, so it stops those groups too,
-/// as the TUI's abnormal-exit handler does. `fx ask`'s closer ends with it after its save (`closer.zig`).
+/// as the TUI's abnormal-exit handler does. `tx ask`'s closer ends with it after its save (`closer.zig`).
 pub fn exitBySignal(sig: std.posix.SIG) callconv(.c) void {
     process_group.killLive();
     const default_action: std.posix.Sigaction = .{
@@ -37,8 +37,8 @@ pub fn exitBySignal(sig: std.posix.SIG) callconv(.c) void {
 }
 
 /// Installs `exitBySignal` for each signal in `signals`, and keeps the previous dispositions. A signal that starts
-/// ignored stays ignored: a parent can start fx with a signal ignored (`nohup` ignores SIGHUP, and a shell's
-/// background job ignores SIGINT), and that parent expects fx not to take it, so the install leaves it alone.
+/// ignored stays ignored: a parent can start tx with a signal ignored (`nohup` ignores SIGHUP, and a shell's
+/// background job ignores SIGINT), and that parent expects tx not to take it, so the install leaves it alone.
 /// Call it once, on the main thread, before the surface starts a hook. Pair it with `restoreExitSignals` on
 /// the same list.
 pub fn installExitSignals(signals: []const std.posix.SIG) void {

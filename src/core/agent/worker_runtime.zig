@@ -122,7 +122,7 @@ pub const AgentTurnSettings = struct {
     };
 
     /// A child run's settings: its parent's, with what `child` brings. The
-    /// copy owns its lists, so the child frees only its own (FXC-3129); the
+    /// copy owns its lists, so the child frees only its own; the
     /// caller frees it with `deinit`.
     pub fn forChild(alloc: std.mem.Allocator, parent: AgentTurnSettings, child: Child) std.mem.Allocator.Error!AgentTurnSettings {
         var settings = try parent.clone(alloc);
@@ -154,7 +154,7 @@ const outside_turn_settings = [_]OutsideSetting{
     .{ .field = "credential_source_preference", .reason = "which sign-in the host prefers" },
     .{ .field = "credential_onboarding_skipped", .reason = "sign-in onboarding state" },
     .{ .field = "stored_key_status", .reason = "a sign-in load result, not a setting" },
-    .{ .field = "fx_login_status", .reason = "a sign-in load result, not a setting" },
+    .{ .field = "tx_login_status", .reason = "a sign-in load result, not a setting" },
     .{ .field = "configured_providers", .reason = "the custom connection registry the host's provider set holds" },
     .{ .field = "model_requests_blocked", .reason = "a startup check result, not a setting" },
     .{ .field = "provider", .reason = "the session's selection; the job carries it" },
@@ -170,8 +170,8 @@ const outside_turn_settings = [_]OutsideSetting{
     .{ .field = "permission_mode", .reason = "the session's permissions; admission and the job carry them" },
     .{ .field = "yolo_acknowledged", .reason = "a one-time notice, not a setting" },
     .{ .field = "permission_rules", .reason = "the session's permissions; admission carries them" },
-    .{ .field = "agent_step_limit", .reason = "a turn setting the host's Config carries until Config's copies of turn settings go (FXC-3069)" },
-    .{ .field = "context_limits", .reason = "a turn setting the host's Config carries until Config's copies of turn settings go (FXC-3069)" },
+    .{ .field = "agent_step_limit", .reason = "a turn setting the host's Config carries until Config's copies of turn settings go" },
+    .{ .field = "context_limits", .reason = "a turn setting the host's Config carries until Config's copies of turn settings go" },
     .{ .field = "tool_placement", .reason = "which tools the host offers; its tool projection reads it" },
     .{ .field = "context_enabled", .reason = "whether the host gathers project context, a host service" },
     .{ .field = "configured_ultrafast_mode", .reason = "where ultrafast came from, for saving preferences; `ultrafast_mode` is the resolved value" },
@@ -362,10 +362,10 @@ pub const ResumedTurn = struct {
     /// Present only when an explicit host action resumes a durable paused
     /// model turn. The same ownership rules as the other queued fields apply.
     checkpoint: ?session_codec.RecoveryCheckpoint = null,
-    /// The request a previous fx process left unfinished, which this turn's
+    /// The request a previous tx process left unfinished, which this turn's
     /// first model request resumes.
     request: ?types.RecoveryResume = null,
-    /// Continues a turn a previous fx process stopped, from `checkpoint`, as
+    /// Continues a turn a previous tx process stopped, from `checkpoint`, as
     /// the same turn: the user's own message and the turn's pieces, never a
     /// note in place of the user's message. `request` still decides whether
     /// the first request goes at once.
@@ -400,8 +400,8 @@ pub const QueuedPrompt = struct {
     provider: model_provider.ProviderId = .gateway,
     api_key: []u8,
     gateway_team: ?[]u8 = null,
-    /// The team's slug, which fx shows the user. Null when the login has no
-    /// slug; fx then names the team by `gateway_team`.
+    /// The team's slug, which tx shows the user. Null when the login has no
+    /// slug; tx then names the team by `gateway_team`.
     gateway_team_label: ?[]u8 = null,
     credential_source: ?types.CredentialSource = null,
     account_id: ?[]u8 = null,
@@ -657,7 +657,7 @@ pub const StateSnapshot = struct {
     cancel_continues_turn: bool = false,
     pending_permission_request: ?permission_request.OwnedPermissionRequest = null,
     pending_permission_review: ?PendingPermissionReview = null,
-    /// The pending request is a command's `fx mcp call`, which the person
+    /// The pending request is a command's `tx mcp call`, which the person
     /// answers whether or not a turn runs (`requestPermissionAnyTime`).
     pending_permission_any_time: bool = false,
 
@@ -797,8 +797,8 @@ pub const WorkerEvent = union(enum) {
     begin_prompt: types.UserTurn,
     begin_prompt_with_skill_bindings: BeginPromptWithSkillBindings,
     begin_presented_prompt: u64,
-    /// A turn that resumes a request a previous fx process left unfinished.
-    /// Its prompt is fx's note to the model, so no user card is written.
+    /// A turn that resumes a request a previous tx process left unfinished.
+    /// Its prompt is tx's note to the model, so no user card is written.
     begin_resumed_prompt: RestartedPrompt,
     /// A turn that continues one which stopped between steps for an
     /// upgrade's restart. The replayed transcript already shows the message
@@ -982,7 +982,7 @@ pub const WorkerRuntime = struct {
     /// view's strings, and taken by that wait's continue only
     /// (`tests/tla/subagent/ViewWaits.tla` PickForItsWaitOnly).
     continue_selection: ?ContinueSelection = null,
-    /// Set when the sign-in fx opened for a waiting request closes without
+    /// Set when the sign-in tx opened for a waiting request closes without
     /// a new login; the request's recovery reads and clears it
     /// (`RequestRecovery.sign_in_closed_flag`).
     recovery_sign_in_closed: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
@@ -1054,7 +1054,7 @@ pub const WorkerRuntime = struct {
     /// under its lock before it admits another agent's message, and no other
     /// work starts while it asks. The app sets it when the agent comes to
     /// exist. Null in a host that never restarts for an upgrade, such as
-    /// fx ask, ACP, and libfx.
+    /// tx ask, ACP, and libtx.
     restart_phase: ?*RestartPhase = null,
     /// The main loop let a turn held for the restart return. Guarded by `worker_mutex`.
     yield_released: bool = false,
@@ -1076,10 +1076,10 @@ pub const WorkerRuntime = struct {
     /// that holds other locks cannot deadlock with a wait that is ending.
     permission_waits: std.atomic.Value(u32) = .init(0),
     /// Permission requests that wait for the one being asked to be answered.
-    /// The worker asks one at a time, and a command's `fx mcp call` can ask
+    /// The worker asks one at a time, and a command's `tx mcp call` can ask
     /// while a turn asks too. Changed under `worker_mutex`.
     permission_requests_in_line: std.atomic.Value(u32) = .init(0),
-    /// The request being asked is a command's `fx mcp call`, which a person
+    /// The request being asked is a command's `tx mcp call`, which a person
     /// answers on screen whether or not a turn runs, so it is awaited while
     /// the worker is idle too (`requestPermissionAnyTime`). Guarded by
     /// `worker_mutex`.
@@ -1095,7 +1095,7 @@ pub const WorkerRuntime = struct {
     /// until the owner takes it.
     held_back_feedback: std.ArrayList(QueuedPrompt) = .empty,
     /// Parent steering this worker lost to an allocation failure, one per
-    /// message, since no list holds it any more. A message fx cannot keep is
+    /// message, since no list holds it any more. A message tx cannot keep is
     /// counted here, and `takeLostSteering` takes it.
     lost_parent_steering: usize = 0,
     /// What the user typed in turn `typed_turn_id`: its prompt when the user
@@ -1411,7 +1411,7 @@ pub const WorkerRuntime = struct {
         self.recovery_continue_requested.store(true, .seq_cst);
     }
 
-    /// The sign-in fx opened for a request that waits for one closed without
+    /// The sign-in tx opened for a request that waits for one closed without
     /// a new login, for example because its code expired. The request tries
     /// its saved login once more; a request that does not wait for a sign-in
     /// ignores it. Its caller asks only while one waits, so the turn goes on
@@ -1424,7 +1424,7 @@ pub const WorkerRuntime = struct {
     }
 
     /// A request that waited for the user goes on without a call above, as
-    /// after the out-of-credits picker's retry, or a sign-in another fx
+    /// after the out-of-credits picker's retry, or a sign-in another tx
     /// process stored (`began_work`).
     pub fn markBeganWork(self: *WorkerRuntime) void {
         self.worker_mutex.lockUncancelable(io_mod.getIo());
@@ -2183,8 +2183,8 @@ pub const WorkerRuntime = struct {
     }
 
     fn enqueuePromptLocked(self: *WorkerRuntime, alloc: std.mem.Allocator, queued_value: QueuedPrompt) !void {
-        // An agent that stops its turn for fx's restart takes no message from
-        // another agent: nothing saves one across the restart, and fx would
+        // An agent that stops its turn for tx's restart takes no message from
+        // another agent: nothing saves one across the restart, and tx would
         // exit without it, so its sender hears now. Every admission passes
         // here under this lock and reads the app's one restart phase, which
         // Ctrl+G asks before it reads the queues under their locks, so each
@@ -2308,7 +2308,7 @@ pub const WorkerRuntime = struct {
 
     /// Whether the user typed `prompt` on this agent's screen. Another
     /// agent's message, report, or steering has its own author. A turn an
-    /// older fx saved for main's message has the user as its author, but it
+    /// older tx saved for main's message has the user as its author, but it
     /// carries the work id of main's request, so its continuation does not
     /// count.
     fn typedByUser(prompt: QueuedPrompt) bool {
@@ -2318,7 +2318,7 @@ pub const WorkerRuntime = struct {
     /// Whether `prompt` is another agent's message: a message one agent
     /// posts to another, the parent's steering, or main's message that
     /// starts a subagent's work. A report is not, and neither is the user's
-    /// own text. Neither is fx's continuation of a turn a restart stopped,
+    /// own text. Neither is tx's continuation of a turn a restart stopped,
     /// though it carries main's work id: that turn is in its log, so the
     /// next launch continues it again (`tests/tla/recovery/ChildResume.tla`).
     fn fromAnotherAgent(prompt: QueuedPrompt) bool {
@@ -2480,7 +2480,7 @@ pub const WorkerRuntime = struct {
     /// `acknowledgeFinishDropped` for each it drops unsaved, may call it: the
     /// gate waits for those calls, and a host that never makes them only loses
     /// `commit_gate_limit_ms` per spell. A host that does not call this, as
-    /// libfx and ACP do not, never counts a finish and never holds mail or a
+    /// libtx and ACP do not, never counts a finish and never holds mail or a
     /// typed prompt.
     pub fn enableCommitGate(self: *WorkerRuntime) void {
         self.worker_mutex.lockUncancelable(io_mod.getIo());
@@ -2687,7 +2687,7 @@ pub const WorkerRuntime = struct {
         return &phase.asked;
     }
 
-    /// Lets a turn held for the restart return, so fx can exit for it.
+    /// Lets a turn held for the restart return, so tx can exit for it.
     pub fn releaseYield(self: *WorkerRuntime) void {
         self.worker_mutex.lockUncancelable(io_mod.getIo());
         defer self.worker_mutex.unlock(io_mod.getIo());
@@ -2760,7 +2760,7 @@ pub const WorkerRuntime = struct {
     /// A user's stop on this subagent's own screen: drops the
     /// other agents' messages still waiting in its queue, also the parent's
     /// waiting to join the turn the stop ends, whose receipt then reads not
-    /// applied, and the parent's messages fx could not keep, which are counted
+    /// applied, and the parent's messages tx could not keep, which are counted
     /// in `lost_parent_steering`. Reports stay, since they are owed, and so do
     /// the user's own prompts, as on main. `alloc` is the queue's.
     pub fn dropAgentMessages(self: *WorkerRuntime, alloc: std.mem.Allocator) MessageDrop {
@@ -2798,7 +2798,7 @@ pub const WorkerRuntime = struct {
     }
 
     /// Drops the parent's messages that still wait to join the running
-    /// turn and returns how many, counting the ones fx could not keep in
+    /// turn and returns how many, counting the ones tx could not keep in
     /// `lost_parent_steering`. A stop calls it after its cancel, so the
     /// cancelled turn reads none of them. It removes them in the hold of the
     /// lock that counts them, so a user's stop that comes later
@@ -4227,7 +4227,7 @@ pub const WorkerRuntime = struct {
         return self.requestPermissionWhen(alloc, request, review, observer, false);
     }
 
-    /// `requestPermissionBlockingWithReview` for a command's `fx mcp call`: the
+    /// `requestPermissionBlockingWithReview` for a command's `tx mcp call`: the
     /// person is asked at once, whether or not a turn of this worker runs.
     pub fn requestPermissionAnyTime(
         self: *WorkerRuntime,

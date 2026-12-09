@@ -1,4 +1,4 @@
-"""Color math for checking fx themes: WCAG 2 contrast, APCA lightness
+"""Color math for checking tx themes: WCAG 2 contrast, APCA lightness
 contrast, OKLCH, CIEDE2000, and a deuteranopia simulation. Standard library
 only."""
 from __future__ import annotations
@@ -88,8 +88,8 @@ def _lab(c: str) -> tuple[float, float, float]:
     def f(t: float) -> float:
         return t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
 
-    fx, fy, fz = f(x), f(y), f(z)
-    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+    tx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (tx - fy), 200 * (fy - fz)
 
 
 def ciede2000(c1: str, c2: str) -> float:

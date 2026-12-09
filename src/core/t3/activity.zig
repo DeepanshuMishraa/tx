@@ -1,6 +1,6 @@
-//! Maps T3 turn items onto the tool rows the FX transcript draws. T3 names
+//! Maps T3 turn items onto the tool rows the Tx transcript draws. T3 names
 //! tools after each provider (`Read`, `Bash`, `command_execution`); the
-//! transcript reads FX tool names and arguments, so each item is translated
+//! transcript reads Tx tool names and arguments, so each item is translated
 //! here once. Pure: no I/O, no clock.
 const std = @import("std");
 const types = @import("../shared/types.zig");
@@ -9,10 +9,10 @@ const Value = std.json.Value;
 pub const State = enum { running, completed, failed, cancelled };
 
 pub const Tool = struct {
-    /// The FX tool name the transcript formats.
+    /// The Tx tool name the transcript formats.
     name: []const u8,
     kind: types.ToolActivityKind,
-    /// FX-shaped arguments, owned by the caller's allocator.
+    /// Tx-shaped arguments, owned by the caller's allocator.
     arguments_json: []const u8,
     state: State,
     /// What the tool returned, borrowed from the item.
@@ -21,7 +21,7 @@ pub const Tool = struct {
     target: []const u8 = "",
 
     /// The status line the transcript shows for the call, such as
-    /// "Ran zig build" or "Reading src/main.zig". FX core writes these for its
+    /// "Ran zig build" or "Reading src/main.zig". Tx core writes these for its
     /// own tools; T3 calls need the same so their rows name what they did.
     /// Paths under `cwd` are shown relative to it. Owned by the caller.
     pub fn phrase(self: Tool, alloc: std.mem.Allocator, cwd: []const u8) ![]u8 {
@@ -107,7 +107,7 @@ fn providerTool(alloc: std.mem.Allocator, item: Value, state: State) !Tool {
     const name = string(field(item, "toolName"));
     const input = field(item, "input");
     const result = optionalString(field(item, "output"));
-    // A provider's skill and tool-search tools are FX's toolbox: opening a
+    // A provider's skill and tool-search tools are Tx's toolbox: opening a
     // skill, or searching for tools.
     if (eql(name, "Skill")) {
         const skill = firstOf(input, &.{ "skill", "name" });
@@ -117,27 +117,27 @@ fn providerTool(alloc: std.mem.Allocator, item: Value, state: State) !Tool {
         const query = firstOf(input, &.{ "query", "q" });
         return .{ .name = "toolbox", .kind = .read, .arguments_json = try args(alloc, .{ .query = query }), .state = state, .result = result, .target = query };
     }
-    const Mapping = struct { names: []const []const u8, fx: []const u8, kind: types.ToolActivityKind };
+    const Mapping = struct { names: []const []const u8, tx: []const u8, kind: types.ToolActivityKind };
     const mappings = [_]Mapping{
-        .{ .names = &.{ "Read", "read", "read_file", "view" }, .fx = "read_file", .kind = .read },
-        .{ .names = &.{ "Write", "write", "write_file", "create" }, .fx = "write_file", .kind = .write },
-        .{ .names = &.{ "Edit", "MultiEdit", "edit", "edit_file", "str_replace", "apply_patch", "NotebookEdit" }, .fx = "edit_file", .kind = .edit },
-        .{ .names = &.{ "Bash", "bash", "shell", "exec_command", "run_command" }, .fx = "shell", .kind = .command },
-        .{ .names = &.{ "Glob", "glob", "list_files", "LS", "ls" }, .fx = "glob_files", .kind = .list },
-        .{ .names = &.{ "Grep", "grep", "search", "rg" }, .fx = "grep_files", .kind = .list },
-        .{ .names = &.{ "WebFetch", "web_fetch", "fetch" }, .fx = "web_fetch", .kind = .read },
-        .{ .names = &.{ "WebSearch", "web_search" }, .fx = "web_search", .kind = .read },
-        .{ .names = &.{ "Task", "Agent", "spawn_agent", "subagent" }, .fx = "subagent", .kind = .subagent },
+        .{ .names = &.{ "Read", "read", "read_file", "view" }, .tx = "read_file", .kind = .read },
+        .{ .names = &.{ "Write", "write", "write_file", "create" }, .tx = "write_file", .kind = .write },
+        .{ .names = &.{ "Edit", "MultiEdit", "edit", "edit_file", "str_replace", "apply_patch", "NotebookEdit" }, .tx = "edit_file", .kind = .edit },
+        .{ .names = &.{ "Bash", "bash", "shell", "exec_command", "run_command" }, .tx = "shell", .kind = .command },
+        .{ .names = &.{ "Glob", "glob", "list_files", "LS", "ls" }, .tx = "glob_files", .kind = .list },
+        .{ .names = &.{ "Grep", "grep", "search", "rg" }, .tx = "grep_files", .kind = .list },
+        .{ .names = &.{ "WebFetch", "web_fetch", "fetch" }, .tx = "web_fetch", .kind = .read },
+        .{ .names = &.{ "WebSearch", "web_search" }, .tx = "web_search", .kind = .read },
+        .{ .names = &.{ "Task", "Agent", "spawn_agent", "subagent" }, .tx = "subagent", .kind = .subagent },
     };
     for (mappings) |mapping| {
         for (mapping.names) |candidate| {
             if (!eql(name, candidate)) continue;
             var target: []const u8 = "";
             const arguments = switch (mapping.kind) {
-                .read, .write, .edit => if (eql(mapping.fx, "web_fetch")) blk: {
+                .read, .write, .edit => if (eql(mapping.tx, "web_fetch")) blk: {
                     target = firstOf(input, &.{ "url", "uri" });
                     break :blk try args(alloc, .{ .url = target });
-                } else if (eql(mapping.fx, "web_search")) blk: {
+                } else if (eql(mapping.tx, "web_search")) blk: {
                     target = firstOf(input, &.{ "query", "q" });
                     break :blk try args(alloc, .{ .query = target });
                 } else blk: {
@@ -158,7 +158,7 @@ fn providerTool(alloc: std.mem.Allocator, item: Value, state: State) !Tool {
                 },
                 else => unreachable,
             };
-            return .{ .name = mapping.fx, .kind = mapping.kind, .arguments_json = arguments, .state = state, .result = result, .target = target };
+            return .{ .name = mapping.tx, .kind = mapping.kind, .arguments_json = arguments, .state = state, .result = result, .target = target };
         }
     }
     // Any other tool keeps its own name and arguments, as an MCP call does.
@@ -174,7 +174,7 @@ pub fn itemState(item: Value) State {
     return .running;
 }
 
-/// A subagent from `projection.subagents`, drawn as FX's subagent row.
+/// A subagent from `projection.subagents`, drawn as Tx's subagent row.
 pub fn subagent(alloc: std.mem.Allocator, entry: Value) !Tool {
     const title = string(field(entry, "title"));
     const description = if (title.len != 0) title else string(field(entry, "prompt"));
@@ -188,7 +188,7 @@ pub fn subagent(alloc: std.mem.Allocator, entry: Value) !Tool {
     };
 }
 
-/// The FX turn for a T3 run: its ordinal, which T3 puts at the end of the ID.
+/// The Tx turn for a T3 run: its ordinal, which T3 puts at the end of the ID.
 pub fn turnId(run_id: []const u8) u64 {
     const colon = std.mem.lastIndexOfScalar(u8, run_id, ':') orelse return std.hash.Wyhash.hash(0, run_id);
     return std.fmt.parseUnsigned(u64, run_id[colon + 1 ..], 10) catch std.hash.Wyhash.hash(0, run_id);

@@ -1,4 +1,4 @@
-//! What one hook answered, and the outcome fx acts on after it merges every answer.
+//! What one hook answered, and the outcome tx acts on after it merges every answer.
 
 const std = @import("std");
 
@@ -42,7 +42,7 @@ pub const Answer = struct {
     retry: bool = false,
 };
 
-/// What fx does when the hook fails: proceed lets the action run, block stops it on
+/// What tx does when the hook fails: proceed lets the action run, block stops it on
 /// events that can block.
 pub const OnFailure = enum { proceed, block };
 
@@ -66,7 +66,7 @@ pub const HandlerResult = struct {
 };
 
 /// What a notice tells the user. Message is a hook's system message; failure is a hook
-/// that failed; cut is text fx shortened; dropped is a field the event does not accept;
+/// that failed; cut is text tx shortened; dropped is a field the event does not accept;
 /// changed is a hook that did not start because its hook file changed since the person approved it.
 pub const NoticeKind = enum { message, failure, cut, dropped, changed };
 
@@ -91,7 +91,7 @@ pub const Outcome = struct {
     ran: usize = 0,
     /// How many hooks did not start because their hook file changed since the person approved it.
     changed: usize = 0,
-    /// fx cancelled at least one of the run's hooks, or stopped the run before a matching hook started, so
+    /// tx cancelled at least one of the run's hooks, or stopped the run before a matching hook started, so
     /// the run has no decision of its own.
     cancelled: bool = false,
 
@@ -113,7 +113,7 @@ pub const Outcome = struct {
     }
 
     /// The decision as people and logs read it. A Stop or SubagentStop outcome that asks for another reply
-    /// has decision `proceed` and a continue reason, and fx keeps the turn going, so it is named `continue`.
+    /// has decision `proceed` and a continue reason, and tx keeps the turn going, so it is named `continue`.
     /// Every view of an outcome takes its decision name from here, except the run log, which names a
     /// `cancelled` run `cancelled`.
     pub fn decisionName(self: *const Outcome) []const u8 {

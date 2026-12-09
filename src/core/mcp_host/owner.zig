@@ -1,9 +1,9 @@
 //! The MCP owner process: one per profile, running every shared server once
-//! for all fx sessions (`tests/tla/mcp_host/SharedServers.tla`). It is started
-//! detached as `fx --fx-internal-mcp-owner <fx_home>` (`run`), or on a thread
+//! for all tx sessions (`tests/tla/mcp_host/SharedServers.tla`). It is started
+//! detached as `tx --tx-internal-mcp-owner <tx_home>` (`run`), or on a thread
 //! by a test (`serve`).
 //!
-//! It takes an advisory lock under `<fx_home>/run`, and a second owner that
+//! It takes an advisory lock under `<tx_home>/run`, and a second owner that
 //! finds the lock taken exits at once. Holding it, it listens on a private
 //! socket and runs one `owner_core.zig` route table and one `mcp.engine` with
 //! the idle gate, one slot per share key. A reader thread turns each client's
@@ -34,8 +34,8 @@ const process_door = @import("process_door.zig");
 const Allocator = std.mem.Allocator;
 const engine = mcp.engine;
 
-/// The internal mode's flag; exactly one argument follows it, fx's home.
-pub const mode = "--fx-internal-mcp-owner";
+/// The internal mode's flag; exactly one argument follows it, tx's home.
+pub const mode = "--tx-internal-mcp-owner";
 pub const run_dir_name = "run";
 /// The socket and the lock carry the wire version, so a build that speaks
 /// another protocol gets its own and two versions never misread each other.
@@ -72,13 +72,13 @@ fn installSignals() void {
 
 /// The process entry. It detaches from the session that started it, never
 /// pins a repository's directory, and serves until it is stopped.
-pub fn run(alloc: Allocator, fx_home: []const u8, client_version: []const u8) !void {
+pub fn run(alloc: Allocator, tx_home: []const u8, client_version: []const u8) !void {
     _ = std.c.setsid();
     // The owner must not hold a repo's directory after its last session ends.
     _ = std.c.chdir("/");
     installSignals();
     var stop = std.atomic.Value(bool).init(false);
-    serveInternal(io_mod.getIo(), alloc, fx_home, &stop, client_version, true) catch |err| switch (err) {
+    serveInternal(io_mod.getIo(), alloc, tx_home, &stop, client_version, true) catch |err| switch (err) {
         // Another owner is alive, or still exiting and holding the lock.
         error.LockBusy => return,
         else => return err,
@@ -177,7 +177,7 @@ const Owner = struct {
     io: std.Io,
     gpa: Allocator,
     stop: *std.atomic.Value(bool),
-    /// The fx version every server this owner runs is told, the one a session
+    /// The tx version every server this owner runs is told, the one a session
     /// that runs its own copy sends, so sharing changes nothing a server sees.
     client_version: []const u8,
     /// Test seam: makes the next connection's reader or writer task fail to
@@ -824,19 +824,19 @@ fn signalReadyOnFd(io: std.Io, fd: std.posix.fd_t) void {
 
 /// Serves until the last client has been gone for `exit_grace_ms` or `stop`
 /// is set. `error.LockBusy` means another owner holds the lock.
-pub fn serve(io: std.Io, gpa: Allocator, fx_home: []const u8, stop: *std.atomic.Value(bool), client_version: []const u8) !void {
-    return serveInternal(io, gpa, fx_home, stop, client_version, false);
+pub fn serve(io: std.Io, gpa: Allocator, tx_home: []const u8, stop: *std.atomic.Value(bool), client_version: []const u8) !void {
+    return serveInternal(io, gpa, tx_home, stop, client_version, false);
 }
 
 fn serveInternal(
     io: std.Io,
     gpa: Allocator,
-    fx_home: []const u8,
+    tx_home: []const u8,
     stop: *std.atomic.Value(bool),
     client_version: []const u8,
     signal_stdout: bool,
 ) !void {
-    const run_dir = try std.Io.Dir.path.join(gpa, &.{ fx_home, run_dir_name });
+    const run_dir = try std.Io.Dir.path.join(gpa, &.{ tx_home, run_dir_name });
     defer gpa.free(run_dir);
     std.Io.Dir.cwd().createDir(io, run_dir, .fromMode(0o700)) catch |err| switch (err) {
         error.PathAlreadyExists => {},
@@ -971,7 +971,7 @@ fn ownerLoop(owner: *Owner) void {
     var engine_value: engine.Engine = undefined;
     const proxies = net_proxy.proxies();
     engine_value.init(io, gpa, .{ .context = owner, .prepare_tls = &tls_roots.prepareAnyClient, .allow = allowAll, .log = logStderr, .proxy = .{ .http = proxies.http, .https = proxies.https, .request = net_proxy.open }, .spawner = process_door.spawner }, .{
-        .client = .{ .info = .{ .name = "fx", .version = owner.client_version }, .capabilities = "{\"elicitation\":{\"form\":{},\"url\":{}}}" },
+        .client = .{ .info = .{ .name = "tx", .version = owner.client_version }, .capabilities = "{\"elicitation\":{\"form\":{},\"url\":{}}}" },
         .gate = mcp.core.engine.limitsFor(idle_control.idleMs()),
         .judge = dropped_tools.judge(&owner.gpa),
     }, &.{}) catch |err| {
@@ -1359,7 +1359,7 @@ fn stepEngineEvent(owner: *Owner, state: *core.State, engine_value: *engine.Engi
                 // happens to name one is still a form.
                 var form: mcp.elicitation.Form = undefined;
                 const kind = questionKind(elicit.params, &form) orelse {
-                    // No session could show a question fx cannot read: decline
+                    // No session could show a question tx cannot read: decline
                     // it, so the server does not wait for an answer.
                     debug_trace.logf("mcp-owner", "owner question declined reason=unreadable params key={s} slot={d} n={d}", .{ key[0..], elicit.id.slot, elicit.id.n });
                     engine_value.answerElicitation(&key, .{ .slot = elicit.id.slot, .n = elicit.id.n }, .{ .action = .cancel, .content = null }) catch |err| {
@@ -1395,7 +1395,7 @@ fn stepEngineEvent(owner: *Owner, state: *core.State, engine_value: *engine.Engi
 
 /// The kind of a 2025 question, read from its params as JSON
 /// (`mcp.elicitation.parse`): a formatted `"mode": "url"` is a URL question,
-/// and a form whose text names one is still a form. Null for params fx cannot
+/// and a form whose text names one is still a form. Null for params tx cannot
 /// read, which the owner declines rather than showing.
 fn questionKind(params: []const u8, form: *mcp.elicitation.Form) ?core.QuestionKind {
     const request = mcp.elicitation.parse(params, form) catch return null;

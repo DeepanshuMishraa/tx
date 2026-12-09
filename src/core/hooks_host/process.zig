@@ -16,7 +16,7 @@ const self_exe = @import("../shared/self_exe.zig");
 /// Why the read loop stopped before both streams ended.
 const Stop = enum { none, cancelled, timed_out, too_much_output };
 
-/// How much input fx writes in the calling task when it cannot start one.
+/// How much input tx writes in the calling task when it cannot start one.
 const inline_stdin_bytes = 16 * 1024;
 
 /// How long the read loop waits for data before it looks at the deadline and the cancel flag.
@@ -27,7 +27,7 @@ const read_room_bytes = 256;
 /// Runs one hook process to its end: writes `request.stdin`, reads stdout and
 /// stderr up to their limits, and stops the whole process group on timeout,
 /// cancel, or too much output. Buffers in the result are allocated with `alloc`.
-/// `base_env` is the environment the hook starts from; null means fx's own. `owner` is the runtime that starts
+/// `base_env` is the environment the hook starts from; null means tx's own. `owner` is the runtime that starts
 /// the hook, so its group is stopped with that runtime and no other.
 pub fn run(
     alloc: std.mem.Allocator,
@@ -37,7 +37,7 @@ pub fn run(
     request: hooks.host.ProcessRequest,
 ) std.mem.Allocator.Error!hooks.host.ProcessResult {
     if (builtin.target.os.tag == .wasi or builtin.single_threaded) {
-        return .{ .spawn_failed = try alloc.dupe(u8, "this fx build cannot run hook processes") };
+        return .{ .spawn_failed = try alloc.dupe(u8, "this tx build cannot run hook processes") };
     }
     if (request.cancel) |flag| {
         if (flag.load(.acquire)) return .cancelled;
@@ -51,11 +51,11 @@ pub fn run(
     else
         io_mod.cloneEnvironMap(alloc) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            else => return .{ .spawn_failed = try alloc.dupe(u8, "fx could not read its environment") },
+            else => return .{ .spawn_failed = try alloc.dupe(u8, "tx could not read its environment") },
         };
     defer env.deinit();
     // The event agent's chat and names, as every program of that agent gets
-    // them, so the ones fx inherited from an outer fx are removed.
+    // them, so the ones tx inherited from an outer tx are removed.
     try child_env.apply(&env, .{
         .session_id = request.session_id,
         .agent = request.agent,
@@ -67,7 +67,7 @@ pub fn run(
     // The door lists the group at once, so a signal handler or a close can
     // stop it, and from a close's save on no hook starts: not even the next
     // hook of a chain whose first one ended after the save
-    // (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose). fx does not
+    // (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose). tx does not
     // run a hook it could not stop.
     const spawned = process_group.spawn(io, .{
         .argv = request.argv,
@@ -97,7 +97,7 @@ pub fn run(
             process_group.release(slot);
             _ = reap(io, &child, &tasks);
             debug_trace.logf("hooks", "could not start a task to write hook input err={s}", .{@errorName(err)});
-            return .{ .spawn_failed = try alloc.dupe(u8, "fx could not start a task to write the hook's input") };
+            return .{ .spawn_failed = try alloc.dupe(u8, "tx could not start a task to write the hook's input") };
         }
     };
 
@@ -178,7 +178,7 @@ pub fn run(
     }
 
     if (term == null) {
-        return .{ .spawn_failed = try alloc.dupe(u8, "fx could not wait for the hook process") };
+        return .{ .spawn_failed = try alloc.dupe(u8, "tx could not wait for the hook process") };
     }
 
     const out = try takeOutputs(alloc, &multi_reader, request.stdout_limit, request.stderr_limit);
@@ -213,7 +213,7 @@ fn stopGroup(pid: std.posix.pid_t, argv0: []const u8, reason: []const u8) void {
 /// the command, never its text (R3.8).
 fn refuseFull(alloc: std.mem.Allocator, argv: []const []const u8) std.mem.Allocator.Error!hooks.host.ProcessResult {
     debug_trace.logf("hooks", "refused kind=hook process bytes={d} reason=too many live groups", .{argvBytes(argv)});
-    return .{ .spawn_failed = try alloc.dupe(u8, "fx could not start the hook: too many hook processes are running") };
+    return .{ .spawn_failed = try alloc.dupe(u8, "tx could not start the hook: too many hook processes are running") };
 }
 
 /// The bytes in a command's arguments. A trace reports this size, never the text.

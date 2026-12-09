@@ -1,9 +1,9 @@
-"""Fail CI when libfx's import closure reaches the terminal app.
+"""Fail CI when libtx's import closure reaches the terminal app.
 
-libfx builds fx-core.wasm and the Node addon from src/wasm_core_main.zig and
-src/napi_core_main.zig. Neither may import src/ui/, which draws fx's terminal
+libtx builds tx-core.wasm and the Node addon from src/wasm_core_main.zig and
+src/napi_core_main.zig. Neither may import src/ui/, which draws tx's terminal
 screen, or src/core/app/, which runs the terminal app, even through other
-files: libfx has no terminal, and a host draws its own screen.
+files: libtx has no terminal, and a host draws its own screen.
 
 The check follows every @import of a .zig path from those two files, the way
 Zig reads the source: Zig's own parser finds them (scripts/zig_facts.py), so
@@ -17,7 +17,7 @@ imports that reaches it from an entry point. A file it cannot follow, such as
 one outside the repository or one Zig cannot parse, fails the check with the
 reason.
 
-Run from the repository root: python3 -m scripts.check_libfx_boundary
+Run from the repository root: python3 -m scripts.check_libtx_boundary
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ BANNED = ("src/ui/", "src/core/app/")
 
 @dataclass(frozen=True)
 class Crossing:
-    """One import from a file libfx reaches into a banned folder."""
+    """One import from a file libtx reaches into a banned folder."""
 
     source: str
     line: int
@@ -136,12 +136,12 @@ def main(argv: list[str] | None = None) -> int:
         found = crossings(args.repo)
     except CheckError as error:
         # The reason holds paths and import paths from the repository.
-        print(f"libfx boundary check: {display(str(error))}", file=sys.stderr)
+        print(f"libtx boundary check: {display(str(error))}", file=sys.stderr)
         return 1
     if not found:
         return 0
     print(
-        f"libfx ({', '.join(ROOTS)}) may not import {' or '.join(BANNED)}, even through other files:",
+        f"libtx ({', '.join(ROOTS)}) may not import {' or '.join(BANNED)}, even through other files:",
         file=sys.stderr,
     )
     for crossing in found:

@@ -132,7 +132,7 @@ fn recordRouteRecoveryNotice(app: anytype, status: types.RouteRecoveryStatus) !v
 /// One settled model call as the full-only notice Ctrl+O shows where it
 /// happened (`full_transcript_metadata.modelCallTone`). `of_stopped_turn`
 /// says that the call is of the turn the person stopped, whose `Cancelled`
-/// line fx already wrote (`types.SemanticNotice.of_stopped_turn`).
+/// line tx already wrote (`types.SemanticNotice.of_stopped_turn`).
 pub fn writeModelCallNotice(
     ctx: *anyopaque,
     write: *const fn (*anyopaque, types.SemanticNotice) anyerror!void,
@@ -147,7 +147,7 @@ pub fn writeModelCallNotice(
         .tone = full_transcript_metadata.modelCallTone(record),
         .body = body.written(),
         .visibility = .full_only,
-        // The line can show well after the call settled, once fx knows
+        // The line can show well after the call settled, once tx knows
         // what came of it; it keeps the call's time, as a resume shows it.
         .at_ms = record.at_ms,
         .of_stopped_turn = of_stopped_turn,
@@ -749,7 +749,7 @@ pub fn Runtime(comptime App: type) type {
                 false
             else
                 agent.approval_prompt.syncRequest(app.alloc, pending_request) catch false;
-            // A command's `fx mcp call` asks the person, never main, so its
+            // A command's `tx mcp call` asks the person, never main, so its
             // prompt is lent and named for the subagent even in a run main
             // started (`app_agents_runtime` parentRoutedApproval).
             if (comptime @hasField(@TypeOf(snapshot), "pending_permission_any_time") and
@@ -874,7 +874,7 @@ pub fn Runtime(comptime App: type) type {
             return agent.role == .subagent;
         }
 
-        /// True when `agent` is not the one on screen. What fx shows app-wide,
+        /// True when `agent` is not the one on screen. What tx shows app-wide,
         /// such as the terminal's program status, follows the agent on screen.
         fn offScreen(app: *const App, agent: *const AppAgent) bool {
             if (comptime !@hasField(App, "agent_on_screen")) return false;
@@ -1098,7 +1098,7 @@ pub fn Runtime(comptime App: type) type {
             now_ms: i64,
             buf: []u8,
         ) ?[]const u8 {
-            // A worker status, such as a request fx sends again, shows in the
+            // A worker status, such as a request tx sends again, shows in the
             // turn's place. Its label holds still, so only frames move its
             // bullet.
             switch (app.shell.activityProjection()) {
@@ -1451,7 +1451,7 @@ pub fn Runtime(comptime App: type) type {
                         // front of an approval.
                         if (!try handlers.hold_model_call(handlers.ctx, record)) {
                             // A call of a turn the person stopped can settle
-                            // after fx wrote the turn's Cancelled line.
+                            // after tx wrote the turn's Cancelled line.
                             try writeModelCallNotice(handlers.ctx, handlers.semantic_notice, record, interrupted_segment);
                         }
                     },
@@ -1507,7 +1507,7 @@ pub fn Runtime(comptime App: type) type {
                     },
                     .credential_refreshed => |credential| {
                         // During a wait for a sign-in, a credential comes only
-                        // from a login another fx process saved, which the
+                        // from a login another tx process saved, which the
                         // request now sends instead of this session's own
                         // sign-in.
                         const waited_for_sign_in = app.shell.worker_status_state().waitsForSignIn();

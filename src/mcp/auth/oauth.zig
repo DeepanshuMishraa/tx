@@ -338,7 +338,7 @@ pub fn tokenFailure(a: Allocator, status: u16, raw: []const u8) Allocator.Error!
 
 /// An OAuth `error_description` with its surrounding ASCII whitespace
 /// removed, or null when nothing but whitespace and dots is left: the words
-/// fx shows drop both, so such a description would show as nothing.
+/// tx shows drop both, so such a description would show as nothing.
 pub fn descriptionText(description: []const u8) ?[]const u8 {
     const text = std.mem.trim(u8, description, &std.ascii.whitespace);
     if (std.mem.trim(u8, text, "." ++ std.ascii.whitespace).len == 0) return null;

@@ -250,7 +250,7 @@ pub fn SubmitRuntime(comptime App: type) type {
             };
         }
 
-        /// Sends the `fx "<prompt>"` prompt once the first frame is on screen,
+        /// Sends the `tx "<prompt>"` prompt once the first frame is on screen,
         /// through the same path as typing it and pressing Enter. The prompt
         /// belongs to the first instance, so it waits while another is shown.
         pub fn collectLaunchPromptFacts(app: *App, max_prompt_history: usize) !void {
@@ -277,7 +277,7 @@ pub fn SubmitRuntime(comptime App: type) type {
             try submit(app, max_prompt_history);
         }
 
-        /// Frees a launch prompt that was never sent, such as when fx exits
+        /// Frees a launch prompt that was never sent, such as when tx exits
         /// before its first frame.
         pub fn discardLaunchPrompt(app: *App, reason: []const u8) void {
             if (comptime !agents.hasAgentField(App, "submission")) return;
@@ -595,7 +595,7 @@ pub fn SubmitRuntime(comptime App: type) type {
 
         /// Whether a prompt whose skill refresh has not finished keeps
         /// waiting for it. Past the limit, the prompt goes with the catalog
-        /// fx already has, and the refresh goes on in the background.
+        /// tx already has, and the refresh goes on in the background.
         fn skillRefreshStillHolds(app: *App, pending: *PendingSubmission) bool {
             const now_ms = awakeNowMs(app);
             const started_ms = pending.skill_refresh_wait_started_ms orelse {
@@ -1038,7 +1038,7 @@ pub fn SubmitRuntime(comptime App: type) type {
             var body_buf: [192]u8 = undefined;
             const home = homeHint(app, &name_buf);
             const body = std.mem.print(&body_buf, "{s} works on {s}'s screen. Press {s} and pick {s} to go back.", .{ app.slashRegistry().commandText(command.*), home.name, home.key, home.name }) catch
-                "This command works on an fx instance's screen, not a subagent's.";
+                "This command works on a tx instance's screen, not a subagent's.";
             try app.writeDomainNotice(.{ .topic = "subagent", .tone = .neutral, .body = body }, true);
             app.input_runtime.inputResetState().clearCurrent(app.alloc);
             app.shell.render_requests.request(.footer);
@@ -1116,7 +1116,7 @@ pub fn SubmitRuntime(comptime App: type) type {
         }
 
         /// Whether the composer holds exactly `/quit` (or an alias of it),
-        /// which still runs while fx waits to restart for an upgrade.
+        /// which still runs while tx waits to restart for an upgrade.
         fn submitsQuit(app: *App) bool {
             const text = std.mem.trim(u8, app.input_runtime.edit_state.input.items, " \t\r\n");
             return command_specs.matchesSlashExact(app.slashRegistry(), text, .quit);

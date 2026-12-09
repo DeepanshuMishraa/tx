@@ -22,7 +22,7 @@ const plan_path = "/v1beta/interactions:createPerUserQuota";
 const models_path = "/v1beta/models";
 /// Google returns at most 1000 models a page; one page holds the whole list.
 const models_page_size: u32 = 1000;
-pub const base_url_env = "FX_TEST_GEMINI_BASE_URL";
+pub const base_url_env = "TX_TEST_GEMINI_BASE_URL";
 
 pub const max_error_body_bytes: usize = 256 * 1024;
 const connect_timeout_ms: i64 = 30_000;
@@ -34,7 +34,7 @@ const error_transfer_buffer_bytes: usize = 16 * 1024;
 const stream_transfer_buffer_bytes: usize = 256 * 1024;
 const max_refusal_detail_bytes: usize = 256;
 const max_refusal_parse_bytes: usize = 8 * 1024;
-const refused_api_key_cli_message = "Google refused this Gemini API key. Paste a valid key: fx login google --api-key.";
+const refused_api_key_cli_message = "Google refused this Gemini API key. Paste a valid key: tx login google --api-key.";
 const refused_api_key_tui_message = "Google refused this Gemini API key. Paste a valid key: /provider google api-key";
 
 pub const bundle_capabilities: provider_set.Bundle.Capabilities = .{ .sends_output_limit = false };
@@ -44,7 +44,7 @@ pub const agent_stream_provider = stream_provider.Provider{
     .build_request_fn = buildRequestForProvider,
     .project_replay_fn = gemini_interactions_protocol.project_replay,
     // Gemini's own replies bind nothing, but a session can keep Claude's or
-    // GPT's from before a switch, and fx's own summary here keeps none of them.
+    // GPT's from before a switch, and tx's own summary here keeps none of them.
     .binds_reasoning_fn = vercel_model_policy.bindsReasoningAnyForm,
     .from_openai_or_anthropic_fn = vercel_model_policy.fromOpenAIOrAnthropic,
 };
@@ -63,7 +63,7 @@ pub fn resolveThinkingLevel(
 ) error{UnsupportedGoogleThinkingLevel}!?gemini_interactions_protocol.ThinkingLevel {
     const effort = reasoning orelse return null;
     // Auto names no level, on every model, so Google uses the model's own
-    // default; fx keeps no default level of its own.
+    // default; tx keeps no default level of its own.
     if (effort == .auto) return null;
     return google_gemini_models.thinkingLevel(model_id, effort) orelse error.UnsupportedGoogleThinkingLevel;
 }
@@ -228,7 +228,7 @@ pub fn routeForCredential(source: ?types.CredentialSource) ?Route {
         .google_subscription => .plan,
         .vercel_oidc_token,
         .ai_gateway_api_key,
-        .fx_login,
+        .tx_login,
         .stored_key,
         .chatgpt_subscription,
         .grok_subscription,
@@ -279,7 +279,7 @@ pub const HttpFailurePlan = struct {
     retry_after_seconds: ?u64,
 };
 
-/// Maps an HTTP error response through `gemini_errors.classify` to fx's
+/// Maps an HTTP error response through `gemini_errors.classify` to tx's
 /// `FailureKind`, a route-appropriate short user message, and preserved `Retry-After`.
 /// Caller owns `message`.
 pub fn classifyHttpFailure(
@@ -394,8 +394,8 @@ fn simpleFailurePlan(
     } = switch (tag) {
         .scope_missing => .{ .kind = .forbidden, .message = "Sign in with Google again.", .refused_on_api_key = true },
         .unauthenticated => .{ .kind = .unauthorized, .message = "Google authentication failed. Sign in with Google again.", .refused_on_api_key = true },
-        .client_not_authorized => .{ .kind = .forbidden, .message = "Google has turned off sign-in for fx. Use a Gemini API key, or update fx." },
-        .plan_setup_pending => .{ .kind = .forbidden, .message = "Google is still setting up your plan for fx. Try again in a few minutes.", .refused_on_api_key = true },
+        .client_not_authorized => .{ .kind = .forbidden, .message = "Google has turned off sign-in for tx. Use a Gemini API key, or update tx." },
+        .plan_setup_pending => .{ .kind = .forbidden, .message = "Google is still setting up your plan for tx. Try again in a few minutes.", .refused_on_api_key = true },
         .service_disabled => .{ .kind = .forbidden, .message = "Generative Language API is disabled for this Google project." },
         .project_not_allowlisted => .{ .kind = .provider_error, .message = "Gemini endpoint or project is not allowlisted (HTTP 404)." },
         .unsupported_location => .{ .kind = .invalid_request, .message = "Gemini API is not available in your current location." },
@@ -418,12 +418,12 @@ fn planRouteNotEntitledFailure(
     retry_after_seconds: ?u64,
 ) Allocator.Error!HttpFailurePlan {
     const message = try alloc.print(
-        "Your Google account needs an active Google AI Ultra subscription to use your plan in fx. Upgrade to Google AI Ultra: {s}. Or use a Gemini API key: fx login google --api-key.",
+        "Your Google account needs an active Google AI Ultra subscription to use your plan in tx. Upgrade to Google AI Ultra: {s}. Or use a Gemini API key: tx login google --api-key.",
         .{upgrade_url},
     );
     errdefer alloc.free(message);
     const interactive_message = try alloc.print(
-        "Your Google account needs an active Google AI Ultra subscription to use your plan in fx. Upgrade to Google AI Ultra: {s} \u{00b7} Use a Gemini API key: /provider google api-key",
+        "Your Google account needs an active Google AI Ultra subscription to use your plan in tx. Upgrade to Google AI Ultra: {s} \u{00b7} Use a Gemini API key: /provider google api-key",
         .{upgrade_url},
     );
     return .{
@@ -515,7 +515,7 @@ fn formatDailyLimitMessage(
     const suffix = if (route == .plan and interactive)
         ". Switch models: /model \u{00b7} Use a Gemini API key: /provider google api-key"
     else if (route == .plan)
-        ". Switch models or try again after reset. Or use a Gemini API key: fx login google --api-key."
+        ". Switch models or try again after reset. Or use a Gemini API key: tx login google --api-key."
     else
         ". Switch models or try again after reset.";
     return alloc.print("Daily limit reached for {s}{s}{s}{s}", .{

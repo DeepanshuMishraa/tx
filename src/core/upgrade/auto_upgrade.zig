@@ -14,7 +14,7 @@ const sleep_increment_ms: u64 = 50;
 /// Upper bound stop() waits for the upgrade thread once cancellation has
 /// been requested; a stuck network read must not delay process exit.
 const stop_join_budget_ms: i64 = 250;
-const download_dir_prefix = "fx-auto-upgrade-";
+const download_dir_prefix = "tx-auto-upgrade-";
 /// A download directory this old belongs to no live upgrade: its process ended
 /// before the upgrade thread could remove it.
 const stale_download_dir_ns: i128 = std.time.ns_per_hour;
@@ -44,12 +44,12 @@ pub const RelaunchRequest = struct {
     }
 };
 
-/// How long fx waits between update checks. `FX_TEST_UPGRADE_CHECK_INTERVAL_MS`,
+/// How long tx waits between update checks. `TX_TEST_UPGRADE_CHECK_INTERVAL_MS`,
 /// a positive number of milliseconds, replaces the thirty minutes; only tests
 /// set it (`tests/e2e/tui-resume.test.ts`, "a newer dev release replaces the
 /// update that waits for ctrl+g").
 fn checkIntervalMs() u64 {
-    return parseCheckIntervalMs(io_mod.getenv("FX_TEST_UPGRADE_CHECK_INTERVAL_MS"));
+    return parseCheckIntervalMs(io_mod.getenv("TX_TEST_UPGRADE_CHECK_INTERVAL_MS"));
 }
 
 fn parseCheckIntervalMs(text: ?[]const u8) u64 {
@@ -58,11 +58,11 @@ fn parseCheckIntervalMs(text: ?[]const u8) u64 {
     return if (ms > 0) ms else default_check_interval_ms;
 }
 
-/// The build that an earlier check installed while this fx runs. Later checks
+/// The build that an earlier check installed while this tx runs. Later checks
 /// compare a release with it, not with the running build, so the installed
 /// release is never installed again: a dev release replaces it when it is
 /// newer, and a stable release when its version is higher
-/// (`update_target.Target.shouldInstall`). This tracks what fx installed, not
+/// (`update_target.Target.shouldInstall`). This tracks what tx installed, not
 /// the file itself, so a binary another process writes there is not noticed.
 const StagedBuild = struct {
     installed: bool = false,
@@ -115,14 +115,14 @@ pub fn isDevelopmentBuildPath(path: []const u8) bool {
 /// only (`tests/tla/recovery/RestartWait.tla`).
 pub const RestartWait = enum {
     none,
-    /// A prompt was sent while the restart waited, so the turns go on: fx
+    /// A prompt was sent while the restart waited, so the turns go on: tx
     /// restarts at the next moment Ctrl+G would restart at once. Ctrl+G
     /// cancels.
     when_idle,
     /// The running turns stop at their next step boundary and hold there;
     /// a second Ctrl+G cancels.
     waiting,
-    /// Every turn held or ended, and the held turns were let go; fx exits
+    /// Every turn held or ended, and the held turns were let go; tx exits
     /// for the relaunch once none runs.
     releasing,
 };
@@ -425,10 +425,10 @@ pub const AutoUpgrade = struct {
 
         std.Io.Dir.createDirAbsolute(io_mod.getIo(), tmp_dir, .default_dir) catch return error.ExtractionFailed;
 
-        const archive_path = fmt_rt.allocPrint(alloc, "{s}/fx.tar.gz", .{tmp_dir}) catch return error.AllocFailed;
+        const archive_path = fmt_rt.allocPrint(alloc, "{s}/tx.tar.gz", .{tmp_dir}) catch return error.AllocFailed;
         defer alloc.free(archive_path);
 
-        const archive_url = fmt_rt.allocPrint(alloc, "{s}/{s}/fx-{s}.tar.gz", .{ cdn_base, target.artifactRef(), helpers.platform }) catch return error.AllocFailed;
+        const archive_url = fmt_rt.allocPrint(alloc, "{s}/{s}/tx-{s}.tar.gz", .{ cdn_base, target.artifactRef(), helpers.platform }) catch return error.AllocFailed;
         defer alloc.free(archive_url);
 
         helpers.downloadFileStreaming(&client, archive_url, archive_path, self.transferControl()) catch |err| return switch (err) {
@@ -438,7 +438,7 @@ pub const AutoUpgrade = struct {
 
         if (self.should_stop.load(.acquire)) return error.Cancelled;
 
-        const checksum_url = fmt_rt.allocPrint(alloc, "{s}/{s}/fx-{s}.tar.gz.sha256", .{ cdn_base, target.artifactRef(), helpers.platform }) catch return error.AllocFailed;
+        const checksum_url = fmt_rt.allocPrint(alloc, "{s}/{s}/tx-{s}.tar.gz.sha256", .{ cdn_base, target.artifactRef(), helpers.platform }) catch return error.AllocFailed;
         defer alloc.free(checksum_url);
 
         helpers.verifyChecksum(&client, archive_path, checksum_url, self.transferControl()) catch |err| return switch (err) {
@@ -450,7 +450,7 @@ pub const AutoUpgrade = struct {
 
         helpers.extractTarGz(alloc, archive_path, tmp_dir) catch return error.ExtractionFailed;
 
-        const extracted_bin = fmt_rt.allocPrint(alloc, "{s}/fx", .{tmp_dir}) catch return error.AllocFailed;
+        const extracted_bin = fmt_rt.allocPrint(alloc, "{s}/tx", .{tmp_dir}) catch return error.AllocFailed;
         defer alloc.free(extracted_bin);
 
         var self_exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;

@@ -1,5 +1,5 @@
-//! Finds a theme by name and loads it: a file under `~/.fx/themes`, the
-//! themes of one enabled mod, or a named theme fx ships, in that order. A
+//! Finds a theme by name and loads it: a file under `~/.tx/themes`, the
+//! themes of one enabled mod, or a named theme tx ships, in that order. A
 //! session keeps the source it found, and the mod version it pinned, so a
 //! terminal light/dark flip reads the same files.
 
@@ -11,7 +11,7 @@ const debug_trace = @import("../shared/debug_trace.zig");
 const io_mod = @import("../shared/io.zig");
 const profile_paths = @import("../shared/profile_paths.zig");
 const shared_theme = @import("../shared/theme.zig");
-const mods_mod = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods_mod = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 
 pub const LoadError = error{ InvalidName, ThemeNotFound, InvalidTheme, OutOfMemory };
 
@@ -38,7 +38,7 @@ pub fn siblingName(alloc: std.mem.Allocator, name: []const u8, want_light: bool)
     return null;
 }
 
-/// Why a theme file that fx found does not load.
+/// Why a theme file that tx found does not load.
 pub const Problem = enum {
     not_json,
     not_a_theme,
@@ -55,13 +55,13 @@ pub const Problem = enum {
     pub fn text(self: Problem) []const u8 {
         return switch (self) {
             .not_json => "is not valid JSON",
-            .not_a_theme => "is not a theme fx can read",
+            .not_a_theme => "is not a theme tx can read",
             .too_large => "is over 1 MB",
             .not_a_file => "is not a file",
             .unreadable => "can't be read",
             .dangling_link => "links to a file that is gone",
             .in_two_mods => "is in more than one mod",
-            .reserved_name => "has a name fx keeps for its own values",
+            .reserved_name => "has a name tx keeps for its own values",
             .bad_name => "has a name /theme can't take",
         };
     }
@@ -97,7 +97,7 @@ pub const Broken = struct {
         return self.file_buf[0..self.file_len];
     }
 
-    /// The mod that has the file, or null for a file in `~/.fx/themes`.
+    /// The mod that has the file, or null for a file in `~/.tx/themes`.
     pub fn mod(self: *const Broken) ?[]const u8 {
         return if (self.mod_len == 0) null else self.mod_buf[0..self.mod_len];
     }
@@ -106,7 +106,7 @@ pub const Broken = struct {
 /// What a theme name gives a terminal of one mode.
 pub const Resolved = union(enum) {
     theme: shared_theme.Theme,
-    /// The theme has no variant for this mode, so fx shows its own colors.
+    /// The theme has no variant for this mode, so tx shows its own colors.
     other_mode,
     /// No source has a theme by this name.
     missing,
@@ -124,7 +124,7 @@ pub const Resolved = union(enum) {
 /// custom theme name across a session, so terminal dark/light flips read the
 /// same source and mod version even after an in-place mod update. A
 /// different name, as `/theme` picks, finds its own source again.
-pub const PinnedSource = if (build_options.libfx) struct {
+pub const PinnedSource = if (build_options.libtx) struct {
     pub fn deinit(_: *@This(), _: std.mem.Allocator) void {}
 
     pub fn resolve(
@@ -221,7 +221,7 @@ pub const PinnedSource = if (build_options.libfx) struct {
                     return resolveFromDir(theme_alloc, dir, name, self.modName(), terminal_light, options);
                 },
                 .clash => if (shared_theme.namedTheme(name) == null) {
-                    // fx ships no theme by this name to fall back on.
+                    // tx ships no theme by this name to fall back on.
                     self.kind = .clash;
                     return .{ .broken = .init(.in_two_mods, name, null) };
                 },
@@ -236,7 +236,7 @@ pub const PinnedSource = if (build_options.libfx) struct {
     /// One number for the files `name` loads from in the folder this source
     /// found: the theme's own file and its light and dark siblings, so an
     /// edit to any of them changes it. Null when `name` is not the name this
-    /// source was found for, or when fx ships the theme.
+    /// source was found for, or when tx ships the theme.
     pub fn filesStamp(self: *const @This(), name: []const u8) ?u64 {
         if (self.kind != .user and self.kind != .mod) return null;
         if (!std.mem.eql(u8, self.bound_name_buf[0..self.bound_name_len], name)) return null;
@@ -402,8 +402,8 @@ fn resolveFromDir(
 }
 
 /// Resolves the named theme for the terminal's detected mode: checks
-/// `~/.fx/themes/<name>.json` first, then enabled mods' `themes/<name>.json`
-/// in name order, then the themes fx ships, and swaps to a sibling variant
+/// `~/.tx/themes/<name>.json` first, then enabled mods' `themes/<name>.json`
+/// in name order, then the themes tx ships, and swaps to a sibling variant
 /// file in the same source when the variant mismatches. Stateless
 /// convenience wrapper; long-lived sessions keep a `PinnedSource` so live
 /// updates stay pinned to startup's mod version.
@@ -423,7 +423,7 @@ fn resolveStateless(alloc: std.mem.Allocator, name: []const u8, terminal_light: 
     return resolveShipped(alloc, name, terminal_light, options);
 }
 
-/// The named theme fx ships, in the variant for the terminal's mode, when no
+/// The named theme tx ships, in the variant for the terminal's mode, when no
 /// theme file of that name was found.
 fn resolveShipped(alloc: std.mem.Allocator, name: []const u8, terminal_light: bool, options: shared_theme.ParseOptions) LoadError!Resolved {
     const named = shared_theme.namedTheme(name) orelse {
@@ -434,10 +434,10 @@ fn resolveShipped(alloc: std.mem.Allocator, name: []const u8, terminal_light: bo
 }
 
 /// Whether a theme called `name` loads, from where startup and live updates
-/// look: a file under ~/.fx/themes, the themes of one enabled mod, or a
-/// named theme fx ships.
+/// look: a file under ~/.tx/themes, the themes of one enabled mod, or a
+/// named theme tx ships.
 pub const Check = union(enum) {
-    /// It loads for one mode at least; fx stands in for the other with its
+    /// It loads for one mode at least; tx stands in for the other with its
     /// own colors.
     loads,
     missing,
@@ -466,7 +466,7 @@ pub fn check(gpa: std.mem.Allocator, name: []const u8, terminal_light: bool) err
 
 const max_theme_name_bytes = 64;
 
-/// Whether `name` can name a theme file under ~/.fx/themes: 1 to 64 letters,
+/// Whether `name` can name a theme file under ~/.tx/themes: 1 to 64 letters,
 /// digits, `-`, `_`, or `.`, and not `.` or `..`.
 pub fn validThemeName(name: []const u8) bool {
     if (name.len == 0 or name.len > max_theme_name_bytes) return false;
@@ -544,7 +544,7 @@ fn readThemeFile(alloc: std.mem.Allocator, dir_path: []const u8, name: []const u
 }
 
 /// Parses a theme loaded as `name`. A theme without "name", such as a named
-/// theme fx ships, would keep its builtin base's name and pass for that
+/// theme tx ships, would keep its builtin base's name and pass for that
 /// builtin, so a light/dark flip would not retint its colors.
 fn parseNamed(alloc: std.mem.Allocator, bytes: []const u8, name: []const u8, options: shared_theme.ParseOptions) LoadError!shared_theme.Theme {
     var theme = try shared_theme.parse(alloc, bytes, options);

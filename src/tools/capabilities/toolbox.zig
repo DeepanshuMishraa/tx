@@ -1,11 +1,11 @@
 //! The `toolbox` tool: opens, runs, and searches what the toolbox menu lists
 //! (`src/core/tooling/toolbox.zig`).
 //!
-//! It never adds anything to the tools fx sends. What it opens comes back as
+//! It never adds anything to the tools tx sends. What it opens comes back as
 //! its result, at the end of the conversation, so every later request starts
 //! with exactly the bytes of the earlier ones (`tests/tla/toolbox/Toolbox.tla`
 //! ToolsFixed and PrefixStable). A run reaches the real MCP tool through the
-//! same permission check and call as a shell command's `fx mcp call`
+//! same permission check and call as a shell command's `tx mcp call`
 //! (`src/core/tooling/mcp_call_capability.zig`): the configured and saved
 //! rules, the prompt, and automatic review all see the real tool
 //! (RunNeedsAdmission). A run does not need an earlier open, so compaction
@@ -384,7 +384,7 @@ fn wholeWithArguments(arena: Allocator, page: []const u8) Allocator.Error!bool {
     return true;
 }
 
-/// A skill's instructions. A skill fx found and couldn't read, such as a
+/// A skill's instructions. A skill tx found and couldn't read, such as a
 /// name two skills share, says why; a name or location no skill has gets the
 /// menu's next step, by the name the model gave.
 fn openSkillOrNothing(ctx: tool_dispatch.DispatchContext, input: *const Input) tool_dispatch.DispatchError!tool_dispatch.ToolResult {
@@ -574,7 +574,7 @@ fn lookupError(ctx: tool_dispatch.DispatchContext, target: []const u8, err: anye
         error.Cancelled => error.Cancelled,
         else => tool_dispatch.failureWithScalar(
             ctx,
-            "fx couldn't look up {f} ({s}). Its MCP server may be starting, stopped, or signed out. Find it with toolbox search, or ask the user to check it with fx mcp.",
+            "tx couldn't look up {f} ({s}). Its MCP server may be starting, stopped, or signed out. Find it with toolbox search, or ask the user to check it with tx mcp.",
             .{ model_context_encoding.scalar(target), @errorName(err) },
         ),
     };
@@ -587,9 +587,9 @@ pub fn presentation(args: std.json.ObjectMap) ?tool_dispatch.CallPresentation {
     }
     if (args.get("run")) |value| if (value == .string) {
         // An MCP tool's row reads as a direct call of it does. A built-in
-        // tool's rows show the call fx runs for it instead
+        // tool's rows show the call tx runs for it instead
         // (`src/core/tooling/toolbox.zig` shownBuiltinRun), so "Running"
-        // names a tool fx doesn't hold.
+        // names a tool tx doesn't hold.
         const mcp = core_types.isMcpToolName(value.string);
         return .{
             .activity_kind = if (mcp) .mcp else .write,

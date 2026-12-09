@@ -31,8 +31,8 @@ pub const Decision = struct {
 pub fn reasonLine(arena: std.mem.Allocator, reason: ?Reason, placement: []const u8) std.mem.Allocator.Error!?[]u8 {
     const value = reason orelse return null;
     return switch (value) {
-        .floor => |folder| try fmt_rt.allocPrint(arena, "fx: ran isolated because of your folder rule for {s}", .{folder}),
-        .rule => |pattern| try fmt_rt.allocPrint(arena, "fx: ran on {s} because of your rule for {s}", .{ placement, pattern }),
+        .floor => |folder| try fmt_rt.allocPrint(arena, "tx: ran isolated because of your folder rule for {s}", .{folder}),
+        .rule => |pattern| try fmt_rt.allocPrint(arena, "tx: ran on {s} because of your rule for {s}", .{ placement, pattern }),
     };
 }
 
@@ -40,13 +40,13 @@ pub fn reasonLine(arena: std.mem.Allocator, reason: ?Reason, placement: []const 
 /// runner's N5 line, when it prints one, says whether the remote command was
 /// killed. The text lives in `arena`.
 pub fn timeoutLine(arena: std.mem.Allocator, timeout_ms: usize) std.mem.Allocator.Error![]u8 {
-    return fmt_rt.allocPrint(arena, "fx: timed out after {d} ms", .{timeout_ms});
+    return fmt_rt.allocPrint(arena, "tx: timed out after {d} ms", .{timeout_ms});
 }
 
 /// The host's line for a placed command that a force stop ended (spec N6). The remote
 /// command was not killed, so it may still run in the sandbox. The text lives in `arena`.
 pub fn forceStopLine(arena: std.mem.Allocator) std.mem.Allocator.Error![]u8 {
-    return arena.dupe(u8, "fx: force stop: the remote command may still run in the sandbox");
+    return arena.dupe(u8, "tx: force stop: the remote command may still run in the sandbox");
 }
 
 /// The target for `command` run in `workspace_root`, given the model's request.

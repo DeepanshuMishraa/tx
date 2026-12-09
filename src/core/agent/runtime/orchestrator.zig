@@ -6,8 +6,8 @@ const skill_contract = @import("../../skills/skill_contract.zig");
 const skill_invocation = @import("../../skills/skill_invocation.zig");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
-// libfx's kernel loads no skills; its hosts send skills as instructions and host tools.
-const skills_built = !build_options.libfx_kernel;
+// libtx's kernel loads no skills; its hosts send skills as instructions and host tools.
+const skills_built = !build_options.libtx_kernel;
 const agent_steps = @import("../../config/agent_steps.zig");
 const context_limits = @import("../../config/context_limits.zig");
 const model_capabilities = @import("../../config/model_capabilities.zig");
@@ -110,7 +110,7 @@ const http_error_detail_max_bytes: usize = 4096;
 const empty_reply_nudge_prompt =
     "Your last reply had no text and no tool call. Continue the task: call the next tool you need, or give your final answer.";
 
-// What the empty-reply notice says happens next: fx asks the model again, or
+// What the empty-reply notice says happens next: tx asks the model again, or
 // the turn has failed and the next step is the user's.
 const empty_reply_asking = "Asking it to continue.";
 const empty_reply_follow_up = "Continue with a follow-up prompt if needed.";
@@ -135,7 +135,7 @@ fn awaitHandoffMail(deps: *const AgentRuntimeDeps, turn_id: u64, step_ctx: Trace
     }
 }
 
-/// What fx shows for a reply that stopped for `other` with no text and no tool
+/// What tx shows for a reply that stopped for `other` with no text and no tool
 /// call: the provider's own reason when it sent one, then `next_step`.
 fn emptyReplyNotice(arena: Allocator, provider_reason: []const u8, next_step: []const u8) ![]const u8 {
     if (provider_reason.len == 0) return try arena.print("The model stopped without a reply (finish reason: other). {s}", .{next_step});
@@ -144,7 +144,7 @@ fn emptyReplyNotice(arena: Allocator, provider_reason: []const u8, next_step: []
 
 // Gemini ends a reply with MALFORMED_FUNCTION_CALL when it cannot write a
 // valid function call. The provider answered, so this is the model's output,
-// not a server failure: fx tells the model at once, with tools on, that the
+// not a server failure: tx tells the model at once, with tools on, that the
 // call could not be read and did not run. A second malformed reply in the same
 // step asks for smaller calls, and a third ends the turn
 // (`tests/tla/agent_runtime/MalformedToolCall.tla` EveryStallGetsFeedback,
@@ -152,34 +152,34 @@ fn emptyReplyNotice(arena: Allocator, provider_reason: []const u8, next_step: []
 const malformed_tool_call_max_feedbacks = 2;
 const malformed_tool_call_asking = "Asking it to try again.";
 
-/// What fx tells the model after its `attempt`-th malformed tool call in a
+/// What tx tells the model after its `attempt`-th malformed tool call in a
 /// step. `tool_name` is a registered tool the call named, or null.
 fn malformedToolCallFeedback(arena: Allocator, attempt: usize, tool_name: ?[]const u8) ![]const u8 {
     const call = if (tool_name) |name| try arena.print(" to {s}", .{name}) else "";
     if (attempt <= 1) return try arena.print(
-        "Your last tool call{s} could not be read: the provider reported {s}, and fx did not run it. Call the tool again with arguments that are valid JSON and match its schema, or answer in text.",
+        "Your last tool call{s} could not be read: the provider reported {s}, and tx did not run it. Call the tool again with arguments that are valid JSON and match its schema, or answer in text.",
         .{ call, types.malformed_function_call_reason },
     );
     return try arena.print(
-        "Your tool call{s} could not be read again ({s}), and fx did not run it. Long or deeply nested arguments often cause this: make smaller calls with short arguments, such as writing a large file in several steps, or answer in text.",
+        "Your tool call{s} could not be read again ({s}), and tx did not run it. Long or deeply nested arguments often cause this: make smaller calls with short arguments, such as writing a large file in several steps, or answer in text.",
         .{ call, types.malformed_function_call_reason },
     );
 }
 
-/// What fx shows when it asks the model again after a malformed tool call.
+/// What tx shows when it asks the model again after a malformed tool call.
 const malformed_tool_call_retry_notice = std.fmt.comptimePrint(
     "The model's tool call could not be read (provider reason: {s}). {s}",
     .{ types.malformed_function_call_reason, malformed_tool_call_asking },
 );
 
-/// What fx shows once the feedback is spent: the turn failed, and the next
+/// What tx shows once the feedback is spent: the turn failed, and the next
 /// step is the user's.
 const malformed_tool_call_failed_notice = std.fmt.comptimePrint(
     "The model's tool call could not be read {d} times in a row (provider reason: {s}). {s}",
     .{ malformed_tool_call_max_feedbacks + 1, types.malformed_function_call_reason, empty_reply_follow_up },
 );
 
-/// The tool a malformed reply's call named, when it is one fx knows; a name
+/// The tool a malformed reply's call named, when it is one tx knows; a name
 /// the provider made up stays out of the feedback.
 fn malformedCallToolName(registry: tool_dispatch.Registry, completion: types.ModelCompletion) ?[]const u8 {
     for (completion.tool_calls) |call| {
@@ -188,7 +188,7 @@ fn malformedCallToolName(registry: tool_dispatch.Registry, completion: types.Mod
     return null;
 }
 
-// A reply cut off at its output limit: fx runs the calls the provider
+// A reply cut off at its output limit: tx runs the calls the provider
 // finished, keeps text the reply wrote before any call, and tells the model in
 // the same turn what was cut, so it can go on with no one's help. The third
 // cut reply in a row ends the turn (`src/core/agent/runtime/output_limit.zig`,
@@ -201,7 +201,7 @@ const output_limit_continue_text =
 const output_limit_act_now =
     "Think less and take one small step now: one or two tool calls, or a short answer.";
 
-/// The output limit a step's request asks for: fx's raised limit after a cut
+/// The output limit a step's request asks for: tx's raised limit after a cut
 /// reply, or the model's own.
 fn stepOutputTokens(capabilities: model_capabilities.Capabilities, cut_reply_limit: ?u32) ?u32 {
     return cut_reply_limit orelse model_capabilities.requestOutputTokens(capabilities);
@@ -216,7 +216,7 @@ fn callsWord(count: usize) []const u8 {
     return if (count == 1) "call" else "calls";
 }
 
-/// What fx tells the model after a reply cut off at `limit`: it ran the
+/// What tx tells the model after a reply cut off at `limit`: it ran the
 /// reply's `ran` complete calls, and `cut` calls, the first to `cut_tool`,
 /// were cut off. `again` says the reply before it was cut too.
 fn outputLimitNote(arena: Allocator, limit: ?u32, ran: usize, cut: usize, cut_tool: ?[]const u8, again: bool) ![]const u8 {
@@ -224,20 +224,20 @@ fn outputLimitNote(arena: Allocator, limit: ?u32, ran: usize, cut: usize, cut_to
     const again_text = if (again) " again" else "";
     const to_tool = if (cut_tool) |name| try arena.print(" to {s}", .{name}) else "";
     if (ran == 0) return try arena.print(
-        "Your last reply reached {s}{s} before its tool call{s} was complete, so fx did not run it. {s}",
+        "Your last reply reached {s}{s} before its tool call{s} was complete, so tx did not run it. {s}",
         .{ reached, again_text, to_tool, output_limit_smaller_steps },
     );
     const lost = if (cut > 0)
-        try arena.print("The call{s} after them was cut off, and fx did not run it.", .{to_tool})
+        try arena.print("The call{s} after them was cut off, and tx did not run it.", .{to_tool})
     else
         "Anything the reply had after them is lost.";
     return try arena.print(
-        "Your last reply reached {s}{s} and was cut off. fx ran its {d} complete tool {s}, and the results are above. {s} {s}",
+        "Your last reply reached {s}{s} and was cut off. tx ran its {d} complete tool {s}, and the results are above. {s} {s}",
         .{ reached, again_text, ran, callsWord(ran), lost, output_limit_smaller_steps },
     );
 }
 
-/// What fx shows when it goes on after a cut reply: the raised limit the
+/// What tx shows when it goes on after a cut reply: the raised limit the
 /// next requests allow, if any, and whether the next step reasons at low
 /// effort.
 fn outputLimitNotice(arena: Allocator, limit: ?u32, ran: usize, raised: ?u32, low_effort: bool) ![]const u8 {
@@ -248,7 +248,7 @@ fn outputLimitNotice(arena: Allocator, limit: ?u32, ran: usize, raised: ?u32, lo
         .{ reached, if (low_effort) ", at low effort" else "", raise_text },
     );
     return try arena.print(
-        "The reply reached {s} and was cut off. fx ran its {d} complete tool {s} and asked the model to continue in smaller steps.{s}",
+        "The reply reached {s} and was cut off. tx ran its {d} complete tool {s} and asked the model to continue in smaller steps.{s}",
         .{ reached, ran, callsWord(ran), raise_text },
     );
 }
@@ -259,16 +259,16 @@ fn outputLimitEndNotice(arena: Allocator, limit: ?u32, cuts_in_a_row: usize, too
     const reached = try outputLimitName(arena, limit);
     const times = if (cuts_in_a_row > 1) try arena.print(" {d} times in a row", .{cuts_in_a_row}) else "";
     if (!tool_calls) return try arena.print(
-        "The reply reached {s}{s} before it was complete, so fx stopped the turn. {s}",
+        "The reply reached {s}{s} before it was complete, so tx stopped the turn. {s}",
         .{ reached, times, empty_reply_follow_up },
     );
     return try arena.print(
-        "The reply reached {s}{s} before its tool calls were complete, so fx did not run them. {s}",
+        "The reply reached {s}{s} before its tool calls were complete, so tx did not run them. {s}",
         .{ reached, times, empty_reply_follow_up },
     );
 }
 
-/// What fx tells the model after a reply cut off at `limit` before any tool
+/// What tx tells the model after a reply cut off at `limit` before any tool
 /// call: with `text`, its text stays above the note and the model goes on
 /// from there; without, it spent the limit thinking. `again` says the reply
 /// before it was cut too.
@@ -286,7 +286,7 @@ fn outputLimitTextNote(arena: Allocator, limit: ?u32, text: bool, again: bool) !
 }
 
 /// The text of replies cut off before any tool call, which a later reply
-/// completes. fx joins the parts, so the turn's final text, its saved turn,
+/// completes. tx joins the parts, so the turn's final text, its saved turn,
 /// and a subagent's report hold the whole answer once
 /// (`tests/tla/agent_runtime/OutputLimit.tla` AnswerHasEveryPart).
 const ContinuedAnswer = struct {
@@ -314,7 +314,7 @@ const ContinuedAnswer = struct {
     }
 
     /// Ends the answer at tool activity: its parts stay in the turn as
-    /// replies of their own, and fx stops joining them into the final text.
+    /// replies of their own, and tx stops joining them into the final text.
     fn endAtToolActivity(self: *ContinuedAnswer, reason: []const u8) void {
         if (self.suffix_start == null) return;
         debug_trace.logf("agent", "continued answer not joined: {s} ended it, so its {d} bytes stay replies of their own", .{ reason, self.text.items.len });
@@ -322,7 +322,7 @@ const ContinuedAnswer = struct {
     }
 
     /// The whole answer, ending with `last`, the reply that finishes it. The
-    /// parts' messages and fx's notes leave `suffix` when nothing came after
+    /// parts' messages and tx's notes leave `suffix` when nothing came after
     /// them, so the saved turn holds the answer once.
     fn finish(self: *ContinuedAnswer, arena: Allocator, last: []const u8, suffix: *std.ArrayList(ChatMessage)) ![]const u8 {
         defer self.forget();
@@ -332,7 +332,7 @@ const ContinuedAnswer = struct {
     }
 };
 
-/// What fx shows after a reply cut off before any tool call, as it asks the
+/// What tx shows after a reply cut off before any tool call, as it asks the
 /// model to go on.
 fn outputLimitTextNotice(arena: Allocator, limit: ?u32, text: bool, raised: ?u32, low_effort: bool) ![]const u8 {
     const reached = try outputLimitName(arena, limit);
@@ -347,11 +347,11 @@ fn outputLimitTextNotice(arena: Allocator, limit: ?u32, text: bool, raised: ?u32
     );
 }
 
-/// A cut reply's tool calls: those that are whole, which fx may run, and the
+/// A cut reply's tool calls: those that are whole, which tx may run, and the
 /// rest, which never run. A call is whole when its arguments are a JSON
-/// object fx can read and another call started after it, so the stream had
+/// object tx can read and another call started after it, so the stream had
 /// moved on before the cut. The call that started last may be the one the
-/// limit stopped, with arguments a layer before fx closed, and a call the
+/// limit stopped, with arguments a layer before tx closed, and a call the
 /// stream never showed starting has no place in that order, so neither runs
 /// (`tests/tla/agent_runtime/OutputLimit.tla` CutCallNeverRuns). `cut` counts
 /// the listed calls that are not whole and the streamed starts no call
@@ -452,7 +452,7 @@ fn appendContinuationPrompt(
     try within_turn_suffix.append(arena, .{ .role = .user, .content = prompt, .recovery_prompt = true });
 }
 
-/// The text of the turn's one fx-own message after the prompt: the hook context, then the PostModelSwitch
+/// The text of the turn's one tx-own message after the prompt: the hook context, then the PostModelSwitch
 /// notes, joined by a blank line. Null when neither has text.
 fn turnStartContext(arena: Allocator, context: ?[]const u8, notes: ?[]const u8) !?[]const u8 {
     const first = context orelse return notes;
@@ -725,7 +725,7 @@ const StepCancel = struct {
     /// Ends the step's request as cancelled before its reply came, and each
     /// call it shows as waiting to start, and returns the text it wrote, in
     /// this attempt or an earlier one cut off before it
-    /// (`beginRecoveryAttempt`), or before fx last closed.
+    /// (`beginRecoveryAttempt`), or before tx last closed.
     fn stopRequest(
         self: *const StepCancel,
         request_recovery: *runtime_request_recovery.RequestRecovery,
@@ -2094,15 +2094,15 @@ fn prepareAvailabilityTerminal(
     };
 }
 
-/// The call a `toolbox {run}` carries, which fx prepares, admits, and runs as
+/// The call a `toolbox {run}` carries, which tx prepares, admits, and runs as
 /// the agent's own direct call of it, so a run meets every check a direct
 /// call does (`tests/tla/toolbox/Toolbox.tla` RunNeedsAdmission): the call of
 /// `run` with the toolbox call's id and its `arguments`, whose result goes
 /// back under toolbox (`ToolCall.carried_by`). An MCP tool the request didn't
 /// send is admitted for this step only, in `advertised_tools` and
-/// `advertised_names`, and never joins the tools fx sends (ToolsFixed). Null
+/// `advertised_names`, and never joins the tools tx sends (ToolsFixed). Null
 /// when the call isn't a valid toolbox run, or names toolbox itself, a host's
-/// own tool, or nothing fx can find now; that call stays a toolbox run, whose
+/// own tool, or nothing tx can find now; that call stays a toolbox run, whose
 /// result says why.
 fn toolboxRunSubject(
     deps: *const AgentRuntimeDeps,
@@ -2146,7 +2146,7 @@ fn toolboxRunSubject(
     return subject;
 }
 
-/// The call fx admits for a toolbox call: the one a run carries
+/// The call tx admits for a toolbox call: the one a run carries
 /// (`toolboxRunSubject`), or an open or search marked with what it stands
 /// for (`ToolCall.toolbox_lookup`), so the permission rules and a subagent's
 /// profile decide it as the tool it replaced. Null for any other call.
@@ -3219,7 +3219,7 @@ pub const CommonStopState = struct {
     user_stop_done: bool = false,
 };
 
-/// Whether no Stop check is still to run for this reply: neither fx's own nor the user's hooks.
+/// Whether no Stop check is still to run for this reply: neither tx's own nor the user's hooks.
 fn stopGateClosed(
     lifecycle: LifecycleContext,
     stop_state: *const CommonStopState,
@@ -3379,11 +3379,11 @@ noinline fn effectiveRecoveryToolEvidence(
     return if (observed == .none) preserved else observed;
 }
 
-/// The tool evidence a settled attempt leaves. fx runs a completion's local
+/// The tool evidence a settled attempt leaves. tx runs a completion's local
 /// calls only when it settles as completed, so an attempt that broke off or
 /// ended in a provider error never ran them. A completed attempt keeps
 /// `effectiveRecoveryToolEvidence`: its calls run next, and one may start
-/// before fx saves its intent. A call the provider runs itself may have run
+/// before tx saves its intent. A call the provider runs itself may have run
 /// either way, but when each one only reads, as a search does, running it
 /// again is safe (`tests/tla/agent_runtime/MalformedToolCall.tla`
 /// SearchKeepsTools). A stream that threw has no completion.
@@ -3885,7 +3885,7 @@ fn canStopForRestart(
 }
 
 /// Stops the turn between steps for its host, once its request's clean
-/// record is saved: marked clean, as a closing fx saves it, so the next
+/// record is saved: marked clean, as a closing tx saves it, so the next
 /// launch resumes it without counting a death, and the session marks the turn
 /// as yielded, so the launch continues it as the same turn
 /// (`tests/tla/recovery/Resume.tla` Hold, NoFalseCrash).
@@ -3921,7 +3921,7 @@ fn yieldTurn(
 }
 
 /// Holds a turn that stopped for its host's restart until the restart
-/// goes ahead or is cancelled. A host with no hold, such as libfx or
+/// goes ahead or is cancelled. A host with no hold, such as libtx or
 /// ACP, stops the turn at once. No WebAssembly host restarts itself, so
 /// those builds leave the hold and its cancel out
 /// (`sdk/tests/package-size-ceilings.json`).
@@ -4051,7 +4051,7 @@ fn noteSettledCall(
 ///   its request is try N, made by the module on its own, with the status
 ///   row's cause (`recovery.automaticRetryCause`); otherwise it is an error.
 ///
-/// The session log never rewrites a record, and fx saves a failed call
+/// The session log never rewrites a record, and tx saves a failed call
 /// before it knows what comes next. So the write before the send that
 /// retries it keeps N and the cause beside the module's record (an
 /// `own_resend` item), and that send's first record keeps them too
@@ -4098,7 +4098,7 @@ const CallRows = struct {
     }
 
     /// Marks the failed call with the try that sends its request again, if
-    /// fx made it on its own, and the status row's cause for it, and shows
+    /// tx made it on its own, and the status row's cause for it, and shows
     /// it unless `held` still keeps it.
     fn settle(self: *CallRows, next: ?types.OwnResend) void {
         if (self.in_held) if (self.held.*) |*held| markRetry(held, next);
@@ -4372,7 +4372,7 @@ fn discardCompletionProse(
     completed.completion.provider_state_json = if (selected) |value| value.parts_json else null;
 }
 
-/// A request that resumes the one a previous fx process left unfinished, as
+/// A request that resumes the one a previous tx process left unfinished, as
 /// opposed to a turn that continues a yielded one. A resume's prompt is the
 /// resume prompt, so the prompt tells a yielded resume apart.
 fn isResumedRequest(job: QueuedPrompt) bool {
@@ -4390,7 +4390,7 @@ fn sentHistory(job: QueuedPrompt) []const HistoryTurn {
 /// On a model that takes effort changes as messages, it names the session's
 /// first effort, the one a provider block saves as `reasoning_anchor`, even
 /// when the step names another: a lower-effort resend after a cut reply
-/// (FXC-1415), or a resend without the updates a fallback refused (D106).
+///, or a resend without the updates a fallback refused (D106).
 /// After such a refusal it sends no updates, as the compaction's own resend
 /// does (`text_completion.zig` compactWithProvider).
 fn compactionRequestOptions(
@@ -4425,20 +4425,20 @@ const RouteBinds = struct {
     }
 };
 
-/// The model whose reasoning `provider`'s route binds in a raw turn fx's own
+/// The model whose reasoning `provider`'s route binds in a raw turn tx's own
 /// summary kept in `history`, or null. A compaction of such a history
 /// summarizes every turn (`compactor.Request.fold_every_turn`), whether the
 /// next turn or `/compact` starts it.
 pub fn keptReasoningToRefold(arena: Allocator, provider: agent_stream_provider.Provider, history: []const types.HistoryTurn) !?[]const u8 {
     const model = (try compactor.keptReasoningToRefold(arena, history, RouteBinds{ .provider = provider })) orelse return null;
-    compactor.traceLog(false, "kept turns after fx's summary hold reasoning that model={f} binds; fx compacts them first", .{text_utils.terminalSafe(model)});
+    compactor.traceLog(false, "kept turns after tx's summary hold reasoning that model={f} binds; tx compacts them first", .{text_utils.terminalSafe(model)});
     return model;
 }
 
 /// Says why a turn ends before its first request: a PreCompact hook stopped
 /// the summary that the session's kept turns need before `model` can
 /// continue. Without it the request sends kept reasoning the model refuses
-/// after fx's old summary, and no reasoning is dropped to get around that.
+/// after tx's old summary, and no reasoning is dropped to get around that.
 /// `model` comes from the saved session, so it is shown terminal-safe
 /// (R4.6). The reason is the turn's failure text, which ACP sends as an agent
 /// message (`tests/tla/acp/AcpNotices.tla` NoTurnEndingNotice).
@@ -4451,11 +4451,11 @@ fn reportBlockedRefold(deps: *const AgentRuntimeDeps, arena: Allocator, model: [
 }
 
 /// The turn's failure text for a refold a PreCompact hook stopped. A changed hook did not run, so it did not
-/// block the summary: fx stopped it. `model` is shown terminal-safe. Allocated with `arena`.
+/// block the summary: tx stopped it. `model` is shown terminal-safe. Allocated with `arena`.
 fn blockedRefoldReason(arena: Allocator, model: []const u8, stopped_by_changed_hook: bool) ![]u8 {
     const shown = text_utils.terminalSafe(model);
     if (stopped_by_changed_hook) {
-        return arena.print("This session needs a new summary before {f} can continue; fx stopped it because a PreCompact hook changed since you trusted this folder.", .{shown});
+        return arena.print("This session needs a new summary before {f} can continue; tx stopped it because a PreCompact hook changed since you trusted this folder.", .{shown});
     }
     return arena.print("This session needs a new summary before {f} can continue; a PreCompact hook blocked it.", .{shown});
 }
@@ -4514,9 +4514,9 @@ fn failureHttpStatus(kind: agent_stream_provider.FailureKind) std.http.Status {
 }
 
 /// The failure kind an HTTP error that needs the user reports, or null when
-/// fx keeps its own handling, which ends the turn. Only a host that can ask
+/// tx keeps its own handling, which ends the turn. Only a host that can ask
 /// the user calls this. A context overflow that reaches it already went
-/// through fx's compaction.
+/// through tx's compaction.
 fn needsUserFailureKind(
     alloc: Allocator,
     failure: agent_stream_provider.Failure,
@@ -4532,7 +4532,7 @@ fn needsUserFailureKind(
     if (agent_stream_provider.isContextOverflow(failure)) return .too_long;
     return switch (failure.kind) {
         .invalid_request, .forbidden, .request_too_large, .provider_error => .rejected,
-        // fx tried to refresh the credential once, and the refresh failed:
+        // tx tried to refresh the credential once, and the refresh failed:
         // a refresh that worked waits and resends as `refused` before this.
         // A source that /login repairs waits for the user to sign in; any
         // other keeps its notice.
@@ -4542,26 +4542,26 @@ fn needsUserFailureKind(
     };
 }
 
-/// Whether the request uses an fx login on AI Gateway. Only such a login
+/// Whether the request uses a tx login on AI Gateway. Only such a login
 /// retries a 401 that follows a refresh that worked, since the refresh proved
-/// the login good and the refusal is the gateway's (vercel-labs/fx#1858), and
+/// the login good and the refusal is the gateway's, and
 /// only its sign-in wait shows the provider's reason, which the gateway
 /// builtin masks. A ChatGPT or Grok subscription signs in again as before.
 fn gatewayLogin(credential_source: ?types.CredentialSource) bool {
     const source = credential_source orelse return false;
-    return source == .fx_login;
+    return source == .tx_login;
 }
 
-/// Whether `/login` repairs the source, so fx can open it on its own.
+/// Whether `/login` repairs the source, so tx can open it on its own.
 fn signInRepairs(credential_source: ?types.CredentialSource) bool {
     const source = credential_source orelse return false;
     return switch (source) {
-        .fx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => true,
+        .tx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => true,
         .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => false,
     };
 }
 
-/// The provider's HTTP error detail, clipped, as fx shows it.
+/// The provider's HTTP error detail, clipped, as tx shows it.
 fn httpFailureDetail(
     arena: Allocator,
     failure: agent_stream_provider.Failure,
@@ -4608,7 +4608,7 @@ fn pushWaitingHttpFailureReason(
 }
 
 /// Names the Vercel team a refused login was sent for, and how to choose
-/// another. fx resends with the same team, so a team the gateway refuses
+/// another. tx resends with the same team, so a team the gateway refuses
 /// fails on every resend, and the user cannot switch teams while the request
 /// waits.
 fn pushRefusedTeamHint(deps: *const AgentRuntimeDeps, arena: Allocator, job: QueuedPrompt) !void {
@@ -4617,11 +4617,11 @@ fn pushRefusedTeamHint(deps: *const AgentRuntimeDeps, arena: Allocator, job: Que
     // name reaches the terminal.
     const message = if (types.displayGatewayTeam(job.gateway_team_label, job.gateway_team)) |team|
         try arena.print(
-            "fx sent this request for the Vercel team {s}.\n└ Wrong team? Press Esc twice, run /login, choose another team, and send it again.",
+            "tx sent this request for the Vercel team {s}.\n└ Wrong team? Press Esc twice, run /login, choose another team, and send it again.",
             .{team},
         )
     else
-        "fx sent this request for this login's Vercel team.\n└ Wrong team? Press Esc twice, run /login, choose another team, and send it again.";
+        "tx sent this request for this login's Vercel team.\n└ Wrong team? Press Esc twice, run /login, choose another team, and send it again.";
     try deps.pushWarningNotice(message);
 }
 
@@ -4675,7 +4675,7 @@ fn waitForUser(
         .kind = kind,
         .retry_after_ms = if (kind == .daily_limit) retryAfterMs(failure.retry_after_seconds) else null,
     });
-    // fx compacts a request that is too long before it reports one, so the
+    // tx compacts a request that is too long before it reports one, so the
     // module's compacted send would repeat the same request. That send fails
     // the same way without going out, and the module asks the user.
     if (send) |pending| if (kind == .too_long and pending.compact_first) {
@@ -4842,7 +4842,7 @@ fn holdImagesToBlocks(
     return rebuilt;
 }
 
-/// fx never asks a model to extend an assistant message, and models without
+/// tx never asks a model to extend an assistant message, and models without
 /// prefill support reject that shape. Returns `source` unchanged, or an
 /// `arena` copy ending with a host continuation when history projection left
 /// the conversation on an assistant message.
@@ -4933,7 +4933,7 @@ noinline fn settle_deferred_tool_starts(
     };
 }
 
-/// A recovered step whose response still failed ends with fx's terminal
+/// A recovered step whose response still failed ends with tx's terminal
 /// status in place of the module's.
 fn pushTerminalAutoRetryStatusIfNeeded(
     request: *runtime_request_recovery.RequestRecovery,
@@ -5039,7 +5039,7 @@ fn loadJobCredential(
 }
 
 /// A request that waits for a sign-in asks the host about once a second for a
-/// stored login other than the one the provider refused: another fx process
+/// stored login other than the one the provider refused: another tx process
 /// that signs in saves one, and the request then resends with it instead of
 /// waiting for its own sign-in or its next try (`tests/e2e/tui-auth-source-selection.test.ts`
 /// "a sign-in finished in one session continues another session waiting for it").
@@ -5171,7 +5171,7 @@ fn pushTerminalProviderFailureStatus(
 }
 
 /// A resend that had to reconcile uncertain tool evidence returned another
-/// tool call. fx cannot prove the earlier call didn't run, so the turn stops
+/// tool call. tx cannot prove the earlier call didn't run, so the turn stops
 /// with its checkpoint kept for the user to inspect, as before; only the
 /// automatic recovery around it changed.
 fn finishUncertainToolReview(
@@ -5245,7 +5245,7 @@ fn restorePromptAfterTerminalFailure(
 /// Whether a turn that a failure ends with nothing else to save ends in the
 /// log as failed, with the user's message: some of it reached the log, and
 /// left open, a later launch would call it interrupted and send it again
-/// (`tests/tla/recovery/Resume.tla` EndFail). A request fx closed for a
+/// (`tests/tla/recovery/Resume.tla` EndFail). A request tx closed for a
 /// closed window keeps its turn open with a clean record for the next
 /// launch to resume (Close).
 fn endsSavedTurnAsFailed(finalization: *const TurnFinalizationGuard, request_closed: bool) bool {
@@ -5268,7 +5268,7 @@ fn errorAfterFailedFinish(deps: *const AgentRuntimeDeps, ctx: TraceContext, err:
     return finish_err;
 }
 
-/// Whether a failed write, or one another fx now owns, is why the turn
+/// Whether a failed write, or one another tx now owns, is why the turn
 /// ended, so another write to end it cannot land either.
 pub fn sessionWriteFailure(err: anyerror) bool {
     return switch (err) {
@@ -5297,7 +5297,7 @@ fn clearRecoveryCheckpoint(deps: *const AgentRuntimeDeps, comptime why: []const 
 /// Ends a cancelled turn as interrupted. Committing that turn also closes its
 /// durable checkpoint, so the checkpoint is cleared only when no commit follows:
 /// the turn was already saved, or saving it failed after it started. A clear
-/// before the commit would end the turn twice in a libfx journal and drop the
+/// before the commit would end the turn twice in a libtx journal and drop the
 /// turn id a host uses to skip a retried prompt.
 fn persistCancelledTurn(
     deps: *const AgentRuntimeDeps,
@@ -5342,17 +5342,17 @@ fn persistCancelledTurn(
     };
 }
 
-/// Test-only, from the environment: with `FX_TEST_CANCEL_END_HELD` and
-/// `FX_TEST_CANCEL_END_RELEASE` set, a cancelled turn writes the held marker
+/// Test-only, from the environment: with `TX_TEST_CANCEL_END_HELD` and
+/// `TX_TEST_CANCEL_END_RELEASE` set, a cancelled turn writes the held marker
 /// before it saves its own end and waits until the release file exists, for
-/// at most a minute. A test then ends fx after the turn's cancel mark and
-/// before its end (`tests/tla/drivers/acp_eof/cancel_mark.test.ts`). libfx
+/// at most a minute. A test then ends tx after the turn's cancel mark and
+/// before its end (`tests/tla/drivers/acp_eof/cancel_mark.test.ts`). libtx
 /// and the unit tests leave it out, and a build without the controls reads
 /// one variable.
 fn holdBeforeCancelEnd() void {
-    if (comptime build_options.libfx or builtin.is_test) return;
-    const held = io_mod.getenvAbsolutePath("FX_TEST_CANCEL_END_HELD") orelse return;
-    const release = io_mod.getenvAbsolutePath("FX_TEST_CANCEL_END_RELEASE") orelse return;
+    if (comptime build_options.libtx or builtin.is_test) return;
+    const held = io_mod.getenvAbsolutePath("TX_TEST_CANCEL_END_HELD") orelse return;
+    const release = io_mod.getenvAbsolutePath("TX_TEST_CANCEL_END_RELEASE") orelse return;
     hold_marker.write(held, "cancel_end_held") catch return;
     const deadline = io_mod.milliTimestamp() + 60 * std.time.ms_per_s;
     while (!test_markers.pathExists(release) and io_mod.milliTimestamp() < deadline) io_mod.sleep(std.time.ns_per_ms);
@@ -5665,7 +5665,7 @@ const PreparedSkills = struct {
 /// turn's first boundary, after any note already there. The turn saves the
 /// note as sent, so every later request sends the same message (D95). A turn
 /// recovered from its checkpoint already holds the note and keeps it as it
-/// is; the short note an older fx saved there gets the full text back.
+/// is; the short note an older tx saved there gets the full text back.
 /// Returns the note's index.
 fn carryExplicitSkill(
     arena: Allocator,
@@ -5953,7 +5953,7 @@ fn processQueuedPromptInner(
 
     // The turn's user hooks. SessionStart and SubagentStart run once per session, before the turn's first
     // request. A person's prompt goes through UserPromptSubmit before the skills and the model read it.
-    // Fx's own turns (subagent, mail, recovery) are not asked. No cancel flag: a cancelled run starts no
+    // Tx's own turns (subagent, mail, recovery) are not asked. No cancel flag: a cancelled run starts no
     // hook, so a block would pass unchecked, and a session start lost to a cancel would never run again.
     var turn_hooks = runtime_user_hooks.TurnHooks.init(lifecycle, deps, turn_id, null);
     turn_hooks.mode = permissionModeForAction(job.permission_mode, snapshotRootPermissionMode(deps), null);
@@ -6153,7 +6153,7 @@ fn processQueuedPromptInner(
     }
     const active_history = job.history;
     const history_trace = try HistoryProjectionTrace.begin(arena, finish_trace.ctx, active_history, stable_prefix.items.len);
-    // A resumed request continues the turn fx stopped, so the stopped turn is
+    // A resumed request continues the turn tx stopped, so the stopped turn is
     // projected without its abort note, as a steering continuation is, and
     // superseded resumes are dropped. A turn that continues a stopped one
     // projects its history as that turn did, so it is a resumed request when
@@ -6218,7 +6218,7 @@ fn processQueuedPromptInner(
             finalization.effort_update = decision.update;
         }
     }
-    // Hook context and PostModelSwitch notes reach the model as one fx-own message after the prompt, saved as
+    // Hook context and PostModelSwitch notes reach the model as one tx-own message after the prompt, saved as
     // steering at this boundary so the next request starts with it.
     if (try turnStartContext(arena, prompt_context, turn_hooks.takeSessionNotes(arena))) |text| {
         try within_turn_suffix.append(arena, .{ .role = .user, .content = text, .recovery_prompt = true });
@@ -6381,7 +6381,7 @@ fn appendAuthorizedVisionAttemptIds(
 ) !bool {
     if (!std.mem.eql(u8, call.name, "vision") or
         call.argument_integrity != .valid or
-        call.provenance != .fx_local)
+        call.provenance != .tx_local)
     {
         return false;
     }
@@ -6581,7 +6581,7 @@ const CatalogDownLines = struct {
     }
 };
 
-/// The lines that tell the user what a down model catalog held back. When fx
+/// The lines that tell the user what a down model catalog held back. When tx
 /// could not connect to the catalog at all, one line names the connection
 /// first, since the same fault usually blocks the model request too. Any other
 /// failure keeps one line for each thing held back. Lines are static or live
@@ -6600,7 +6600,7 @@ fn catalogDownNotice(arena: Allocator, notice: CatalogDownNotice) Allocator.Erro
         else
             return lines;
         lines.append(try arena.print(
-            "fx couldn't connect to {s} to load the model catalog, so {s} until it loads. Check your network connection or firewall.",
+            "tx couldn't connect to {s} to load the model catalog, so {s} until it loads. Check your network connection or firewall.",
             .{ notice.service, held_back },
         ));
         return lines;
@@ -6627,9 +6627,9 @@ fn withheldImageSubject(chosen: image_route.Decision) ?[]const u8 {
 fn catalogDownImageText(chosen: image_route.Decision) []const u8 {
     const tools = chosen.tool_images == .withheld_unknown;
     const earlier = chosen.earlier_images == .withheld_unknown;
-    if (earlier and tools) return "Earlier images and images from tools aren't reaching the model right now because image support couldn't be confirmed (model catalog unavailable). fx will retry automatically as the catalog recovers.";
-    if (earlier) return "Earlier images aren't reaching the model right now because image support couldn't be confirmed (model catalog unavailable). fx will retry automatically as the catalog recovers.";
-    return "Images from tools aren't reaching the model right now because image support couldn't be confirmed (model catalog unavailable). fx will retry automatically as the catalog recovers.";
+    if (earlier and tools) return "Earlier images and images from tools aren't reaching the model right now because image support couldn't be confirmed (model catalog unavailable). tx will retry automatically as the catalog recovers.";
+    if (earlier) return "Earlier images aren't reaching the model right now because image support couldn't be confirmed (model catalog unavailable). tx will retry automatically as the catalog recovers.";
+    return "Images from tools aren't reaching the model right now because image support couldn't be confirmed (model catalog unavailable). tx will retry automatically as the catalog recovers.";
 }
 
 /// The line that names a failed catalog connection before a turn fails
@@ -6638,7 +6638,7 @@ fn catalogDownImageText(chosen: image_route.Decision) []const u8 {
 fn catalogUnreachableImageLine(arena: Allocator, failure: ?model_catalog.FailureCategory, service: []const u8) Allocator.Error!?[]const u8 {
     if (failure != .transport) return null;
     return try arena.print(
-        "fx couldn't connect to {s} to load the model catalog, so it couldn't confirm that this model accepts images. Check your network connection or firewall.",
+        "tx couldn't connect to {s} to load the model catalog, so it couldn't confirm that this model accepts images. Check your network connection or firewall.",
         .{service},
     );
 }
@@ -6750,7 +6750,7 @@ pub const ContextCompactionRequest = struct {
     operation_id: ?compaction_activity.OperationId = null,
     activity_origin: compaction_activity.Origin,
     failure_provenance: ?*?compaction_activity.ErrorProvenance = null,
-    /// Runs once fx-compactor has chosen what to compact, before anything is
+    /// Runs once tx-compactor has chosen what to compact, before anything is
     /// sent.
     before_summary: ?BeforeSummary = null,
     compactor: compactor.Request,
@@ -6764,7 +6764,7 @@ pub const BeforeSummary = struct {
 };
 
 /// The sizes compaction works with for `model`, including what `agent`
-/// measured of its recent requests: their fixed part, and how far fx's token
+/// measured of its recent requests: their fixed part, and how far tx's token
 /// estimate ran from the provider's count.
 pub fn compactionSize(agent: *const runtime_agent.Agent, capabilities: model_capabilities.Capabilities, percent: u8, model: []const u8) compactor.Size {
     var size = compactor.Size.of(capabilities, percent);
@@ -6779,7 +6779,7 @@ pub fn compactionSize(agent: *const runtime_agent.Agent, capabilities: model_cap
 }
 
 /// The one way context gets compacted: manual, automatic and provider-overflow
-/// compaction all come here. fx-compactor turns the raw conversation into a
+/// compaction all come here. tx-compactor turns the raw conversation into a
 /// checkpoint; this saves it and reports progress. Null when there was
 /// nothing to compact. `alloc` owns the result, and may be the turn's arena;
 /// `work` gives back what is freed with it, as `compactor.compact` needs.
@@ -6855,7 +6855,7 @@ fn compactWithProgress(
     return result;
 }
 
-/// Shows compaction progress. The activity starts once fx-compactor has chosen
+/// Shows compaction progress. The activity starts once tx-compactor has chosen
 /// what to compact, unless the caller started it already.
 const CompactionProgress = struct {
     deps: *const AgentRuntimeDeps,
@@ -7135,7 +7135,7 @@ fn processQueuedPromptLoop(
     // so its size can be checked against the room compaction had.
     var trace_count_after_compaction = false;
     var compaction_history = job.history;
-    // A session saved with raw turns after fx's own summary whose reasoning
+    // A session saved with raw turns after tx's own summary whose reasoning
     // the route binds compacts them all before its first request
     // (`tests/tla/compaction/ProviderCompaction.tla` Refold).
     var refold_kept = try keptReasoningToRefold(arena, deps.agent_stream_provider, compaction_history);
@@ -7240,7 +7240,7 @@ fn processQueuedPromptLoop(
     // finishes the answer completes.
     var continued_answer: ContinuedAnswer = .{};
     // The higher output limit for the rest of the turn after a reply was cut.
-    // fx raises it at most once in a turn.
+    // tx raises it at most once in a turn.
     var cut_reply_output_tokens: ?u32 = null;
     var cut_reply_raise_spent = false;
     var last_step_ctx = finish_trace.ctx;
@@ -7578,7 +7578,7 @@ fn processQueuedPromptLoop(
         // This step's model request, recovered by `src/core/recovery/`: it
         // decides when to resend after a transient failure, and the status
         // line says so. Prefill, language, image-size, and overflow retries
-        // stay fx's own and resend inside the same module send.
+        // stay tx's own and resend inside the same module send.
         var request_recovery = runtime_request_recovery.RequestRecovery.init(deps, config.cancel_flag, step_ctx);
         request_recovery.continue_flag = config.recovery_continue_flag;
         request_recovery.sign_in_closed_flag = config.recovery_sign_in_closed_flag;
@@ -7586,7 +7586,7 @@ fn processQueuedPromptLoop(
         request_recovery.failure_noted = call_rows.hook();
         if (config.recovery_retry_budget_exhausted) |out| out.* = false;
         step_scope.request_recovery = &request_recovery;
-        // The turn's first request resumes the one a previous fx process left
+        // The turn's first request resumes the one a previous tx process left
         // unfinished, unless steering took the earlier run's place.
         // The turn passed the crash-loop guard as it started, so this start
         // never stops for it.
@@ -7746,7 +7746,7 @@ fn processQueuedPromptLoop(
                     // The host's error says the image was not sent. A fresh
                     // reading, since resolving capabilities may have made the
                     // first catalog request, says first when the cause is a
-                    // connection fx could not make.
+                    // connection tx could not make.
                     const failure = if (deps.model_catalog_failure) |catalog_failure| catalog_failure(deps.ctx) else null;
                     if (try catalogUnreachableImageLine(overlay_arena, failure, model_catalog.serviceName(job.provider))) |line| {
                         try deps.push_text(deps.ctx, .{ .turn_failure = line });
@@ -8145,7 +8145,7 @@ fn processQueuedPromptLoop(
                             .cancel_flag = config.cancel_flag,
                             .trace_ctx = step_ctx,
                             .runtime_context = try runtimeContextTexts(arena, runtime_context.messages()),
-                            // fx's summary starts a new prefix; a turn that sent
+                            // tx's summary starts a new prefix; a turn that sent
                             // an earlier turn's copy sends the current one after
                             // it, saved with the summary, unless a kept turn
                             // holds its own copy (D94).
@@ -8210,7 +8210,7 @@ fn processQueuedPromptLoop(
                         @memcpy(next_history[1..], outcome.retained_history);
                         // The rest of the turn sends the checkpoint as every
                         // later turn will: a provider's block to the model that
-                        // wrote it, fx's text otherwise, then the kept turns.
+                        // wrote it, tx's text otherwise, then the kept turns.
                         var compacted_messages: std.ArrayList(ChatMessage) = .empty;
                         try session_runtime.appendHistoryChatMessages(arena, &compacted_messages, next_history);
                         try projectEmptyHistoryReplay(arena, deps.agent_stream_provider, .{ .provider = job.provider, .model = gateway_model }, compacted_messages.items);
@@ -8329,7 +8329,7 @@ fn processQueuedPromptLoop(
                 // No write goes before this send, so its record goes now.
                 request_recovery.flushRecord();
             }
-            // The write just made keeps the try of a resend of fx's own, so
+            // The write just made keeps the try of a resend of tx's own, so
             // the failed call before it shows now and a death from here on
             // leaves the same row after a resume.
             call_rows.beginSend(&request_recovery);
@@ -8377,7 +8377,7 @@ fn processQueuedPromptLoop(
                             !auth_retry_used and
                             !assistant_prefill_recovery_used;
                         if (!first_attempt) {
-                            // As below: the close for the restart was not fx's
+                            // As below: the close for the restart was not tx's
                             // exit, so the cancel ends the request as it ends any other.
                             request_recovery.reopenToCancel();
                             switch (try step_cancel.end(try step_cancel.stopRequest(&request_recovery, &stream_ctx), .turn)) {
@@ -8402,7 +8402,7 @@ fn processQueuedPromptLoop(
                             try request_recovery.reopenForRebuild();
                             continue;
                         }
-                        // The close for the restart was not fx's exit, so
+                        // The close for the restart was not tx's exit, so
                         // the cancel ends the request as it ends any other.
                         request_recovery.reopenToCancel();
                         try step_cancel.interrupt(try step_cancel.stopRequest(&request_recovery, &stream_ctx), .turn);
@@ -9031,7 +9031,7 @@ fn processQueuedPromptLoop(
                 debug_trace.logf("recovery", "effort update refusal kept count={d} reason=the recovery module sends no request without them", .{sent_effort_updates});
             };
 
-            // fx refreshed the login after a 401, or took the one another fx
+            // tx refreshed the login after a 401, or took the one another tx
             // had saved, and the gateway refused that one too. A sign-in
             // would not help, so on a host that can ask, the request waits
             // and resends as for a 5xx, showing the gateway's reason once.
@@ -9051,7 +9051,7 @@ fn processQueuedPromptLoop(
                 if (try request_recovery.waitForSend() != null) {
                     stream_result.deinit(arena);
                     stream_result_set = false;
-                    // Another fx process may have saved a newer login.
+                    // Another tx process may have saved a newer login.
                     credential_reload_pending = true;
                     // The resend's own 401 refreshes the login again, so a
                     // login whose refresh stops working waits for a sign-in
@@ -9083,11 +9083,11 @@ fn processQueuedPromptLoop(
                     http_failure_notice_shown = true;
                 }
                 if (needsUserFailureKind(arena, failure, job.credential_source)) |kind| {
-                    // The provider's reason stays visible while fx waits, and
+                    // The provider's reason stays visible while tx waits, and
                     // after Esc, so the user knows what to change. A wait for
-                    // a sign-in resends now and then; for an fx login it shows
+                    // a sign-in resends now and then; for a tx login it shows
                     // the gateway's reason once, and for another provider
-                    // none, as on main, since fx opens the sign-in.
+                    // none, as on main, since tx opens the sign-in.
                     if (kind != .sign_in or (gatewayLogin(job.credential_source) and !auth_reason_shown)) {
                         try pushWaitingHttpFailureReason(deps, arena, failure, job, request_capabilities);
                         http_failure_notice_shown = true;
@@ -9548,7 +9548,7 @@ fn processQueuedPromptLoop(
             }
 
             // Only a complete response finishes the request; the terminal
-            // outcomes after the loop keep fx's handling.
+            // outcomes after the loop keep tx's handling.
             if (streamSucceeded(stream_result) and
                 (settled_disposition == .completed or settled_disposition == .length_limited))
             {
@@ -9821,7 +9821,7 @@ fn processQueuedPromptLoop(
                 },
                 .reject_malformed_identity => |failure| {
                     try stream_ctx.provisional_statuses.finishRejectedCompletions(deps, arena, turn_id, completion.tool_calls, advertised_dynamic_tool_names);
-                    debug_trace.eventf("agent", "authoritative_tool_admission_rejected", step_ctx, "failure={s} provenance=fx_local", .{@tagName(failure)});
+                    debug_trace.eventf("agent", "authoritative_tool_admission_rejected", step_ctx, "failure={s} provenance=tx_local", .{@tagName(failure)});
                     finish_trace.finish("malformed_tool_identity");
                     return error.MalformedAuthoritativeToolIdentity;
                 },
@@ -9910,7 +9910,7 @@ fn processQueuedPromptLoop(
                     .saw_tool_start = stream_ctx.saw_tool_start,
                     .saw_visible_text_after_tool_start = stream_ctx.saw_visible_text_after_tool_start,
                     // A cut reply runs only its complete calls, and only
-                    // when fx runs them, so only a question among those shows.
+                    // when tx runs them, so only a question among those shows.
                     .asked_question = if (disposition == .completed)
                         step_asked_question
                     else if (output_limit_action) |action|
@@ -9977,7 +9977,7 @@ fn processQueuedPromptLoop(
         if (output_limit_action) |action| if (action != .end_turn) {
             const calls = cut_reply.?;
             const tool_cut = action == .run_complete_calls or action == .ask_smaller_steps;
-            // fx chose the limit that ran out, so the rest of the turn gets
+            // tx chose the limit that ran out, so the rest of the turn gets
             // more room, once.
             var raised: ?u32 = null;
             if (!cut_reply_raise_spent and config.provider_capabilities.sends_output_limit) {
@@ -10189,7 +10189,7 @@ fn processQueuedPromptLoop(
                 continue;
             }
 
-            // A reply cut at its output limit never ends the turn here: fx
+            // A reply cut at its output limit never ends the turn here: tx
             // asks the model to go on, or ends the turn above.
             const empty_final: []const u8 = "Done.";
             // A stalled reply keeps no stand-in text, so steering or a subagent's
@@ -10203,7 +10203,7 @@ fn processQueuedPromptLoop(
             const history_text = try arena.dupe(u8, raw_final);
             const history_replay = if (has_content) final_provider_replay else try deps.agent_stream_provider.projectReplay(arena, final_provider_replay, &.{}, false, true);
 
-            // The user's Stop hooks judge the reply first when fx's own Stop has nothing to run, so a reply they let
+            // The user's Stop hooks judge the reply first when tx's own Stop has nothing to run, so a reply they let
             // end follows the normal steering and finish path below. Only a continue request takes the open branch.
             var user_stop_message: ?[]const u8 = null;
             if (!(lifecycle.view.hasStop() and !stop_state.dispatched) and
@@ -10322,7 +10322,7 @@ fn processQueuedPromptLoop(
             }
             try deps.push_text(deps.ctx, .{ .assistant_rendered = "\n" });
 
-            // fx's own Stop runs only when a Stop hook exists and has not run for this turn.
+            // tx's own Stop runs only when a Stop hook exists and has not run for this turn.
             var stop_outcome: hooks.StopOutcome = .allow;
             if (lifecycle.view.hasStop() and !stop_state.dispatched) stop_outcome = runtime_lifecycle.dispatchStopCheckpoint(
                 lifecycle,
@@ -10373,7 +10373,7 @@ fn processQueuedPromptLoop(
                     if (agent_steps.allowsStep(config.agent_step_limit, step + 1) and
                         try continue_steering_after_stop(deps, arena, &within_turn_suffix, turn_id, stop_state))
                         continue :agent_steps_loop;
-                    // A continue request from the user's Stop hooks. It is asked here only when fx's own Stop ran first.
+                    // A continue request from the user's Stop hooks. It is asked here only when tx's own Stop ran first.
                     const message = user_stop_message orelse if (agent_steps.allowsStep(config.agent_step_limit, step + 1))
                         user_hooks.stop(arena, rendered, stop_state.user_stop_continuations)
                     else
@@ -10414,7 +10414,7 @@ fn processQueuedPromptLoop(
                         context,
                     );
                     // The reply stays in the turn, and the hook's message
-                    // follows it as fx's own: the saved turn keeps it
+                    // follows it as tx's own: the saved turn keeps it
                     // (`recovery_prompt`) where the request carried it.
                     try within_turn_suffix.append(arena, .{
                         .role = .user,
@@ -10426,7 +10426,7 @@ fn processQueuedPromptLoop(
             }
         }
 
-        // A direct call of an MCP tool fx didn't send fails and points the
+        // A direct call of an MCP tool tx didn't send fails and points the
         // model at toolbox run: listing the tool now would change the tools
         // every earlier request sent (`Toolbox.tla` ToolsFixed).
         const prepared_tool_calls = try arena.alloc(
@@ -11343,7 +11343,7 @@ fn processQueuedPromptLoop(
                             "tool",
                             "argument_integrity_rejected",
                             step_ctx,
-                            "call_id={s} name={s} failure={s} provenance=fx_local",
+                            "call_id={s} name={s} failure={s} provenance=tx_local",
                             .{ tool_call.id, tool_call.name, @tagName(tool_call.argument_integrity) },
                         );
                     } else if (blocked.kind == .route_unavailable) {
@@ -11676,7 +11676,7 @@ fn processQueuedPromptLoop(
                                     .{
                                         .increment_error = true,
                                         .record_completion = true,
-                                        .status = runtime_execution_memory.persistedStatusForCurrentFxLocalResult(
+                                        .status = runtime_execution_memory.persistedStatusForCurrentTxLocalResult(
                                             .failure,
                                             safe_output,
                                         ),
@@ -12891,7 +12891,7 @@ fn processQueuedPromptLoop(
                         .increment_error = execution.status == .failure or
                             tool_result_errors.isToolOutputError(safe_tool_output),
                         .record_completion = execution.status == .success,
-                        .status = runtime_execution_memory.persistedStatusForCurrentFxLocalResult(
+                        .status = runtime_execution_memory.persistedStatusForCurrentTxLocalResult(
                             execution.status,
                             safe_tool_output,
                         ),
@@ -12963,7 +12963,7 @@ fn processQueuedPromptLoop(
                 debug_trace.eventf("tool", "after_tool_execution", step_ctx, "call_id={s} name={s} result_kind={s} model_output_bytes={d}", .{ tool_call.id, tool_call.name, runtime_telemetry.toolExecutionResultKind(execution), safe_tool_output.len });
                 debug_trace.eventf("tool", "execution_result", step_ctx, "call_id={s} name={s} result_kind={s} model_output_bytes={d}", .{ tool_call.id, tool_call.name, runtime_telemetry.toolExecutionResultKind(execution), safe_tool_output.len });
             }
-            // With toolbox the tools fx sends stay as first sent, so a schema
+            // With toolbox the tools tx sends stay as first sent, so a schema
             // a call loaded, such as a run's changed definition, never joins
             // them (`Toolbox.tla` ToolsFixed); the run's result says to open
             // it again (`refreshChangedMcpTool`).
@@ -13161,7 +13161,7 @@ fn processQueuedPromptLoop(
             const final_text = try runtime_assistant_stream.normalizeAssistantTextForDisplay(arena, raw_final);
             const rendered = if (final_text.len > 0) final_text else "Done.";
 
-            // The user's Stop hooks judge the reply first when fx's own Stop has nothing to run, so a reply they let
+            // The user's Stop hooks judge the reply first when tx's own Stop has nothing to run, so a reply they let
             // end follows the normal steering and finish path below. Only a continue request takes the open branch.
             var user_stop_message: ?[]const u8 = null;
             if (!(lifecycle.view.hasStop() and !stop_state.dispatched) and
@@ -13231,7 +13231,7 @@ fn processQueuedPromptLoop(
             stop_state.latest_partial = null;
             try deps.push_text(deps.ctx, .{ .assistant_rendered = "\n" });
 
-            // fx's own Stop runs only when a Stop hook exists and has not run for this turn.
+            // tx's own Stop runs only when a Stop hook exists and has not run for this turn.
             var stop_outcome: hooks.StopOutcome = .allow;
             if (lifecycle.view.hasStop() and !stop_state.dispatched) stop_outcome = runtime_lifecycle.dispatchStopCheckpoint(
                 lifecycle,
@@ -13282,7 +13282,7 @@ fn processQueuedPromptLoop(
                     if (agent_steps.allowsStep(config.agent_step_limit, step + 1) and
                         try continue_steering_after_stop(deps, arena, &within_turn_suffix, turn_id, stop_state))
                         continue :agent_steps_loop;
-                    // A continue request from the user's Stop hooks. It is asked here only when fx's own Stop ran first.
+                    // A continue request from the user's Stop hooks. It is asked here only when tx's own Stop ran first.
                     const message = user_stop_message orelse if (agent_steps.allowsStep(config.agent_step_limit, step + 1))
                         user_hooks.stop(arena, rendered, stop_state.user_stop_continuations)
                     else
@@ -13320,7 +13320,7 @@ fn processQueuedPromptLoop(
                         context,
                     );
                     // The reply stays in the turn, and the hook's message
-                    // follows it as fx's own: the saved turn keeps it
+                    // follows it as tx's own: the saved turn keeps it
                     // (`recovery_prompt`) where the request carried it.
                     try within_turn_suffix.append(arena, .{
                         .role = .user,

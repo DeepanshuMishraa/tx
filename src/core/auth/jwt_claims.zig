@@ -1,6 +1,6 @@
-//! Reads the claims of a JSON Web Token without checking its signature. fx
+//! Reads the claims of a JSON Web Token without checking its signature. tx
 //! reads claims only from a token it already holds, to schedule its renewal
-//! or to name what it belongs to; the issuer checks the signature when fx
+//! or to name what it belongs to; the issuer checks the signature when tx
 //! sends the token.
 const std = @import("std");
 const base64_decode = @import("../shared/base64_decode.zig");

@@ -19,7 +19,7 @@
 //!
 //! A repository whose worktree root is `/`, the home folder, or an
 //! ancestor of it is never captured, so a home folder kept as a dotfiles
-//! repository never enters fx's store: a tool that reaches one captures
+//! repository never enters tx's store: a tool that reaches one captures
 //! nothing, and a session whose folder lies in one records its start and end
 //! as unavailable with reason `private_root`. The trace records each skip
 //! (`isPrivateRoot`).
@@ -45,7 +45,7 @@
 //!
 //! The host's cancel flag (`Context.cancel`) ends a capture early, recorded
 //! as unavailable with reason `cancelled`. It is set only by a cancel that
-//! stops the turn, such as Ctrl+C, an ACP cancel, an `fx ask` interrupt, or
+//! stops the turn, such as Ctrl+C, an ACP cancel, a `tx ask` interrupt, or
 //! a subagent run's cancel, never by a steer or a subagent's report that
 //! interrupts the model, so a follow-up sent during a capture leaves it
 //! running. Each capture runs as a `std.Io` task that the turn's thread
@@ -72,10 +72,10 @@ const Allocator = std.mem.Allocator;
 const Session = session_adapter.Session;
 
 /// Whether this build can capture: it needs processes for git and threads
-/// for the indexer, which the libfx kernel and WebAssembly builds do not
+/// for the indexer, which the libtx kernel and WebAssembly builds do not
 /// use. Hosts leave the start hook unset and skip the end capture when it
 /// is false.
-pub const supported = !build_options.libfx_kernel and !builtin.single_threaded and switch (builtin.target.os.tag) {
+pub const supported = !build_options.libtx_kernel and !builtin.single_threaded and switch (builtin.target.os.tag) {
     .wasi, .freestanding => false,
     else => true,
 };
@@ -99,8 +99,8 @@ const cancel_poll_ms: i64 = 10;
 
 pub const Context = struct {
     session: *Session,
-    /// The home the session store uses; captures go under fx's folder in it,
-    /// `~/.fx` or `$FX_HOME` (`profile_paths.rootDir`).
+    /// The home the session store uses; captures go under tx's folder in it,
+    /// `~/.tx` or `$TX_HOME` (`profile_paths.rootDir`).
     home: []const u8,
     /// The folder the session works in; its repository is captured.
     path: []const u8,
@@ -536,7 +536,7 @@ fn buildForkPlan(arena: Allocator, home: []const u8, source_id: []const u8, fork
 /// while the fork's log refers to them (D98): the source session's under the
 /// fork's id, and each copied subagent's under its copy's id. A failure is
 /// traced and the fork stands without those captures. Runs as a `std.Io`
-/// task, so a fork never waits on git or on a store lock another fx holds: each copy
+/// task, so a fork never waits on git or on a store lock another tx holds: each copy
 /// may take up to `deadline_ms`. The owner keeps it until `done`, or until
 /// its own teardown, then calls `finish`, which skips the copies not begun
 /// and waits for the one running. Only the plan is read on the caller's
@@ -881,7 +881,7 @@ var process_maintenance: Maintenance = .{};
 
 /// Ends the process's maintenance, if one runs: it has `exit_grace_ms` to
 /// finish, then is cancelled. Hosts call it once their turns have stopped,
-/// as the process ends: `fx ask`, the app, and the ACP server.
+/// as the process ends: `tx ask`, the app, and the ACP server.
 pub fn finishMaintenance() void {
     if (comptime !supported) return;
     process_maintenance.finish(exit_grace_ms);
@@ -1052,7 +1052,7 @@ const TestSession = struct {
     /// A context whose home is not above the repositories, so reaching
     /// them is allowed.
     fn context(t: *TestSession) Context {
-        return .{ .session = t.session, .home = "/nonexistent-fx-test-home", .path = t.home, .alloc = std.heap.c_allocator };
+        return .{ .session = t.session, .home = "/nonexistent-tx-test-home", .path = t.home, .alloc = std.heap.c_allocator };
     }
 };
 

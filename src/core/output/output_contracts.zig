@@ -492,7 +492,7 @@ pub const usage_exit_code: u8 = 2;
 /// `runs`, `waits for trust`, `changed`, and `disabled`.
 pub const HookStatus = enum { trusted, waiting, changed, disabled };
 
-/// One hook as `fx hook list` and `fx hook show` report it.
+/// One hook as `tx hook list` and `tx hook show` report it.
 pub const HookRow = struct {
     id: []const u8,
     event: []const u8,
@@ -501,26 +501,26 @@ pub const HookRow = struct {
     /// The shell text, or the argv items joined by spaces.
     command: []const u8,
     layer: []const u8,
-    /// The file the hook came from, as fx read it.
+    /// The file the hook came from, as tx read it.
     file: []const u8,
     status: HookStatus,
 };
 
-/// A problem fx found while it read a hook file.
+/// A problem tx found while it read a hook file.
 pub const HookProblem = struct {
     file: []const u8,
     where: []const u8,
     message: []const u8,
 };
 
-/// `fx hook list`, as text or JSON. Both formats come from this one snapshot.
+/// `tx hook list`, as text or JSON. Both formats come from this one snapshot.
 pub const HookListSnapshot = struct {
     enabled: bool,
     workspace: []const u8,
     trust_refused: bool,
     hooks: []const HookRow = &.{},
     problems: []const HookProblem = &.{},
-    /// The hook files fx reads. Text lists them when there are no hooks; JSON leaves them out.
+    /// The hook files tx reads. Text lists them when there are no hooks; JSON leaves them out.
     checked_files: []const []const u8 = &.{},
 
     pub fn render(self: HookListSnapshot, alloc: Allocator, format: OutputFormat) ![]u8 {
@@ -575,7 +575,7 @@ pub const HookListSnapshot = struct {
         if (!self.enabled) try w.writeAll(" (experimental.hooks is off: no hook runs)");
         try w.writeByte('\n');
         if (self.hooks.len == 0) {
-            try w.writeAll("No hooks for this workspace.\nfx reads hook files from:\n");
+            try w.writeAll("No hooks for this workspace.\ntx reads hook files from:\n");
             for (self.checked_files) |file| {
                 try w.writeAll("  ");
                 try writeSafePath(alloc, w, file);
@@ -606,10 +606,10 @@ pub const HookListSnapshot = struct {
     }
 };
 
-/// `fx hook show ID`, as text or JSON.
+/// `tx hook show ID`, as text or JSON.
 pub const HookShowSnapshot = struct {
     hook: HookRow,
-    /// The only hook type fx runs today.
+    /// The only hook type tx runs today.
     hook_type: []const u8 = "command",
     timeout_ms: u32,
     on_failure: []const u8,
@@ -663,7 +663,7 @@ pub const HookShowSnapshot = struct {
     }
 };
 
-/// One hook run, as `fx hook log` reads it from the run log.
+/// One hook run, as `tx hook log` reads it from the run log.
 pub const HookLogEntry = struct {
     time_ms: i64,
     event: []const u8,
@@ -677,9 +677,9 @@ pub const HookLogEntry = struct {
     notices: usize,
 };
 
-/// `fx hook log`: the most recent hook runs, oldest first. Text and JSON come from this one snapshot.
+/// `tx hook log`: the most recent hook runs, oldest first. Text and JSON come from this one snapshot.
 pub const HookLogSnapshot = struct {
-    /// The current run log, as fx reads it.
+    /// The current run log, as tx reads it.
     file: []const u8,
     entries: []const HookLogEntry = &.{},
     /// Lines in the shown range that did not parse. They are counted, not shown.
@@ -730,7 +730,7 @@ pub const HookLogSnapshot = struct {
     }
 };
 
-/// The table `fx hook log` prints: TIME, EVENT, MATCH, RAN, DECISION, BY. A reason goes on the line after its row.
+/// The table `tx hook log` prints: TIME, EVENT, MATCH, RAN, DECISION, BY. A reason goes on the line after its row.
 fn writeHookLogTable(arena: Allocator, w: *std.Io.Writer, entries: []const HookLogEntry) !void {
     const header = [_][]const u8{ "TIME", "EVENT", "MATCH", "RAN", "DECISION", "BY" };
     const cells = try arena.alloc([6][]const u8, entries.len + 1);
@@ -776,21 +776,21 @@ fn formatLogTime(buf: *[19]u8, ms: i64) []const u8 {
     }) catch "unknown";
 }
 
-/// One notice a hook left during `fx hook test`.
+/// One notice a hook left during `tx hook test`.
 pub const HookNoticeRow = struct {
     kind: []const u8,
     hook_id: []const u8,
     text: []const u8,
 };
 
-/// `fx hook test EVENT`: the answer the matching hooks gave, merged the way fx merges it. Text and JSON come from this one snapshot.
+/// `tx hook test EVENT`: the answer the matching hooks gave, merged the way tx merges it. Text and JSON come from this one snapshot.
 pub const HookTestSnapshot = struct {
     event: []const u8,
     /// The value the hooks matched on, when the person gave one.
     match: ?[]const u8 = null,
     ran: usize,
     trust_refused: bool,
-    /// Matching hooks that waited for trust and did not run, because fx's own agent runs only trusted hooks.
+    /// Matching hooks that waited for trust and did not run, because tx's own agent runs only trusted hooks.
     skipped_waiting: usize = 0,
     decision: []const u8,
     reason: ?[]const u8 = null,
@@ -900,19 +900,19 @@ pub const HookTestSnapshot = struct {
     }
 };
 
-/// Says how many matching hooks fx's own agent skipped because they wait for trust. Writes nothing for zero.
+/// Says how many matching hooks tx's own agent skipped because they wait for trust. Writes nothing for zero.
 noinline fn writeSkippedWaiting(writer: *std.Io.Writer, count: usize) !void {
     if (count == 0) return;
     try writer.writeAll("Skipped ");
     try writeDecU64(writer, count);
-    try writer.writeAll(if (count == 1) " waiting hook: fx's own agent runs only trusted hooks.\n" else " waiting hooks: fx's own agent runs only trusted hooks.\n");
+    try writer.writeAll(if (count == 1) " waiting hook: tx's own agent runs only trusted hooks.\n" else " waiting hooks: tx's own agent runs only trusted hooks.\n");
 }
 
-/// `fx hook trust`: the folder, each hook file this call turned on with its hooks, whether it trusted the folder's MCP
+/// `tx hook trust`: the folder, each hook file this call turned on with its hooks, whether it trusted the folder's MCP
 /// servers too, and the trust file. Text lists them; JSON carries the same, with the ids of the hooks it turned on.
 pub const HookTrustSnapshot = struct {
     trusted: []const []const u8,
-    /// The trust file, as fx reads and writes it.
+    /// The trust file, as tx reads and writes it.
     file: []const u8,
     folder: []const u8,
     files: []const folder_trust.ListedFile = &.{},
@@ -983,13 +983,13 @@ pub const HookTrustSnapshot = struct {
     }
 };
 
-/// `fx hook untrust`: whether this call took back the folder's trust, and the trust file.
+/// `tx hook untrust`: whether this call took back the folder's trust, and the trust file.
 pub const HookUntrustSnapshot = struct {
     folder: []const u8,
     removed: bool,
     /// Whether the step also took back the trust of every server in the folder's .mcp.json.
     mcp: bool = false,
-    /// The trust file, as fx reads and writes it.
+    /// The trust file, as tx reads and writes it.
     file: []const u8,
 
     pub fn render(self: HookUntrustSnapshot, alloc: Allocator, format: OutputFormat) ![]u8 {
@@ -1040,11 +1040,11 @@ pub const HookUntrustSnapshot = struct {
     }
 };
 
-/// `fx hook enable` and `fx hook disable`: the state one hook now has in this workspace.
+/// `tx hook enable` and `tx hook disable`: the state one hook now has in this workspace.
 pub const HookStateSnapshot = struct {
     id: []const u8,
     disabled: bool,
-    /// The trust file, as fx reads and writes it.
+    /// The trust file, as tx reads and writes it.
     file: []const u8,
 
     pub fn render(self: HookStateSnapshot, alloc: Allocator, format: OutputFormat) ![]u8 {
@@ -1103,7 +1103,7 @@ fn hookStatusText(hook: HookRow) []const u8 {
     };
 }
 
-/// The table `fx hook list` prints: ID, EVENT, MATCHER, STATUS, FILE. The last column is not padded.
+/// The table `tx hook list` prints: ID, EVENT, MATCHER, STATUS, FILE. The last column is not padded.
 fn writeHookTable(arena: Allocator, w: *std.Io.Writer, hooks: []const HookRow) !void {
     const header = [_][]const u8{ "ID", "EVENT", "MATCHER", "STATUS", "FILE" };
     const cells = try arena.alloc([5][]const u8, hooks.len + 1);
@@ -1161,11 +1161,11 @@ fn writeHookSummary(w: *std.Io.Writer, hooks: []const HookRow, trust_refused: bo
     try w.writeByte('.');
     // One trust step turns on every hook that waits or changed. The hint is left out when the trust file is refused,
     // since the trust command would refuse too.
-    if (!trust_refused and (waiting > 0 or changed > 0)) try w.writeAll(" Run fx hook trust to trust them.");
+    if (!trust_refused and (waiting > 0 or changed > 0)) try w.writeAll(" Run tx hook trust to trust them.");
     try w.writeByte('\n');
 }
 
-/// A path as the person sees it: `~/.fx` when the profile is the default one.
+/// A path as the person sees it: `~/.tx` when the profile is the default one.
 fn displayPath(arena: Allocator, path: []const u8) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(arena);
     try profile_paths.writeDisplayText(&out.writer, path);
@@ -1259,10 +1259,10 @@ pub const UsageSnapshot = struct {
             .ready, .fetching => {},
             .failed => |f| try writeUsageFailure(&out.writer, f, "AI Gateway"),
             .unavailable => |u| try out.writer.print("{s}\n", .{switch (u) {
-                .no_gateway_sign_in => "Usage needs an AI Gateway sign-in: run fx login or set an API key.",
-                .no_team => "Usage needs a team: run fx login and pick one.",
+                .no_gateway_sign_in => "Usage needs an AI Gateway sign-in: run tx login or set an API key.",
+                .no_team => "Usage needs a team: run tx login and pick one.",
                 .unsupported_provider => "Usage isn't shown for this provider yet; it reads AI Gateway.",
-                .refresh_needed => "The sign-in needs a refresh: send a message in fx, then run fx usage again.",
+                .refresh_needed => "The sign-in needs a refresh: send a message in tx, then run tx usage again.",
             }}),
         }
         if (v.budget) |b| {
@@ -1597,22 +1597,22 @@ pub fn workspaceErrorMessage(err: anyerror) ?[]const u8 {
 
 pub const ConfigUnknownSetting = struct {
     key: settings_keys.UnknownKey,
-    /// Where the key is: `~/.fx/settings.json` or `.fx.json`.
+    /// Where the key is: `~/.tx/settings.json` or `.tx.json`.
     file: []const u8,
     suggestion: ?[]const u8 = null,
 };
 
-/// `fx config list` and `fx config get` in git's format: one `key=value`
+/// `tx config list` and `tx config get` in git's format: one `key=value`
 /// per line, lowest precedence first, with the origin first and a tab when
 /// asked.
 pub const ConfigSnapshot = struct {
     entries: []const settings_entries.Entry,
-    /// Keys fx doesn't know. The JSON form lists them; the text form leaves
+    /// Keys tx doesn't know. The JSON form lists them; the text form leaves
     /// them to the warnings on stderr.
     unknown: []const ConfigUnknownSetting = &.{},
     workspace_root: []const u8,
     show_origin: bool = false,
-    /// `fx config get` of one plain key prints the value alone.
+    /// `tx config get` of one plain key prints the value alone.
     value_only: bool = false,
 
     pub fn render(self: ConfigSnapshot, alloc: Allocator, format: OutputFormat) ![]u8 {
@@ -1628,8 +1628,8 @@ pub const ConfigSnapshot = struct {
         for (self.entries) |entry| {
             if (self.show_origin) {
                 switch (entry.origin) {
-                    .project => try out.writer.writeAll("file:.fx.json"),
-                    .global => try out.writer.writeAll(profile_paths.displayText("file:~/.fx/settings.json")),
+                    .project => try out.writer.writeAll("file:.tx.json"),
+                    .global => try out.writer.writeAll(profile_paths.displayText("file:~/.tx/settings.json")),
                     .workspace => {
                         try out.writer.writeAll("workspace:");
                         try writeTerminalSafe(&out.writer, alloc, self.workspace_root);
@@ -1664,7 +1664,7 @@ pub const ConfigSnapshot = struct {
                 .origin = @tagName(entry.origin),
                 .variable = omitStr(if (entry.origin == .env) entry.variable.? else null),
                 .file = omitStr(if (entry.origin != .env and entry.origin != .default)
-                    (if (entry.origin == .project) ".fx.json" else profile_paths.displayText("~/.fx/settings.json"))
+                    (if (entry.origin == .project) ".tx.json" else profile_paths.displayText("~/.tx/settings.json"))
                 else
                     null),
                 .workspace = omitStr(if (entry.origin == .workspace) self.workspace_root else null),
@@ -1696,7 +1696,7 @@ pub const ConfigSnapshot = struct {
     }
 };
 
-/// What `fx config set` or `fx config unset` did to the profile settings, as
+/// What `tx config set` or `tx config unset` did to the profile settings, as
 /// one line naming the key, the value, and the file, like other setters.
 pub const ConfigChangeSnapshot = struct {
     unset: bool,
@@ -1712,11 +1712,11 @@ pub const ConfigChangeSnapshot = struct {
             .text => {
                 try writeTerminalSafe(&out.writer, alloc, self.key);
                 if (self.unset) {
-                    try out.writer.writeAll(if (self.changed) profile_paths.displayText(" removed from ~/.fx/settings.json.\n") else profile_paths.displayText(" isn't set in ~/.fx/settings.json.\n"));
+                    try out.writer.writeAll(if (self.changed) profile_paths.displayText(" removed from ~/.tx/settings.json.\n") else profile_paths.displayText(" isn't set in ~/.tx/settings.json.\n"));
                 } else {
                     try out.writer.writeAll(if (self.changed) " set to " else " is already ");
                     try writeConfigValue(&out.writer, alloc, self.value orelse .null);
-                    try out.writer.writeAll(if (self.changed) profile_paths.displayText(" in ~/.fx/settings.json.\n") else ".\n");
+                    try out.writer.writeAll(if (self.changed) profile_paths.displayText(" in ~/.tx/settings.json.\n") else ".\n");
                 }
             },
             .json => {
@@ -1727,7 +1727,7 @@ pub const ConfigChangeSnapshot = struct {
                     .key = self.key,
                     .value = self.value orelse std.json.Value.null,
                     .changed = self.changed,
-                    .file = strVal(profile_paths.displayText("~/.fx/settings.json")),
+                    .file = strVal(profile_paths.displayText("~/.tx/settings.json")),
                 });
             },
         }
@@ -1735,7 +1735,7 @@ pub const ConfigChangeSnapshot = struct {
     }
 };
 
-/// A settings value as `fx config` prints it: text and numbers as they are,
+/// A settings value as `tx config` prints it: text and numbers as they are,
 /// lists and objects as compact JSON.
 fn writeConfigValue(writer: *std.Io.Writer, alloc: Allocator, value: std.json.Value) !void {
     switch (value) {
@@ -1941,7 +1941,7 @@ fn writeConnectedProvidersText(writer: *std.Io.Writer, auth: auth_runtime.Status
     if (!wrote_provider) try writer.writeAll("none");
 }
 
-/// What `fx doctor` found when it checked one configured MCP server.
+/// What `tx doctor` found when it checked one configured MCP server.
 pub const McpServerResult = struct {
     /// The server's name, as the runtime knows it.
     name: []const u8,
@@ -1959,7 +1959,7 @@ pub const McpLocalSnapshot = struct {
     /// `checked` once doctor has asked each server for its tools.
     connection_check: enum { not_checked, checked } = .not_checked,
     /// What doctor found for each server it checked. A server with no entry
-    /// reads `not_checked`, as every server does for `fx status`.
+    /// reads `not_checked`, as every server does for `tx status`.
     results: []const McpServerResult = &.{},
 
     fn resultFor(self: McpLocalSnapshot, name: []const u8) McpServerResult {
@@ -2047,8 +2047,8 @@ pub const McpLocalSnapshot = struct {
     }
 };
 
-/// What `fx status` says about the hooks in this workspace: the counts of the same load `fx hook list`
-/// makes. The other fields are counts; `problems` lists each problem, for `fx doctor`.
+/// What `tx status` says about the hooks in this workspace: the counts of the same load `tx hook list`
+/// makes. The other fields are counts; `problems` lists each problem, for `tx doctor`.
 pub const HooksSummary = struct {
     enabled: bool,
     count: usize,
@@ -2170,7 +2170,7 @@ pub const ModEntrySnapshot = struct {
 pub const ModListSnapshot = struct {
     mods: []const ModEntrySnapshot,
     over_limit: bool = false,
-    empty_hint: []const u8 = "fx mod",
+    empty_hint: []const u8 = "tx mod",
 
     pub fn render(self: ModListSnapshot, alloc: Allocator, format: OutputFormat) ![]u8 {
         return switch (format) {
@@ -2471,7 +2471,7 @@ fn writeModAssetsText(w: *std.Io.Writer, arena: Allocator, assets: ModAssetsView
         for (assets.profiles[0..shown]) |profile| {
             try w.writeAll("    ");
             try writeSafeInline(w, arena, profile.name, 128);
-            if (profile.permission_mode_ignored) try w.writeAll("  (fx ignores its permission_mode)");
+            if (profile.permission_mode_ignored) try w.writeAll("  (tx ignores its permission_mode)");
             try w.writeByte('\n');
         }
         if (profile_total > shown) try writeAndMoreLine(w, "    and ", profile_total - shown, " more\n");
@@ -2586,7 +2586,7 @@ noinline fn writeModMcpJson(j: *JsonOut, servers: []const ModMcpView) !void {
 
 pub const StatusSnapshot = struct {
     model: []const u8,
-    /// Where startup found `model`: FX_MODEL, settings, or default.
+    /// Where startup found `model`: TX_MODEL, settings, or default.
     model_origin: ?[]const u8 = null,
     /// The reasoning effort a new session starts with, when the caller resolved one.
     effort: ?types.ReasoningEffort = null,
@@ -2609,19 +2609,19 @@ pub const StatusSnapshot = struct {
     commands: []const SessionCommand = &.{},
     workspace_root: []const u8,
     /// The interactive shell's session, which only the `/status` panel
-    /// shows. `fx status` runs outside any session and leaves it null.
+    /// shows. `tx status` runs outside any session and leaves it null.
     session: ?ShellSession = null,
     /// Why the profile settings could not be read, for the `/status` panel.
     /// The credential they select is then unknown, so no auth row is shown.
     settings_error: ?[]const u8 = null,
-    /// fx's folder: `$FX_HOME`, or `~/.fx` expanded. Shown when set.
-    fx_home: ?[]const u8 = null,
+    /// tx's folder: `$TX_HOME`, or `~/.tx` expanded. Shown when set.
+    tx_home: ?[]const u8 = null,
     history_turns: usize,
     session_permission_grants: usize,
     agent_step_limit: usize,
     /// Requested Ultrafast mode. The serving provider may still fall back.
     ultrafast_requested: bool = false,
-    /// The hooks in this workspace. `fx status` fills it; the `/status` panel leaves it `.not_checked`.
+    /// The hooks in this workspace. `tx status` fills it; the `/status` panel leaves it `.not_checked`.
     hooks: HooksStatus = .not_checked,
 
     pub const SessionModes = struct {
@@ -2652,7 +2652,7 @@ pub const StatusSnapshot = struct {
         unavailable,
         open: struct {
             id: []const u8,
-            /// `fx --resume <id>` opens it now: its log is on disk (D90).
+            /// `tx --resume <id>` opens it now: its log is on disk (D90).
             saved: bool,
         },
     };
@@ -2764,7 +2764,7 @@ pub const StatusSnapshot = struct {
         });
         try writeHooksText(w, self.hooks);
         try writeKv(w, alloc, "[status] ", "=", .{
-            .fx_home = omitSafeStr(self.fx_home),
+            .tx_home = omitSafeStr(self.tx_home),
             .history_turns = self.history_turns,
             .session_permission_grants = self.session_permission_grants,
             .agent_step_limit = self.agent_step_limit,
@@ -2861,7 +2861,7 @@ pub const StatusSnapshot = struct {
         }
         try j.fields(.{
             .workspace = self.workspace_root,
-            .fx_home = omitStr(self.fx_home),
+            .tx_home = omitStr(self.tx_home),
             .history_turns = self.history_turns,
             .session_permission_grants = self.session_permission_grants,
             .agent_step_limit = self.agent_step_limit,
@@ -2913,7 +2913,7 @@ pub const PermissionsSnapshot = struct {
     rules: types.PermissionRuleSet = .{},
     runtime_grants_available: bool = true,
     /// The open saved session's remembered rules, which only the
-    /// `/permissions` panel shows. `fx permissions` leaves it null.
+    /// `/permissions` panel shows. `tx permissions` leaves it null.
     saved_rules: ?[]const SavedRule = null,
 
     pub const SavedRule = struct {
@@ -3021,7 +3021,7 @@ pub const PermissionsSnapshot = struct {
     }
 };
 
-/// What fx offers for one listed model: the same efforts and speed lanes a session on that model
+/// What tx offers for one listed model: the same efforts and speed lanes a session on that model
 /// exposes. `efforts` excludes `auto`, which every model accepts.
 pub const ModelDetail = struct {
     name: ?[]const u8 = null,
@@ -3030,7 +3030,7 @@ pub const ModelDetail = struct {
     ultrafast: bool = false,
 };
 
-/// Another connection and the models it declares. fx sends no request to it.
+/// Another connection and the models it declares. tx sends no request to it.
 pub const ConnectionModels = struct {
     name: []const u8,
     /// The mod that declared the connection; null for settings.json.
@@ -3067,7 +3067,7 @@ pub const ModelListSnapshot = struct {
         defer out.deinit();
         try out.writer.writeAll(active);
         for (self.connections) |connection| try writeConnectionText(&out.writer, connection);
-        try out.writer.writeAll("[models] use one with fx provider <name> or /provider\n");
+        try out.writer.writeAll("[models] use one with tx provider <name> or /provider\n");
         return try out.toOwnedSlice();
     }
 
@@ -3229,8 +3229,8 @@ pub const ModelListSnapshot = struct {
         const reason = self.public_only_reason orelse return "Using the public model catalog.";
         return switch (reason) {
             .no_credential => "Using the public model catalog; sign in with Vercel or use an AI Gateway API key for team-private models.",
-            .fx_login_team_required => "Choose a Vercel team to load its private models.",
-            .fx_login_refresh_required => "Vercel sign-in must refresh before team-private models can load.",
+            .tx_login_team_required => "Choose a Vercel team to load its private models.",
+            .tx_login_refresh_required => "Vercel sign-in must refresh before team-private models can load.",
             .credential_refresh_required => "The selected sign-in must refresh before authenticated models can load.",
             .credential_refresh_failed => "Vercel sign-in refresh failed; using the public model catalog.",
             .authenticated_credential_rejected => "Your Gateway credential was rejected; using the public model catalog.",
@@ -3240,7 +3240,7 @@ pub const ModelListSnapshot = struct {
     }
 };
 
-/// How `fx sessions` and `fx sessions --live` print their text: color and
+/// How `tx sessions` and `tx sessions --live` print their text: color and
 /// width for a terminal, and the clock and home folder rows read from.
 pub const ListStyle = session_list_text.Style;
 
@@ -3437,7 +3437,7 @@ pub const SessionDetailSnapshot = struct {
     }
 };
 
-/// `fx sessions --live`: each session an fx process has open now, with its
+/// `tx sessions --live`: each session a tx process has open now, with its
 /// subagents, nested under the subagent that started them.
 pub const LiveSessionListSnapshot = struct {
     sessions: []const session_store.LiveSession,
@@ -3533,7 +3533,7 @@ pub const SessionRecoverySnapshot = struct {
         if (result.permission_rules_dropped) {
             try out.writer.writeAll("warning: saved permission rules could not be read and were not copied\n");
         }
-        try out.writer.print("resume: fx --resume {f}\n", .{recovered_id});
+        try out.writer.print("resume: tx --resume {f}\n", .{recovered_id});
         return try out.toOwnedSlice();
     }
 
@@ -3602,7 +3602,7 @@ pub const SessionForkSnapshot = struct {
         if (!result.files_complete) {
             try out.writer.writeAll("warning: some side files could not be copied\n");
         }
-        try out.writer.print("resume: fx --resume {f}\n", .{fork_id});
+        try out.writer.print("resume: tx --resume {f}\n", .{fork_id});
         return try out.toOwnedSlice();
     }
 
@@ -3627,7 +3627,7 @@ pub const SessionForkSnapshot = struct {
     }
 };
 
-/// What `fx sessions convert` did (D61): counts, then one line per session
+/// What `tx sessions convert` did (D61): counts, then one line per session
 /// it skipped.
 pub const SessionConvertSnapshot = struct {
     converted: usize,
@@ -3637,8 +3637,8 @@ pub const SessionConvertSnapshot = struct {
     /// Each file a converted session was converted without, which its
     /// earlier folder keeps.
     left_out: []const LeftOut = &.{},
-    /// Each subagent an older fx saved that no conversion takes, kept as it
-    /// is, with why no fx opens it.
+    /// Each subagent an older tx saved that no conversion takes, kept as it
+    /// is, with why no tx opens it.
     kept: []const Kept = &.{},
 
     pub const Kept = struct {
@@ -3688,13 +3688,13 @@ pub const SessionConvertSnapshot = struct {
             if (skipped.reason) |reason| {
                 try out.writer.print("{f}: unreadable: {f}\n", .{ safe(skipped.id), safe(reason) });
             } else if (std.mem.eql(u8, skipped.code, "SessionBusy")) {
-                try out.writer.print("{f}: busy, open in another fx\n", .{safe(skipped.id)});
+                try out.writer.print("{f}: busy, open in another tx\n", .{safe(skipped.id)});
             } else try out.writer.print("{f}: unreadable\n", .{safe(skipped.id)});
         }
         for (self.left_out) |left| {
             try out.writer.print("{f}: converted without {f}", .{ safe(left.id), safe(left.file) });
             if (!std.mem.eql(u8, left.member, left.id)) try out.writer.print(" of its subagent {f}", .{safe(left.member)});
-            try out.writer.print(" because {f}; ~/.fx/sessions/{f} keeps it\n", .{ safe(left.reason), safe(left.member) });
+            try out.writer.print(" because {f}; ~/.tx/sessions/{f} keeps it\n", .{ safe(left.reason), safe(left.member) });
         }
         for (self.kept) |kept| try out.writer.print("{f}: kept as it is: {f}\n", .{ safe(kept.id), safe(kept.reason) });
         return out.toOwnedSlice();
@@ -3735,7 +3735,7 @@ pub const SessionConvertSnapshot = struct {
 };
 
 pub const DoctorSnapshot = struct {
-    /// The fx version that ran the checks.
+    /// The tx version that ran the checks.
     version: []const u8 = "",
     workspace_root: []const u8,
     model: []const u8,
@@ -3776,12 +3776,12 @@ pub const DoctorSnapshot = struct {
         const paint: DoctorPaint = .{ .color = style.color };
 
         try paint.begin(w, .bold);
-        try w.writeAll("fx doctor");
+        try w.writeAll("tx doctor");
         try paint.end(w);
         if (self.version.len > 0) {
             try w.writeAll("  ");
             try paint.begin(w, .dim);
-            try w.writeAll("fx ");
+            try w.writeAll("tx ");
             try writeTerminalSafe(w, alloc, self.version);
             try paint.end(w);
         }
@@ -4150,17 +4150,17 @@ pub const UpgradeSnapshot = struct {
                 }
             },
             .up_to_date => {
-                // fx refuses an older target, a dev build with a lower build number
+                // tx refuses an older target, a dev build with a lower build number
                 // or a stable release with a lower version, so the line names the
                 // running build, not the target's.
                 const running_known = self.current_revision.len > 0;
                 const revision = if (running_known) self.current_revision else self.latest_revision;
                 const version = if (running_known) self.current else self.latest;
                 if (std.mem.eql(u8, self.channel, "dev") and revision.len > 0) {
-                    try out.writer.print("fx dev {s} is already up to date (", .{shortRevision(revision)});
+                    try out.writer.print("tx dev {s} is already up to date (", .{shortRevision(revision)});
                     try writeVersionWithPrefix(&out.writer, version);
                 } else {
-                    try out.writer.writeAll("fx is already up to date (");
+                    try out.writer.writeAll("tx is already up to date (");
                     try writeVersionWithPrefix(&out.writer, if (self.current.len > 0) self.current else self.latest);
                 }
                 try out.writer.writeAll(")\n");
@@ -4277,7 +4277,7 @@ fn countDoctorChecks(checks: []const doctor_runtime.Check) DoctorCheckCounts {
     return counts;
 }
 
-/// The groups `fx doctor` shows its checks under, in this order.
+/// The groups `tx doctor` shows its checks under, in this order.
 const DoctorGroup = enum {
     install,
     config,
@@ -4595,12 +4595,12 @@ pub const SlackSnapshot = struct {
         if (format == .json) {
             try text_utils.writeJsonCompact(self, &out.writer);
         } else if (!self.installed) {
-            try out.writer.writeAll("No local Slack bot installation. Run fx slack install.\n");
+            try out.writer.writeAll("No local Slack bot installation. Run tx slack install.\n");
         } else {
             try out.writer.writeAll(if (std.mem.eql(u8, self.action, "install"))
-                "fx is now installed in your Slack workspace.\n"
+                "tx is now installed in your Slack workspace.\n"
             else
-                "Your fx Slack bot credentials are saved on this computer.\n");
+                "Your tx Slack bot credentials are saved on this computer.\n");
             if (self.expires_at_ms) |expiry| {
                 if (local_time.local(expiry)) |reading| {
                     var date_buf: [24]u8 = undefined;
@@ -4610,7 +4610,7 @@ pub const SlackSnapshot = struct {
                 } else {
                     try out.writer.writeAll("Access expiration time is unavailable.\n");
                 }
-                try out.writer.writeAll("Run fx slack refresh to renew locally.\n");
+                try out.writer.writeAll("Run tx slack refresh to renew locally.\n");
             }
         }
         return out.toOwnedSlice();

@@ -10,7 +10,7 @@ const limits = @import("limits.zig");
 /// Where a hook comes from. Later layers run after earlier ones.
 pub const Layer = enum { profile, workspace, project, claude_user, claude_project };
 
-/// How fx starts a hook process.
+/// How tx starts a hook process.
 pub const Command = union(enum) {
     /// Runs through `/bin/sh -c`.
     shell: []u8,
@@ -28,20 +28,20 @@ pub const Hook = struct {
     timeout_ms: u32,
     on_failure: answer.OnFailure,
     layer: Layer,
-    /// SHA-256 of what the hook does; fx stores trust by this hash.
+    /// SHA-256 of what the hook does; tx stores trust by this hash.
     hash: [std.crypto.hash.sha2.Sha256.digest_length]u8,
     /// Where the hook is in its file, such as "hooks.PreToolUse[0].hooks[1]".
     where: []u8,
 };
 
-/// One problem fx found in a file. Owns its memory.
+/// One problem tx found in a file. Owns its memory.
 const Diagnostic = struct { where: []u8, message: []u8 };
 
-/// Everything fx read from one file. Owns its memory; free it with deinit.
+/// Everything tx read from one file. Owns its memory; free it with deinit.
 pub const File = struct {
     hooks: []Hook = &.{},
     diagnostics: []Diagnostic = &.{},
-    /// The profile file asked fx to read hooks from Claude Code settings files.
+    /// The profile file asked tx to read hooks from Claude Code settings files.
     claude_settings: bool = false,
 
     pub fn deinit(self: *File, alloc: std.mem.Allocator) void {
@@ -60,7 +60,7 @@ pub const ParseOptions = struct {
     layer: Layer,
     /// For the profile file: also read `workspaces["<workspace_root>"].hooks`.
     workspace_root: ?[]const u8 = null,
-    /// Report keys fx does not know. Off for Claude Code settings files, which hold other settings.
+    /// Report keys tx does not know. Off for Claude Code settings files, which hold other settings.
     report_unknown_keys: bool = true,
 };
 
@@ -128,13 +128,13 @@ fn singleDiagnostic(alloc: std.mem.Allocator, where: []const u8, message: []cons
     return .{ .diagnostics = diagnostics };
 }
 
-/// Keys of a handler that fx ignores without a diagnostic.
+/// Keys of a handler that tx ignores without a diagnostic.
 const ignored_handler_keys = [_][]const u8{
     "asyncRewake", "statusMessage", "shell",  "if",              "once",   "allowedEnvVars", "headers",
     "url",         "model",         "prompt", "continueOnBlock", "server", "tool",           "input",
 };
 
-/// Keys of a handler that fx reads.
+/// Keys of a handler that tx reads.
 const read_handler_keys = [_][]const u8{
     "type", "command", "args", "timeout", "on_failure", "onFailure", "async", "id",
 };
@@ -406,7 +406,7 @@ const Builder = struct {
         if (self.hooks.items.len >= limits.hooks_per_file) {
             if (!self.capped) {
                 self.capped = true;
-                try self.report(where, comptime std.fmt.comptimePrint("this file has more than {d} hooks; fx reads the first {d}", .{
+                try self.report(where, comptime std.fmt.comptimePrint("this file has more than {d} hooks; tx reads the first {d}", .{
                     limits.hooks_per_file,
                     limits.hooks_per_file,
                 }));
@@ -522,7 +522,7 @@ const Builder = struct {
             const scaled = @round(seconds * @as(f64, ms_per_second));
             if (scaled > @as(f64, @floatFromInt(limits.max_timeout_ms))) {
                 timeout_ms = limits.max_timeout_ms;
-                try self.report(where, comptime std.fmt.comptimePrint("timeout is above {d} seconds; fx uses {d}", .{
+                try self.report(where, comptime std.fmt.comptimePrint("timeout is above {d} seconds; tx uses {d}", .{
                     limits.max_timeout_ms / ms_per_second,
                     limits.max_timeout_ms / ms_per_second,
                 }));
@@ -566,7 +566,7 @@ const Builder = struct {
             switch (async_value) {
                 .bool => |is_async| {
                     if (is_async) {
-                        try self.report(where, "async hooks are not supported yet; this hook runs and fx waits for it");
+                        try self.report(where, "async hooks are not supported yet; this hook runs and tx waits for it");
                     }
                 },
                 else => {},

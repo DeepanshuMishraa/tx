@@ -1,6 +1,6 @@
 //! The state a run starts from: its workspace, model, provider,
 //! credentials, permission mode, and settings, and the loaders that read
-//! them. The terminal app, `fx ask`, `fx acp`, and libfx all start from it,
+//! them. The terminal app, `tx ask`, `tx acp`, and libtx all start from it,
 //! so it imports nothing from the screen.
 
 const std = @import("std");
@@ -44,14 +44,14 @@ pub const StartupState = struct {
     credential_source_preference: ?credentials.Source = null,
     credential_onboarding_skipped: bool = false,
     stored_key_status: credentials.StoredKeyReadStatus = .not_attempted,
-    fx_login_status: credentials.FxLoginReadStatus = .not_attempted,
+    tx_login_status: credentials.TxLoginReadStatus = .not_attempted,
     configured_providers: @import("../config/configured_provider.zig").Registry = .{},
     model_requests_blocked: bool = false,
     provider: model_provider.ProviderId = .gateway,
     selected_model: []u8 = &.{},
     configured_model: []u8 = &.{},
     /// The model a `--provider` flag's provider resolves to from the settings
-    /// files and its own default alone, without `--config`, `FX_MODEL` or
+    /// files and its own default alone, without `--config`, `TX_MODEL` or
     /// `--model`. Owned; null without the flag, or when that provider has no
     /// default and the settings name no model for it. A session keeps a
     /// flagged provider with this model (`session_codec.runChoices`).
@@ -146,7 +146,7 @@ pub const StartupState = struct {
     /// and freed in `deinit`.
     personal_shortcuts: ?*shortcut_rules.Map = null,
     theme_source: themes.Source = .{},
-    /// Why fx shows its own colors in place of the configured theme, for the
+    /// Why tx shows its own colors in place of the configured theme, for the
     /// first frame's notices. Null when the theme shows.
     theme_notice: ?[]u8 = null,
 
@@ -243,7 +243,7 @@ pub const StartupState = struct {
         return .{
             .credential = self.takeCredential(),
             .stored_key_status = self.stored_key_status,
-            .fx_login_status = self.fx_login_status,
+            .tx_login_status = self.tx_login_status,
             .failure = self.credential_load_failure,
         };
     }
@@ -254,7 +254,7 @@ pub const StartupState = struct {
         return value;
     }
 
-    /// Applies an interactive launch `--model` override. Like FX_MODEL, it
+    /// Applies an interactive launch `--model` override. Like TX_MODEL, it
     /// marks a process override and drops compiled-default fast mode; an
     /// explicit --fast restores fast separately in applyLaunchTurnOverrides.
     pub fn applyLaunchModelOverride(self: *StartupState, alloc: Allocator, model: []const u8) !void {
@@ -328,7 +328,7 @@ pub const StartupState = struct {
     }
 };
 
-/// Where `fx status` found the selected model.
+/// Where `tx status` found the selected model.
 pub const ModelOrigin = enum {
     env,
     settings,
@@ -336,7 +336,7 @@ pub const ModelOrigin = enum {
 
     pub fn label(self: ModelOrigin) []const u8 {
         return switch (self) {
-            .env => "FX_MODEL",
+            .env => "TX_MODEL",
             .settings => "settings",
             .default => "default",
         };
@@ -363,7 +363,7 @@ pub const StartupStatus = struct {
     agent_step_limit: usize,
     update_channel: update_target.Channel = .stable,
     config_diagnostics: []config_runtime.ConfigDiagnostic = &.{},
-    /// Resolved `experimental.hooks`; `fx status` and `fx doctor` report the hooks state with it.
+    /// Resolved `experimental.hooks`; `tx status` and `tx doctor` report the hooks state with it.
     experimental_hooks: bool = false,
 
     pub fn deinit(self: *StartupStatus, alloc: Allocator) void {
@@ -412,7 +412,7 @@ pub fn loadStartupStateWithAuthMode(
     return loadStartupStateForRun(alloc, transport, secret_store, default_model, default_agent_step_limit, auth_mode, null, null);
 }
 
-/// `provider_override` is the run's `--provider`; it wins over FX_PROVIDER and
+/// `provider_override` is the run's `--provider`; it wins over TX_PROVIDER and
 /// settings and binds configured provider names like the launch flag does.
 /// `model_override` is the run's `--model`. It stands in for a provider without
 /// a saved model; callers still apply it over the selected or resumed model.
@@ -430,7 +430,7 @@ pub fn loadStartupStateForRun(
 }
 
 /// `loadStartupStateForRun` with one run's `--config` values applied as the top
-/// settings layer (`fx ask --config key=value`).
+/// settings layer (`tx ask --config key=value`).
 pub fn loadStartupStateForRunWithOverrides(
     alloc: Allocator,
     transport: oauth_transport.Provider,
@@ -596,7 +596,7 @@ fn keychainReadDeferrable(
     if (!is_macos or keychain_disabled or provider != .gateway) return false;
     const source = preferred orelse return !env_credential_present;
     return switch (source) {
-        .fx_login, .stored_key => true,
+        .tx_login, .stored_key => true,
         .vercel_oidc_token, .ai_gateway_api_key, .chatgpt_subscription, .grok_subscription, .gemini_api_key, .google_subscription, .host_managed, .configured => false,
     };
 }
@@ -658,9 +658,9 @@ fn loadStartupStateWithKeychainRead(
         const selection = config_runtime.selectProviderModel(default_model, &detailed.settings, bound, null) catch break :durable null;
         break :durable try alloc.dupe(u8, selection.model);
     } else null;
-    // A provider the settings name with no model, which fx has none of its
+    // A provider the settings name with no model, which tx has none of its
     // own for, starts a new session with that provider and no model
-    // (`session_codec.no_model`): never with this run's FX_MODEL, and never
+    // (`session_codec.no_model`): never with this run's TX_MODEL, and never
     // on another provider (R4.7).
     const seed_provider = detailed.profile_provider orelse .gateway;
     const seed = config_runtime.selectProviderModel(default_model, &detailed.settings, seed_provider, null) catch
@@ -711,7 +711,7 @@ fn loadStartupStateWithKeychainRead(
     try skill_runtime.setConfiguredSymlinkAuthorities(settings.skill_symlink_authorities orelse &.{});
 
     // A launch --provider override must bind configured provider names against
-    // the registry just like the settings and FX_PROVIDER paths do.
+    // the registry just like the settings and TX_PROVIDER paths do.
     const bound_override = if (provider_override) |override|
         try override.bind(settings.providers orelse .{})
     else
@@ -758,7 +758,7 @@ fn loadStartupStateWithKeychainRead(
             state.credential = resolution.credential;
             state.credential_load_failure = resolution.failure;
             state.stored_key_status = resolution.stored_key_status;
-            state.fx_login_status = resolution.fx_login_status;
+            state.tx_login_status = resolution.tx_login_status;
             state.credential_read = .{
                 .provider = state.provider,
                 .preferred = credentials.effectivePreferred(state.provider, settings.credential_source),
@@ -774,8 +774,8 @@ fn loadStartupStateWithKeychainRead(
     return state;
 }
 
-/// Turns merged settings into the values a run uses, defaults and `FX_*`
-/// overrides included. The session and `fx config get` both read settings
+/// Turns merged settings into the values a run uses, defaults and `TX_*`
+/// overrides included. The session and `tx config get` both read settings
 /// through it, so the two can't disagree. Call it with `state.agent_step_limit`
 /// holding the default and `state.model_source` already set.
 /// The settings files' effort and speeds, read before a run's `--config`
@@ -797,7 +797,7 @@ pub fn resolveSettings(alloc: Allocator, state: *StartupState, detailed: *const 
     state.permission_rules = try types.dupePermissionRuleSet(alloc, settings.permission_rules);
     state.agent_step_limit = loadAgentStepLimit(state.agent_step_limit, settings.max_agent_steps);
     state.max_tool_result_bytes = tool_result_limits.resolveMaxToolResultBytes(settings.max_tool_result_bytes, tool_result_limits.default_max_tool_result_bytes);
-    state.auto_compact_percent = compactor.resolvePercent(settings.auto_compact_percent, io_mod.getenv("FX_AUTO_COMPACT_PERCENT"));
+    state.auto_compact_percent = compactor.resolvePercent(settings.auto_compact_percent, io_mod.getenv("TX_AUTO_COMPACT_PERCENT"));
     state.context_limits = config_runtime.resolveContextLimits(settings, &.{});
     state.tool_placement = settings.tool_placement;
     state.context_enabled = settings.context orelse true;
@@ -869,9 +869,9 @@ pub fn resolveSettings(alloc: Allocator, state: *StartupState, detailed: *const 
     state.experimental_hooks = settings.experimental_hooks orelse false;
 }
 
-/// `FX_THEME`, which beats the `theme` setting. An empty value counts as unset.
+/// `TX_THEME`, which beats the `theme` setting. An empty value counts as unset.
 pub fn themeEnvOverride() ?[]const u8 {
-    const value = io_mod.getenv("FX_THEME") orelse return null;
+    const value = io_mod.getenv("TX_THEME") orelse return null;
     return if (value.len > 0) value else null;
 }
 
@@ -905,7 +905,7 @@ fn loadAgentStepLimit(fallback: usize, configured: ?usize) usize {
     return agent_steps.resolveMaxAgentStepsWithOverride(
         configured,
         fallback,
-        io_mod.getenv("FX_MAX_AGENT_STEPS"),
+        io_mod.getenv("TX_MAX_AGENT_STEPS"),
     );
 }
 
@@ -927,11 +927,11 @@ fn loadStartupStatusModel(alloc: Allocator, default_model: []const u8, configure
 }
 
 pub fn credentialOnboardingDisabled() bool {
-    return env_settings.testSwitchOn(io_mod.getenv("FX_TEST_SKIP_ONBOARDING"));
+    return env_settings.testSwitchOn(io_mod.getenv("TX_TEST_SKIP_ONBOARDING"));
 }
 
 fn soundEnvOverride() ?env_settings.SoundPreset {
-    return env_settings.soundPreset(io_mod.getenv("FX_SOUND") orelse return null);
+    return env_settings.soundPreset(io_mod.getenv("TX_SOUND") orelse return null);
 }
 
 const TestEnv = struct {

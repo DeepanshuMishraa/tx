@@ -100,7 +100,7 @@ pub const Storage = struct {
         const name = std.Io.Dir.path.basename(path);
         const cwd = Io.Dir.cwd();
         // Missing parents are the manager's own folders, so private too, for
-        // example `~/.fx/sessions` on a machine that never ran v1 (D19).
+        // example `~/.tx/sessions` on a machine that never ran v1 (D19).
         // Existing ones are left as they are.
         _ = cwd.createDirPathStatus(s.io, parent_path, .fromMode(folder_mode)) catch |err| return translate(err);
         var parent = cwd.openDir(s.io, parent_path, .{}) catch |err| return translate(err);

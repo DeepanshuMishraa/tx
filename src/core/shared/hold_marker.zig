@@ -1,7 +1,7 @@
-//! The marker file a test hold writes to tell its test that fx is held there.
+//! The marker file a test hold writes to tell its test that tx is held there.
 //! A hold reads the marker's path from the environment, so the marker is
-//! always a new file. fx never opens what already sits at that path: opening
-//! a FIFO for writing would block fx until something reads it, and a stale
+//! always a new file. tx never opens what already sits at that path: opening
+//! a FIFO for writing would block tx until something reads it, and a stale
 //! file or a symlink would be written through.
 const std = @import("std");
 const io_mod = @import("io.zig");

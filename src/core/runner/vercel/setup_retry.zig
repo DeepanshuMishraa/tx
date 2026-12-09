@@ -25,7 +25,7 @@ pub const Result = union(enum) {
     /// No answer came: the connection failed or broke, or the request ran past its deadline.
     no_answer,
     /// The call ended for a reason a second send cannot change: a cancel, a reply over the size
-    /// cap, or a path fx could not build.
+    /// cap, or a path tx could not build.
     stopped,
 };
 

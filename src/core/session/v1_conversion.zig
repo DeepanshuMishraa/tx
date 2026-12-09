@@ -152,7 +152,7 @@ pub fn kindProblem(store: *session_store.Store, alloc: Allocator, id: []const u8
             if (conversation) return problem.set("its subagent marker can't be read ({s})", .{@errorName(err)});
         },
     }
-    return problem.set("session.json can't be read in any format this fx knows ({s})", .{@errorName(err)});
+    return problem.set("session.json can't be read in any format this tx knows ({s})", .{@errorName(err)});
 }
 
 /// A v1 root, or a folder whose kind could not be told, with why.
@@ -322,7 +322,7 @@ fn parentOf(store: *session_store.Store, alloc: Allocator, id: []const u8) !?[]u
 }
 
 /// The session v1 remembered for `workspace` (`-c`), or null when it
-/// remembers none. A bookmark fx cannot read is `RememberedSessionUnavailable`,
+/// remembers none. A bookmark tx cannot read is `RememberedSessionUnavailable`,
 /// so `-c` says so, as v1 did (D86). Reads only. Caller owns it.
 pub fn rememberedId(alloc: Allocator, home: []const u8, workspace: []const u8) !?[]u8 {
     var store = try session_store.Store.initReadOnlyFromHome(alloc, home, workspace);
@@ -336,7 +336,7 @@ pub fn rememberedId(alloc: Allocator, home: []const u8, workspace: []const u8) !
     };
 }
 
-/// v1's read-only detail of the root `id`, for `fx session {id}` (D61), or
+/// v1's read-only detail of the root `id`, for `tx session {id}` (D61), or
 /// null when v1 holds no such root. It converts and writes nothing. Caller
 /// owns the result.
 pub fn readDetail(alloc: Allocator, home: []const u8, id: []const u8, problem: *Problem) !?session_store.ReadOnlyDetail {
@@ -423,7 +423,7 @@ pub fn hasUnreadable(alloc: Allocator, home: []const u8) !bool {
 /// read bits, as an old release left v1's folders readable by others, but
 /// refused with `error.PrivateStatePermissionsUnsupported` when others can
 /// write it or a file or folder directly in it, which may then not hold
-/// what fx saved (D61). `recordUnsafe` says which, and how to fix it.
+/// what tx saved (D61). `recordUnsafe` says which, and how to fix it.
 fn openMemberDir(store: *session_store.Store, id: []const u8) !?io_mod.VerifiedDir {
     const sessions = &(store.canonical_root.sessions orelse return null);
     var dir = (try io_mod.openRealDirIfPresent(sessions, id)) orelse return null;
@@ -479,7 +479,7 @@ pub const MemberRole = enum { root, subagent };
 
 /// Records in `problem` that others can write `id`'s v1 folder or what is
 /// in it, and the command that makes it private (D61). The command names
-/// the folder as `~/.fx/sessions/<id>` (`"$FX_HOME"/sessions/<id>` when
+/// the folder as `~/.tx/sessions/<id>` (`"$TX_HOME"/sessions/<id>` when
 /// that is set): a session id holds only letters, digits, `.`, `-` and
 /// `_`, so it needs no quoting, and no home path makes it long. A name read from
 /// the folder is written terminal-safe, and left out when the reason would
@@ -495,8 +495,8 @@ fn recordUnsafe(store: *session_store.Store, id: []const u8, role: MemberRole, p
     const subagent: []const u8 = if (role == .subagent) "its subagent " else "";
     const subagent_end: []const u8 = if (role == .subagent) ": " else "";
     const shown_id = if (role == .subagent) id else "";
-    const folder: []const u8 = if (profile_paths.fxHomeActive()) "\"$FX_HOME\"" else "~/" ++ profile_paths.root_dir_name;
-    const fix = "so its files may not be the ones fx saved; make it private with `chmod -R go-w {s}/" ++ profile_paths.sessions_dir_name ++ "/{s}`";
+    const folder: []const u8 = if (profile_paths.txHomeActive()) "\"$TX_HOME\"" else "~/" ++ profile_paths.root_dir_name;
+    const fix = "so its files may not be the ones tx saved; make it private with `chmod -R go-w {s}/" ++ profile_paths.sessions_dir_name ++ "/{s}`";
     if (entry.len > 0 and problem.tryRecord("{s}{s}{s}others can write {f} in its folder, " ++ fix, .{ subagent, shown_id, subagent_end, text_utils.terminalSafe(entry), folder, id })) return;
     problem.record("{s}{s}{s}others can write {s}, " ++ fix, .{ subagent, shown_id, subagent_end, if (entry.len > 0) "something in its folder" else "its folder", folder, id });
 }
@@ -831,7 +831,7 @@ fn countTurns(steps: []const Step) usize {
     return turns;
 }
 
-/// The start of a damaged root that v1's `fx session recover` keeps (D64),
+/// The start of a damaged root that v1's `tx session recover` keeps (D64),
 /// read by v1's own recovery from the locked folder, as a member to import
 /// under a new id. Errors as `session_store.Store.recoverableState`, and
 /// `error.InvalidSessionFormat` with `problem` set when a kept turn is one
@@ -1191,7 +1191,7 @@ fn coveredSteps(events: []const Event, seqs: []const u64, coverage: u64) !types.
 fn readOlderFormat(a: Allocator, store: *session_store.Store, locked: *Locked, member: *Member, problem: *Problem) !void {
     var detail = store.loadReadOnlyDetail(a, locked.id, .{ .allow_large_legacy = true }) catch |err| switch (err) {
         error.OutOfMemory => return err,
-        else => return problem.set("session.json can't be read in any format this fx knows ({s})", .{@errorName(err)}),
+        else => return problem.set("session.json can't be read in any format this tx knows ({s})", .{@errorName(err)}),
     };
     member.listed_ms = @intCast(@max(detail.summary.updated_at_ms, 0));
     member.title = detail.summary.title;

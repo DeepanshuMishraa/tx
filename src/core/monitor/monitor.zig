@@ -39,10 +39,10 @@ pub const max_unread_output_bytes: usize = 1024 * 1024;
 /// next event's words.
 pub const max_pending_bytes: usize = 64 * 1024;
 
-/// The least time between two events of one monitor. `FX_TEST_MONITOR_GAP_MS`
+/// The least time between two events of one monitor. `TX_TEST_MONITOR_GAP_MS`
 /// shortens it, to 100 ms at least, so a test need not wait ten seconds.
 pub fn gapMs() i64 {
-    const text = io_mod.getenv("FX_TEST_MONITOR_GAP_MS") orelse return event_mod.min_gap_ms;
+    const text = io_mod.getenv("TX_TEST_MONITOR_GAP_MS") orelse return event_mod.min_gap_ms;
     const ms = std.fmt.parseInt(i64, text, 10) catch return event_mod.min_gap_ms;
     return if (ms < 100) event_mod.min_gap_ms else ms;
 }

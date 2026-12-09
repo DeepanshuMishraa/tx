@@ -22,7 +22,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Tells the agent which monitors a restart ended, once the session
         /// that held them is open again: Ctrl+G and a crash leave the record
-        /// that a normal quit removes. fx starts none of them by itself.
+        /// that a normal quit removes. tx starts none of them by itself.
         fn noteLeftRunning(app: *App) void {
             const home = io_mod.homeDir() orelse return;
             const id = Session.activeSessionId(&app.main_agent) orelse return;
@@ -146,7 +146,7 @@ pub fn Runtime(comptime App: type) type {
 
         fn postRestartNote(app: *App, agent: anytype, registry: *monitor.Registry, now_ms: i64) void {
             const text = registry.takeRestartNote(now_ms) orelse return;
-            const framed = event.frame(app.alloc, "fx", "restart", text, null) catch {
+            const framed = event.frame(app.alloc, "tx", "restart", text, null) catch {
                 registry.setRestartNote(text);
                 return;
             };
@@ -160,7 +160,7 @@ pub fn Runtime(comptime App: type) type {
             app.writeDomainNotice(.{
                 .topic = "monitor",
                 .tone = .neutral,
-                .body = "monitors ended when fx restarted; the agent can start them again",
+                .body = "monitors ended when tx restarted; the agent can start them again",
             }, true) catch |err| debug_trace.logf("monitor", "event=restart_notice_failed err={s}", .{@errorName(err)});
         }
 
@@ -272,7 +272,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Posts the events a monitor holds as one message, when the agent can
         /// take it: nothing of this monitor's waits in its queue, and it is not
-        /// stopping for fx's restart. Otherwise they stay held, the newest
+        /// stopping for tx's restart. Otherwise they stay held, the newest
         /// twenty, and the file keeps everything.
         fn flush(app: *App, agent: anytype, registry: *monitor.Registry, id: []const u8, now_ms: i64) void {
             if (!registry.hasHeld(id)) return;

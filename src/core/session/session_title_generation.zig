@@ -113,7 +113,7 @@ pub const Request = struct {
     cancel_flag: *std.atomic.Value(bool),
     timeout_ms: u32 = default_timeout_ms,
     /// The shared sign-in `api_key` belongs to. With it, the request sends
-    /// the stored token, which another fx process may have refreshed, and
+    /// the stored token, which another tx process may have refreshed, and
     /// after a 401 sends once more only with a stored token that replaced the
     /// rejected one. It never refreshes the sign-in itself.
     shared_sign_in: ?auth_runtime.SharedSignIn = null,
@@ -164,7 +164,7 @@ pub fn run(alloc: Allocator, request: Request) !Outcome {
     if (request.cancel_flag.load(.seq_cst)) return .{ .unavailable = .{ .reason = .cancelled } };
     var token: Token = .{ .bytes = request.api_key };
     defer token.deinit(alloc);
-    // Another fx process may have refreshed the shared sign-in since this one
+    // Another tx process may have refreshed the shared sign-in since this one
     // read it (tests/tla/session_title/SessionTitle.tla TitleFirstSendUsesStore).
     if (request.shared_sign_in) |sign_in| {
         if (try auth_runtime.readStoredCredential(alloc, sign_in)) |stored| token.adopt(alloc, stored);
@@ -243,7 +243,7 @@ fn renewsOnReplay(sent: Sent) bool {
 }
 
 /// Whether the gateway rejected the request with 401, which a token another
-/// fx process already replaced (or a connection whose helper refreshes on the
+/// tx process already replaced (or a connection whose helper refreshes on the
 /// next send) can explain (`tests/tla/session_title/SessionTitle.tla`
 /// TitleGivesUpOnlyWhenUnrecoverable). The title has no tools and shows
 /// nothing while it streams, so sending it again is always safe.
@@ -336,7 +336,7 @@ fn ignoreEvent(_: *anyopaque, _: stream_provider.Event) void {}
 
 /// One background title generation call with owned inputs. The model call is
 /// bounded by `default_timeout_ms`, and a read of the shared sign-in never
-/// waits for another fx process that holds the store's lock. `destroy`
+/// waits for another tx process that holds the store's lock. `destroy`
 /// cancels, joins, and frees, so it is safe before `spawn` returns and after
 /// completion. All fields are written before `done` is published and read
 /// after it (or after join).
@@ -461,7 +461,7 @@ pub const Task = struct {
 
     /// Joins like `join`, but cancels the call once `owner_cancel` is set or
     /// `grace_ms` has passed, so a finished or cancelled turn does not wait
-    /// out the title deadline. With `grace_ms == 0` (`fx ask`), any call still
+    /// out the title deadline. With `grace_ms == 0` (`tx ask`), any call still
     /// running at exit is cancelled at once with no wait. The session then
     /// keeps its derived title.
     pub fn joinOrCancel(self: *Task, owner_cancel: *const std.atomic.Value(bool), grace_ms: u32) void {

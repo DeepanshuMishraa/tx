@@ -5,7 +5,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 pub const Agent = @import("agent.zig").Agent;
-/// One request's tool context for a command's `fx mcp call`, which the app
+/// One request's tool context for a command's `tx mcp call`, which the app
 /// builds on its own thread (`Agent.mcp_call`).
 pub const McpCallBuild = @import("mcp_call_agent.zig").Build;
 pub const setMcpCallWake = @import("mcp_call_agent.zig").setWake;
@@ -62,7 +62,7 @@ pub fn loadTotal(total: *const u64) u64 {
 
 /// Asserts, in debug and test builds, that the main loop's own thread is
 /// calling once the loop runs: whose transcript the screen holds is the
-/// loop's to know, never a worker's. fx builds keep no frame pointers
+/// loop's to know, never a worker's. tx builds keep no frame pointers
 /// or unwind tables, so the panic names this file's anchor and the reader's
 /// return address `caller`, which a driver symbolizes.
 pub fn assertLoopThread(caller: usize) void {

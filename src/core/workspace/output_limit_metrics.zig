@@ -1,5 +1,5 @@
 //! Bounded, always-on breadcrumbs of replies cut off at their output limit,
-//! for the user-initiated /trace report. Each one says what fx did next: ran
+//! for the user-initiated /trace report. Each one says what tx did next: ran
 //! the complete calls, asked for smaller steps, asked the model to go on from
 //! its text or to take a smaller step, or ended the turn. The provider still answered such a reply with a success,
 //! so the network record alone does not show it as a problem. Callers pass
@@ -29,9 +29,9 @@ pub const Record = struct {
     subagent_id: u64 = 0,
     turn_id: u64,
     step_id: u64,
-    /// The limit the request asked for, or null when fx sent none.
+    /// The limit the request asked for, or null when tx sent none.
     output_limit: ?u32,
-    /// The limit fx raised the rest of the turn to, if it did.
+    /// The limit tx raised the rest of the turn to, if it did.
     raised_to: ?u32,
     output_tokens: ?u64,
     complete_calls: usize,

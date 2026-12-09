@@ -100,7 +100,7 @@ pub const Options = struct {
     mrtr: mrtr_core.Config = .{},
     auth: auth_client.Options = .{},
     /// Listen for tool list changes once a 2026 server is ready, so the
-    /// catalog hears of them. fx turns it on.
+    /// catalog hears of them. tx turns it on.
     listen_tools: bool = false,
     /// The host's reading of each listed tool (`tools.Store.judge`).
     judge: ?tools.Judge = null,
@@ -164,7 +164,7 @@ pub const Event = union(enum) {
     /// A call ended. `answer` is set when the server answered, valid until the next `next`.
     /// `oversized` says a lost call's answer was over the message limit: a
     /// stdio line over `max_line`, or an HTTP answer over `max_message`.
-    /// `refused_bytes` is the length of what fx could not read, for a `malformed` call, and
+    /// `refused_bytes` is the length of what tx could not read, for a `malformed` call, and
     /// `refused_body` says which it was: a 2xx HTTP body that is no JSON-RPC message, or, when
     /// it is false, the last line with no readable id that the server wrote before the call's
     /// grace ran out (see `request.Timeouts.refused_ms`). Both are 0 and false for any other call.
@@ -243,7 +243,7 @@ const Logical = struct {
     name: []const u8 = "",
     arguments: ?[]const u8 = null,
     timed_out: bool = false,
-    /// The server's answer could not be read: an HTTP body fx refused, or the grace of a refused
+    /// The server's answer could not be read: an HTTP body tx refused, or the grace of a refused
     /// line ran out. The call ends as `malformed` where it would end `cancelled` or `http_failure`.
     malformed: bool = false,
     /// The length of what could not be read, for a `malformed` call, and whether it was a body
@@ -254,11 +254,11 @@ const Logical = struct {
     lost_why: ?LostWhy = null,
     /// The HTTP status of the ending that lost the call; 0 when none.
     lost_status: u16 = 0,
-    /// A `tools/list` that an HTTP ending answered with no usable message, and the status it carried: why fx
+    /// A `tools/list` that an HTTP ending answered with no usable message, and the status it carried: why tx
     /// refuses it (`httpListRefusal`). Null when the ending is no answer, or another flow reads it.
     list_why: ?tools.Refusal = null,
     list_status: u16 = 0,
-    /// A line fx could not read, that names no request, came while this request could be the only one it
+    /// A line tx could not read, that names no request, came while this request could be the only one it
     /// was about: on its own stream, or when it was the one request in flight (`markOwnLine`).
     own_line: bool = false,
     instance: []const u8 = "",
@@ -343,7 +343,7 @@ pub const Server = struct {
     /// The answer an event points into, kept until the next `next`.
     held_answer: ?tools.Call = null,
     /// Set while requests end lost because an answer was over the message
-    /// limit: a stdio process fx killed for an oversized line, or an HTTP
+    /// limit: a stdio process tx killed for an oversized line, or an HTTP
     /// answer over `max_message`.
     losing_oversized: bool = false,
     /// The message of an invalid reply's answer, kept as long as the line it
@@ -366,7 +366,7 @@ pub const Server = struct {
     gathering_dropped: tools.Dropped = .{},
     /// What the published list left out, by reason (`droppedTools`).
     dropped: tools.Dropped = .{},
-    /// The words of why the last page fx refused was refused, written when it was refused (`refuse`). They mean
+    /// The words of why the last page tx refused was refused, written when it was refused (`refuse`). They mean
     /// something only while `catalog.refused` holds.
     list_refusal_buf: [tools.text_max]u8 = undefined,
     list_refusal_len: u8 = 0,
@@ -475,7 +475,7 @@ pub const Server = struct {
         return &r.store.current;
     }
 
-    /// How many tools of the list `toolList` returns fx left out, by reason; empty for a list that kept every tool and
+    /// How many tools of the list `toolList` returns tx left out, by reason; empty for a list that kept every tool and
     /// for a server that listed none. A refused newer list leaves it as it was, like the list it describes.
     pub fn droppedTools(r: *const Server) tools.Dropped {
         return r.dropped;
@@ -486,8 +486,8 @@ pub const Server = struct {
         return r.catalog.listing and r.catalog.cache == .none;
     }
 
-    /// Why fx refused the last list the server answered, in the words of `tools.Refusal` (with the HTTP status
-    /// number fx read, for an HTTP refusal); null when it did not. A list that is accepted, and a new process,
+    /// Why tx refused the last list the server answered, in the words of `tools.Refusal` (with the HTTP status
+    /// number tx read, for an HTTP refusal); null when it did not. A list that is accepted, and a new process,
     /// clear it. An older accepted list is still `toolList`. The words stay valid until the next page is refused:
     /// copy them.
     pub fn listRefusal(r: *const Server) ?[]const u8 {
@@ -495,12 +495,12 @@ pub const Server = struct {
     }
 
     /// The HTTP status of the last refused list when it says the server is temporarily unavailable (429 or 503), 0
-    /// when the list was refused for another reason or not refused. `fx mcp show` says "unavailable" for it.
+    /// when the list was refused for another reason or not refused. `tx mcp show` says "unavailable" for it.
     pub fn listUnavailable(r: *const Server) u16 {
         return if (r.catalog.refused) r.list_unavailable else 0;
     }
 
-    /// Records why fx refuses a page, in the words of `tools.Refusal`: `status` goes into the HTTP refusals' words.
+    /// Records why tx refuses a page, in the words of `tools.Refusal`: `status` goes into the HTTP refusals' words.
     fn refuse(r: *Server, why: tools.Refusal, status: u16) void {
         var words_buf: [tools.text_max]u8 = undefined;
         const words = why.text(status, &words_buf);
@@ -1403,7 +1403,7 @@ pub const Server = struct {
                 try r.runAuth(null);
             }
         }
-        // An answer fx could not read ends the call like any other HTTP failure, but as malformed.
+        // An answer tx could not read ends the call like any other HTTP failure, but as malformed.
         if (how == .unreadable) if (r.logicalFor(key)) |l| {
             l.malformed = true;
             l.refused_bytes = bytes;
@@ -1586,7 +1586,7 @@ pub const Server = struct {
                             inline else => |tag| @field(CallOutcome, @tagName(tag)),
                         },
                         // Only a lost stream leaves the call maybe run, and a server that
-                        // answered something fx could not read.
+                        // answered something tx could not read.
                         .maybe_ran = o == .lost or l.malformed,
                         .timed_out = l.timed_out,
                         .answer = if (o == .result or o == .failure) r.held_answer else null,
@@ -1969,7 +1969,7 @@ pub const Server = struct {
                     .cancelled => if (l.malformed) .malformed else .cancelled,
                 },
                 // Only a lost stream leaves the call maybe run, and a server that answered
-                // something fx could not read.
+                // something tx could not read.
                 .maybe_ran = outcome == .lost or l.malformed,
                 .timed_out = l.timed_out,
                 .answer = if (outcome == .result) r.held_answer else null,
@@ -2250,8 +2250,8 @@ pub const Server = struct {
             .malformed => if (r.logicalFor(effect.deliver.id)) |l| {
                 l.malformed = true;
                 l.refused_bytes = r.refused_bytes;
-                // The server wrote a line fx could not read and no id could tell whose it was. For a list, that is an
-                // answer fx could not use (`tests/tla/mcp/Catalog.tla` `PageUnreadable`) only when the line could be
+                // The server wrote a line tx could not read and no id could tell whose it was. For a list, that is an
+                // answer tx could not use (`tests/tla/mcp/Catalog.tla` `PageUnreadable`) only when the line could be
                 // nobody else's (`markOwnLine`); a call's bad reply that gave the list a grace says nothing about it.
                 if (l.what == .list and l.own_line) l.list_why = .unreadable;
             },

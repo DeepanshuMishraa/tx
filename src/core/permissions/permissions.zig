@@ -78,7 +78,7 @@ pub const PermissionTargetKind = enum {
 
 pub const web_search_permission = "web_search";
 pub const web_fetch_permission = "web_fetch";
-pub const yolo_warning_text = "Full access enabled: fx permission checks disabled";
+pub const yolo_warning_text = "Full access enabled: tx permission checks disabled";
 
 pub fn isWebSearchToolName(tool_name: []const u8) bool {
     return std.mem.eql(u8, tool_name, web_search_permission);
@@ -396,7 +396,7 @@ const FileTargetPolicyDecision = union(enum) {
     prompt_required: bool,
 };
 
-/// Whether `target`, a canonical path from the resolver, is the hooks trust file of the profile fx uses. The
+/// Whether `target`, a canonical path from the resolver, is the hooks trust file of the profile tx uses. The
 /// folder is resolved the way a target is, so a symlinked parent cannot hide the file. A process with no home
 /// folder has no trust file, so nothing is refused. Names compare without case, because on macOS a name that
 /// differs only in case can be the same file.
@@ -1068,10 +1068,10 @@ pub fn rulesDenyAllTargetsForTool(rules: types.PermissionRuleSet, tool_name: []c
 
 /// Whether a rule takes `tool_name` away: a deny of every target keyed by the
 /// tool's name, or for `monitor`, which runs commands as the shell tool
-/// does, keyed by `shell`. fx leaves such a tool out of the tools it sends
+/// does, keyed by `shell`. tx leaves such a tool out of the tools it sends
 /// and refuses a call of it all the same, by name or through toolbox, even
 /// when the call's own permission, such as `bash` for a shell run, has no
-/// rule (FXC-2496). Only a deny counts, so no allow gets wider.
+/// rule. Only a deny counts, so no allow gets wider.
 pub fn rulesHideTool(rules: types.PermissionRuleSet, tool_name: []const u8) bool {
     if (rulesDenyAllTargetsForTool(rules, tool_name)) return true;
     return std.mem.eql(u8, tool_name, "monitor") and rulesDenyAllTargetsForTool(rules, "shell");

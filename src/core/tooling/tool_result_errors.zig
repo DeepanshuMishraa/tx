@@ -46,7 +46,7 @@ pub const TerminalActionFieldCorrectionView = struct {
 
 const terminal_action_field_error_code = "invalid_action_fields";
 
-/// Code of the shell failure for a terminal that ended with the fx process
+/// Code of the shell failure for a terminal that ended with the tx process
 /// that started it. Such terminals are never reattached.
 pub const terminal_ended_error_code = "TerminalEnded";
 
@@ -201,7 +201,7 @@ pub fn toolReviewHeldJson(
 }
 
 /// The one-line text form of a denied or held tool result, for callers that
-/// print a message instead of returning JSON, such as `fx mcp call`. It says
+/// print a message instead of returning JSON, such as `tx mcp call`. It says
 /// what the agent would read in the JSON form: why the tool did not run, the
 /// reviewer's advice when there is any, and what to do next. Caller owns the
 /// returned slice.
@@ -240,7 +240,7 @@ fn heldByMalformedResponse(
 }
 
 /// Whether a review cleared the action but did not read the user's full stored
-/// answers, so fx holds it as unavailable.
+/// answers, so tx holds it as unavailable.
 fn heldByUnreadStoredAnswers(
     reason: types.ToolPermissionDenialReason,
     review_cause: ?auto_classifier.InvalidReason,
@@ -400,7 +400,7 @@ pub fn executionErrorMessage(err: anyerror) ?[]const u8 {
 pub fn executionErrorSuggestion(err: anyerror) ?[]const u8 {
     return switch (err) {
         error.McpInputTimedOut => "Tell the user the form timed out with input pending, then retry only if they want to complete it again.",
-        error.McpAuthorityChanged => "Retry the tool on the next model step so fx can validate it against the current MCP runtime.",
+        error.McpAuthorityChanged => "Retry the tool on the next model step so tx can validate it against the current MCP runtime.",
         else => null,
     };
 }
@@ -429,12 +429,12 @@ pub fn filesystemAccessDeniedJson(
 
 fn filesystemAccessDeniedSuggestion() []const u8 {
     if (builtin.target.os.tag == .macos) {
-        return "Do not retry this path unchanged or propose a symlink. fx permissions cannot override the operating system. If the path is in a protected folder such as Desktop, Documents, or Downloads, ask the user to grant the terminal app Files and Folders or Full Disk Access. Otherwise, ask the user to correct OS filesystem permissions or move/copy the project to an accessible location.";
+        return "Do not retry this path unchanged or propose a symlink. tx permissions cannot override the operating system. If the path is in a protected folder such as Desktop, Documents, or Downloads, ask the user to grant the terminal app Files and Folders or Full Disk Access. Otherwise, ask the user to correct OS filesystem permissions or move/copy the project to an accessible location.";
     }
-    return "Do not retry this path unchanged or propose a symlink. fx permissions cannot override the operating system. Ask the user to correct OS filesystem permissions or move/copy the project to an accessible location.";
+    return "Do not retry this path unchanged or propose a symlink. tx permissions cannot override the operating system. Ask the user to correct OS filesystem permissions or move/copy the project to an accessible location.";
 }
 
-/// Builds the model-facing result for arguments fx could not parse. The
+/// Builds the model-facing result for arguments tx could not parse. The
 /// conversation replays such a call with `{}`, so a diagnostic, when present,
 /// reports how much input arrived and where parsing stopped. Rejected
 /// argument bytes are never quoted.
@@ -461,9 +461,9 @@ pub fn malformedToolArgumentsJson(
     return toolExecutionFailureJson(alloc, .{
         .tool_name = tool_name,
         .message = switch (found.failure) {
-            .truncated => "Tool arguments ended before the JSON was complete, so fx did not run the call. The conversation shows its arguments as {}.",
-            .syntax_error => "Tool arguments were not valid JSON, so fx did not run the call. The conversation shows its arguments as {}.",
-            .rejected_value => "Tool arguments repeated an object key or held a value fx cannot accept, so fx did not run the call. The conversation shows its arguments as {}.",
+            .truncated => "Tool arguments ended before the JSON was complete, so tx did not run the call. The conversation shows its arguments as {}.",
+            .syntax_error => "Tool arguments were not valid JSON, so tx did not run the call. The conversation shows its arguments as {}.",
+            .rejected_value => "Tool arguments repeated an object key or held a value tx cannot accept, so tx did not run the call. The conversation shows its arguments as {}.",
         },
         .details = details[0..count],
         .suggestion = switch (found.failure) {

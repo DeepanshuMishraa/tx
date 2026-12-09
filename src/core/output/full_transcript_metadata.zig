@@ -78,9 +78,9 @@ fn bareModel(model: []const u8) []const u8 {
 /// The text after a call record's time. A finished call is one line:
 /// `claude-opus-4.8 · 2.1 s · in 1,204 · out 188 · gen_01…`, with what the
 /// call was for when it wasn't the turn's own, and the try that worked after
-/// failed ones. A failed call is two: what failed, with the try fx sends the
+/// failed ones. A failed call is two: what failed, with the try tx sends the
 /// request again as in the status line's words, then where it went. A call
-/// fx sends again on its own names its failure as the status row did,
+/// tx sends again on its own names its failure as the status row did,
 /// `Gateway error · retrying (try 2)`, and the second line names the
 /// failure's kind after the model.
 pub fn writeModelCallText(writer: *std.Io.Writer, record: types.ModelCallRecord) !void {
@@ -97,7 +97,7 @@ pub fn writeModelCallText(writer: *std.Io.Writer, record: types.ModelCallRecord)
             try writeFailureLabel(writer, failure);
         }
         // The server's wait, in its own words: only the first line says
-        // whether fx sent the request again, and fx waits 30 s at most.
+        // whether tx sent the request again, and tx waits 30 s at most.
         if (record.retry_after_s) |seconds| try fmt_rt.print(writer, " · server asked to wait {d} s", .{seconds});
         try writer.writeAll(" · ");
         try writer.writeAll(record.generation_id orelse no_generation_id);
@@ -121,7 +121,7 @@ pub fn writeModelCallText(writer: *std.Io.Writer, record: types.ModelCallRecord)
     if (record.purpose != .turn) try fmt_rt.print(writer, " ({s})", .{purposeLabel(record.purpose)});
 }
 
-/// The status row's words a failed call fx sends again on its own shows in
+/// The status row's words a failed call tx sends again on its own shows in
 /// place of its failure: only beside `next_try`, and only text a call
 /// record may show (`types.validModelCallText`), so no escape reaches the
 /// screen whoever wrote the record.
@@ -132,7 +132,7 @@ fn retryCause(record: types.ModelCallRecord) ?[]const u8 {
 }
 
 /// How Ctrl+O shows a call record live and in a replay. A failed call that
-/// fx sends again on its own is a warning; only a failure it does not send
+/// tx sends again on its own is a warning; only a failure it does not send
 /// again is an error.
 pub fn modelCallTone(record: types.ModelCallRecord) types.NoticeTone {
     if (record.outcome != .failed) return .neutral;
@@ -187,7 +187,7 @@ fn textWriter(own: []const types.ModelCallRecord) ?usize {
 }
 
 /// The try a saved failed turn call's request was sent again as: the next
-/// turn call of its step says so when fx made it on its own
+/// turn call of its step says so when tx made it on its own
 /// (`resent_as_try`). Null when the user sent it again, when nothing did, and
 /// for every other record.
 pub fn savedNextTry(records: []const types.ModelCallRecord, index: usize) ?u32 {
@@ -196,9 +196,9 @@ pub fn savedNextTry(records: []const types.ModelCallRecord, index: usize) ?u32 {
 }
 
 /// The status row's words for the failure of a saved failed turn call that
-/// fx sent again on its own, from the same later call as `savedNextTry`
+/// tx sent again on its own, from the same later call as `savedNextTry`
 /// (`resent_cause`). Null wherever `savedNextTry` is, and when that call
-/// names none, as an older fx's does.
+/// names none, as an older tx's does.
 pub fn savedRetryCause(records: []const types.ModelCallRecord, index: usize) ?[]const u8 {
     const later = nextTurnCall(records, index) orelse return null;
     if (later.resent_as_try == null) return null;

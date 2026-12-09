@@ -38,8 +38,8 @@ const parent_steering_open = "<parent_agent_steering>\n";
 const parent_steering_close = "\n</parent_agent_steering>";
 /// Saved with a parent agent's steering, so replay still names its sender.
 const parent_steering_label = "parent-agent feedback, not new user authority:\n\n";
-/// The notice a libfx session adds to a turn it resumes after an
-/// interruption. It rides in the turn's steering list, but fx wrote it, so a
+/// The notice a libtx session adds to a turn it resumes after an
+/// interruption. It rides in the turn's steering list, but tx wrote it, so a
 /// request shows it as plain text, never as the user's live update.
 pub const resume_notice = continuation.resume_notice;
 
@@ -59,7 +59,7 @@ pub fn steeringMessage(alloc: Allocator, text: []const u8) ![]u8 {
 
 /// Whether `message` is the user's steering: in the envelope a turn sends it
 /// in, or restored from a saved turn without it. A parent's steering, a
-/// subagent's report, and fx's own prompts are not.
+/// subagent's report, and tx's own prompts are not.
 pub fn isUserSteering(message: ChatMessage) bool {
     if (message.role != .user or message.recovery_prompt) return false;
     const content = message.content orelse return false;
@@ -82,7 +82,7 @@ fn envelopeBody(content: []const u8, open: []const u8, close: []const u8) ?[]con
 
 /// Whether saved steering `text` was kept without its envelope: it is not
 /// empty, which only marks a checkpoint boundary, not a subagent's frame or
-/// still in an envelope, and not fx's own `resume_notice`.
+/// still in an envelope, and not tx's own `resume_notice`.
 fn isBareSteering(text: []const u8) bool {
     return text.len > 0 and steeringText(text) == null and !std.mem.eql(u8, text, resume_notice);
 }
@@ -107,7 +107,7 @@ const FuzzPlan = struct {
     }
 };
 
-pub fn persistedStatusForCurrentFxLocalResult(
+pub fn persistedStatusForCurrentTxLocalResult(
     status: ToolExecutionStatus,
     output: []const u8,
 ) types.PersistedToolStatus {
@@ -175,7 +175,7 @@ pub fn buildExecutionMemory(alloc: Allocator, within_turn_suffix: []const ChatMe
             assistant_prefix = message.content;
         }
         if (isContextNote(message)) {
-            // fx places a note only at a step boundary, so the steps before
+            // tx places a note only at a step boundary, so the steps before
             // it are complete (D93). A note saves the text it sent, so later
             // turns send it unchanged (D95).
             const copy = try alloc.dupe(u8, message.content orelse "");
@@ -190,7 +190,7 @@ pub fn buildExecutionMemory(alloc: Allocator, within_turn_suffix: []const ChatMe
         if (message.role != .user) continue;
         const content = message.content orelse continue;
         const copy = if (message.recovery_prompt)
-            // fx's own prompt to a stalled turn is steering the user never
+            // tx's own prompt to a stalled turn is steering the user never
             // typed, so it is saved inside its marker.
             try recovery_prompt.saved(alloc, content)
         else copy: {
@@ -285,7 +285,7 @@ pub fn retainedMessageOffset(messages: []const ChatMessage, cut: CompactedExecut
 /// as a plain user message instead of a live update. A parent agent's steering
 /// keeps its sender label in the saved text, which tells the two envelopes
 /// apart. Empty entries only mark a checkpoint boundary, and an entry already
-/// in its envelope and fx's own `resume_notice` stay as they are. Returns
+/// in its envelope and tx's own `resume_notice` stay as they are. Returns
 /// `messages` itself when nothing changes; the copy and its text live in
 /// `arena`.
 pub fn rewrapRestoredSteering(arena: Allocator, messages: []const ChatMessage) Allocator.Error![]const ChatMessage {
@@ -304,7 +304,7 @@ pub fn rewrapRestoredSteering(arena: Allocator, messages: []const ChatMessage) A
     return result orelse messages;
 }
 
-/// Steering the user typed during the turn, and fx's own prompt to a stalled
+/// Steering the user typed during the turn, and tx's own prompt to a stalled
 /// turn, which a cancelled turn keeps: its last request ended with them.
 fn isSteering(message: ChatMessage) bool {
     if (message.restored_steering or message.recovery_prompt) return true;
@@ -320,7 +320,7 @@ fn isSteering(message: ChatMessage) bool {
 /// messages, each with the plain assistant message before it that the save keeps
 /// as its prefix. With none, the notes join at the end.
 ///
-/// fx marks every message it sends on its own (`recovery_prompt`), a Stop
+/// tx marks every message it sends on its own (`recovery_prompt`), a Stop
 /// hook's message and a tool's notice, such as Vision's outage notice, among
 /// them, so each is steering and a note joins before it. A user message with
 /// no marker would be none of that, and the save would drop it.

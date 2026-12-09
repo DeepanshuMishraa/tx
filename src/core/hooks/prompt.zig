@@ -2,7 +2,7 @@ const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
 const definitions = @import("definitions.zig");
 
-const continuation_prefix = "Continue the turn. fx hook context:\n";
+const continuation_prefix = "Continue the turn. tx hook context:\n";
 
 pub const StopInput = definitions.StopInput;
 pub const StopAction = definitions.StopAction;

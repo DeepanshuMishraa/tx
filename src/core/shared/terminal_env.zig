@@ -1,6 +1,6 @@
 //! The standard variables that describe the user's terminal: `NO_COLOR`
 //! (no-color.org) and `TERM=dumb`. Every output path asks these, so help,
-//! `fx ask`, and the interactive session agree. `SSH_CONNECTION` and
+//! `tx ask`, and the interactive session agree. `SSH_CONNECTION` and
 //! `SSH_TTY` say that the terminal is on another machine.
 
 const builtin = @import("builtin");
@@ -64,7 +64,7 @@ fn terminalColumns(fd: std.posix.fd_t) ?usize {
     return @intCast(ws.col);
 }
 
-/// Whether fx runs over SSH, so the user's terminal and clipboard are on
+/// Whether tx runs over SSH, so the user's terminal and clipboard are on
 /// another machine.
 pub fn sshSession() bool {
     return sshSessionValues(io_mod.getenv("SSH_CONNECTION"), io_mod.getenv("SSH_TTY"));

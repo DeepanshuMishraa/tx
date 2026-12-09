@@ -14,7 +14,7 @@ pub fn build(b: *std.Build) void {
     const sanitize_thread = b.option(
         bool,
         "sanitize-thread",
-        "Build fx and its tests with ThreadSanitizer",
+        "Build tx and its tests with ThreadSanitizer",
     ) orelse false;
 
     const git_commit = readGitCommit(b);
@@ -28,17 +28,17 @@ pub fn build(b: *std.Build) void {
     build_options.addOption([]const u8, "app_version", app_version);
     build_options.addOption([]const u8, "update_channel", @tagName(update_channel));
     build_options.addOption(WasmSurface, "wasm_surface", .none);
-    // Whether this is a libfx artifact, which leaves out what only the fx
+    // Whether this is a libtx artifact, which leaves out what only the tx
     // binary uses, such as its E2E test controls.
-    build_options.addOption(bool, "libfx", false);
+    build_options.addOption(bool, "libtx", false);
     build_options.addOption(bool, "trace_log", true);
     build_options.addOption(bool, "builtin_tools", true);
-    // Whether this build runs libfx's ACP kernel (fx-core.wasm and the
+    // Whether this build runs libtx's ACP kernel (tx-core.wasm and the
     // Node addon). Its switches are then constants, so the branches it
-    // never takes are not compiled in. `fx acp` and fx-term.wasm run the
+    // never takes are not compiled in. `tx acp` and tx-term.wasm run the
     // full kernel; unit tests set the switches per config
     // (src/core/cli/acp_runner.zig).
-    build_options.addOption(bool, "libfx_kernel", false);
+    build_options.addOption(bool, "libtx_kernel", false);
     build_options.addOption([]const u8, "google_oauth_client_secret", readGoogleOAuthClientSecret(b));
 
     const exe = b.addExecutable(.{
@@ -66,7 +66,7 @@ pub fn build(b: *std.Build) void {
     attachColdBlobs(b, exe.root_module);
     b.installArtifact(exe);
     // Upstream scripts still look for the original executable name.
-    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_sub_path = "fx" }).step);
+    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_sub_path = "tx" }).step);
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
@@ -86,7 +86,7 @@ pub fn build(b: *std.Build) void {
         (target.result.cpu.arch == .x86_64 or target.result.cpu.arch == .aarch64))
     {
         // Lets ThreadSanitizer see pages that `mremap` releases (see the
-        // file). fx reaches it through the session manager.
+        // file). tx reaches it through the session manager.
         const tsan_mremap = b.addObject(.{
             .name = "tsan_mremap",
             .root_module = b.createModule(.{
@@ -101,7 +101,7 @@ pub fn build(b: *std.Build) void {
     }
 
     b.step("test", "Run Tx's tests (src/tx_tests.zig)").dependOn(&run_exe_tests.step);
-    b.step("test-fx", "Same as `test`").dependOn(&run_exe_tests.step);
+    b.step("test-tx", "Same as `test`").dependOn(&run_exe_tests.step);
 }
 
 fn readGitCommit(b: *std.Build) []const u8 {
@@ -143,7 +143,7 @@ fn readBuildNumber(b: *std.Build) u32 {
 
 /// The session manager as its own module, rooted at its API. It imports
 /// nothing but its own options, and a file cannot belong to two modules, so
-/// fx reaches it only through `@import("session_manager")`. Its fault and
+/// tx reaches it only through `@import("session_manager")`. Its fault and
 /// trace hooks (`hooks`) stay compiled out.
 fn addSessionManager(
     b: *std.Build,
@@ -168,8 +168,8 @@ fn addSessionManager(
     return module;
 }
 
-/// fx's Google Desktop OAuth client secret, which stays out of the source:
-/// the `google-oauth-client-secret` option, else FX_GOOGLE_OAUTH_CLIENT_SECRET
+/// tx's Google Desktop OAuth client secret, which stays out of the source:
+/// the `google-oauth-client-secret` option, else TX_GOOGLE_OAUTH_CLIENT_SECRET
 /// (release workflows set it), else the git-ignored
 /// `.google-oauth-client-secret` file for hand builds. Empty when none is
 /// set; plan sign-in then says the build has no Google client secret.
@@ -177,8 +177,8 @@ fn readGoogleOAuthClientSecret(b: *std.Build) []const u8 {
     const value = b.option(
         []const u8,
         "google-oauth-client-secret",
-        "fx's Google Desktop OAuth client secret, for Google AI Ultra plan sign-in",
-    ) orelse b.graph.environ_map.get("FX_GOOGLE_OAUTH_CLIENT_SECRET") orelse readGoogleOAuthClientSecretFile(b);
+        "tx's Google Desktop OAuth client secret, for Google AI Ultra plan sign-in",
+    ) orelse b.graph.environ_map.get("TX_GOOGLE_OAUTH_CLIENT_SECRET") orelse readGoogleOAuthClientSecretFile(b);
     return std.mem.trim(u8, value, " \t\r\n");
 }
 

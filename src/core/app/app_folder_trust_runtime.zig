@@ -153,7 +153,7 @@ pub const changed_line = "The hooks changed since /trust listed them. Run /trust
 pub const nothing_line = "Nothing in this folder waits for trust.";
 pub const no_list_line = "Run /trust first: it lists the hooks that /trust yes turns on.";
 pub const usage_line = "/trust takes no words but yes: run /trust to list what it trusts, then /trust yes.";
-pub const agent_line = "/trust needs a person, so it does not run inside fx's own agent.";
+pub const agent_line = "/trust needs a person, so it does not run inside tx's own agent.";
 pub const busy_line = "/trust is still reading or saving. Wait for it to finish.";
 
 /// Runs `/trust` (no words) or `/trust yes`. `hooks_enabled` is whether this app runs hooks at all: when it does not,
@@ -161,7 +161,7 @@ pub const busy_line = "/trust is still reading or saving. Wait for it to finish.
 pub fn run(app: anytype, state: *State, rest: []const u8, hooks_enabled: bool) !void {
     const words = std.mem.trim(u8, rest, " \t");
     if (words.len > 0 and !std.mem.eql(u8, words, "yes")) return notice(app, .warning, usage_line);
-    // Trust comes only from the person: fx's own agent gets no list and no grant, of hooks or of .mcp.json servers,
+    // Trust comes only from the person: tx's own agent gets no list and no grant, of hooks or of .mcp.json servers,
     // with hooks on or off. This is the one check on this path, and it comes before any file is read.
     if (hooks_trust.refusedForAgent(io_mod.getenv("AI_AGENT"))) return notice(app, .warning, agent_line);
     if (state.running()) return notice(app, .warning, busy_line);
@@ -183,7 +183,7 @@ fn confirm(app: anytype, state: *State) !void {
     var listed = state.take() orelse return notice(app, .neutral, no_list_line);
     const home = io_mod.homeDir() orelse {
         listed.deinit();
-        return notice(app, .warning, "fx can't find your home folder, so /trust changes nothing.");
+        return notice(app, .warning, "tx can't find your home folder, so /trust changes nothing.");
     };
     state.start(home, app.workspace_root, .apply, listed) catch |err| {
         listed.deinit();
@@ -215,7 +215,7 @@ fn showReview(app: anytype, state: *State, listed_value: folder_trust.Review) !v
     defer if (!kept) listed.deinit();
     if (listed.refusal != null) return app_mcp_runtime.writeTrustRefusal(app, .special_folder);
     if (listed.trust_refused) {
-        return notice(app, .warning, "fx can't read its trust file, so /trust changes nothing. Run fx hook list to see why.");
+        return notice(app, .warning, "tx can't read its trust file, so /trust changes nothing. Run tx hook list to see why.");
     }
     if (!listed.isEmpty()) {
         try writeListing(app, &listed, app_mcp_runtime.hasProjectServers(app));
@@ -247,14 +247,14 @@ fn showApply(app: anytype, applied: folder_trust.ApplyError!bool) !void {
     _ = applied catch |err| {
         const body = switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.TrustRefused => "fx can't read its trust file, so /trust changes nothing. Run fx hook list to see why.",
-            error.TrustFileBusy => "Another fx is saving the trust file. Run /trust again.",
+            error.TrustRefused => "tx can't read its trust file, so /trust changes nothing. Run tx hook list to see why.",
+            error.TrustFileBusy => "Another tx is saving the trust file. Run /trust again.",
             error.HooksChanged => changed_line,
             error.TrustFileNotSaved => {
                 const message = try fmt_rt.allocPrint(
                     app.alloc,
                     "Couldn't save the trust file. Check that {s} is writable, then run /trust again.",
-                    .{profile_paths.displayText("~/.fx/hooks-trust.json")},
+                    .{profile_paths.displayText("~/.tx/hooks-trust.json")},
                 );
                 defer app.alloc.free(message);
                 return notice(app, .warning, message);
@@ -307,7 +307,7 @@ const TestApp = struct {
     }
 };
 
-/// A home and a workspace whose `.fx/hooks.json` holds one hook, with HOME set to the home.
+/// A home and a workspace whose `.tx/hooks.json` holds one hook, with HOME set to the home.
 const TestFolder = struct {
     tmp: testing.TmpDir,
     home: []u8,
@@ -317,8 +317,8 @@ const TestFolder = struct {
     fn init(alloc: std.mem.Allocator) !TestFolder {
         var tmp = testing.tmpDir(.{});
         errdefer tmp.cleanup();
-        try tmp.dir.createDirPath(io_mod.getIo(), "home/.fx");
-        try tmp.dir.createDirPath(io_mod.getIo(), "workspace/.fx");
+        try tmp.dir.createDirPath(io_mod.getIo(), "home/.tx");
+        try tmp.dir.createDirPath(io_mod.getIo(), "workspace/.tx");
         const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "home");
         errdefer alloc.free(home);
         const workspace = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "workspace");
@@ -335,7 +335,7 @@ const TestFolder = struct {
         var text: std.Io.Writer.Allocating = .init(testing.allocator);
         defer text.deinit();
         try fmt_rt.print(&text.writer, "{{\"hooks\":{{\"PreToolUse\":[{{\"matcher\":\"shell\",\"hooks\":[{{\"type\":\"command\",\"id\":\"guard\",\"command\":\"{s}\"}}]}}]}}}}", .{command});
-        try self.tmp.dir.writeFile(io_mod.getIo(), .{ .sub_path = "workspace/.fx/hooks.json", .data = text.written() });
+        try self.tmp.dir.writeFile(io_mod.getIo(), .{ .sub_path = "workspace/.tx/hooks.json", .data = text.written() });
     }
 
     fn deinit(self: *TestFolder, alloc: std.mem.Allocator) void {

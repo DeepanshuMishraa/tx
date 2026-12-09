@@ -37,7 +37,7 @@ const failure_backoff_base_ms: i64 = 5_000;
 const failure_backoff_cap_ms: i64 = 5 * std.time.ms_per_min;
 
 /// How long a request waits for a catalog fetch in flight, the first load or
-/// a failed catalog's retry, before it goes out with fx's own limits for the
+/// a failed catalog's retry, before it goes out with tx's own limits for the
 /// model. A slow link can take far longer to load the catalog than a turn
 /// should wait for its first request.
 const catalog_fetch_wait_ms: i64 = 2_000;
@@ -170,7 +170,7 @@ const OwnedSignIn = struct {
 };
 
 /// Gives the model list's fetch the stored token of its shared sign-in, which
-/// another fx process may have refreshed since the app read it. It never
+/// another tx process may have refreshed since the app read it. It never
 /// refreshes the sign-in, and it owns every token it hands to the fetch until
 /// the fetch returns.
 const CatalogSignIn = struct {
@@ -518,7 +518,7 @@ pub const Runtime = struct {
     /// The provider whose catalog this is. The menu's Ultrafast badge follows its route.
     catalog_provider: model_provider.ProviderId = .gateway,
     menu: ModelMenu = .{},
-    /// Whether this credential's team has Token Pass: the answer fx saved
+    /// Whether this credential's team has Token Pass: the answer tx saved
     /// for the team, then the credits check, the provider that served its
     /// requests, and Token Pass denials. It resets with the catalog, since
     /// both belong to one credential and team, and every change is published
@@ -757,7 +757,7 @@ pub const Runtime = struct {
         self.token_pass_epoch +%= 1;
     }
 
-    /// Starts this credential's status from the answer fx saved for its
+    /// Starts this credential's status from the answer tx saved for its
     /// team, before the credits check answers.
     pub fn adoptSavedTokenPass(self: *Self, saved: ?token_pass_mod.Answer) void {
         self.token_pass = token_pass_mod.Tracker.fromSaved(saved);
@@ -1537,7 +1537,7 @@ const GatedCatalog = struct {
 
 /// Lists `private/model` only for `accepted`, and `public/model` without a
 /// token. When `rotate_to` is set, the first authenticated fetch finds the
-/// login renewed by another fx process: the store gets that token, and the
+/// login renewed by another tx process: the store gets that token, and the
 /// provider rejects the one sent.
 const SharedLoginCatalog = struct {
     home: *stored_login_testing.StoredLoginHome,

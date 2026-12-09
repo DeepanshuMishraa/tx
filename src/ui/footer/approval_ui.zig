@@ -46,7 +46,7 @@ pub const FileApprovalScreenRowKind = union(enum) {
     divider,
     header,
     question,
-    /// Why fx asks, such as a safety review that gave no decision. The screen
+    /// Why tx asks, such as a safety review that gave no decision. The screen
     /// has this row only when the request carries an explanation.
     reason,
     choice: u8,
@@ -1301,12 +1301,12 @@ fn appendFileApprovalAmendmentLabel(
             0 => {
                 try out.appendSlice(alloc, fileApprovalVerb(request));
                 try out.appendSlice(alloc, " once, ");
-                try appendApprovalPlaceholder(alloc, out, "and tell fx what to do next");
+                try appendApprovalPlaceholder(alloc, out, "and tell tx what to do next");
             },
             2 => {
                 try appendFileApprovalDenialLabel(alloc, out, request);
                 try out.appendSlice(alloc, ", ");
-                try appendApprovalPlaceholder(alloc, out, "and tell fx what to do differently");
+                try appendApprovalPlaceholder(alloc, out, "and tell tx what to do differently");
             },
             else => {},
         }
@@ -1841,16 +1841,16 @@ fn addProgramStatusChoices(request: permission_request.PermissionRequest, messag
 
 fn approvalAmendmentLabel(choice: u8) []const u8 {
     return switch (choice) {
-        0 => "1. Yes, and tell fx what to do next",
-        2 => "3. No, and tell fx what to do differently",
+        0 => "1. Yes, and tell tx what to do next",
+        2 => "3. No, and tell tx what to do differently",
         else => "",
     };
 }
 
 fn approvalAmendmentPlaceholder(choice: u8) []const u8 {
     return switch (choice) {
-        0 => "and tell fx what to do next",
-        2 => "and tell fx what to do differently",
+        0 => "and tell tx what to do next",
+        2 => "and tell tx what to do differently",
         else => "",
     };
 }
@@ -2040,7 +2040,7 @@ fn approvalReasonLine(
     if (dynamic_mcp) {
         return std.mem.print(
             buf,
-            "  {s}Reason:{s} This MCP tool needs approval before fx can send the request.",
+            "  {s}Reason:{s} This MCP tool needs approval before tx can send the request.",
             .{ dim, r },
         ) catch "  Reason: MCP tool approval required";
     }
@@ -2055,7 +2055,7 @@ fn approvalReasonLine(
     {
         return std.mem.print(buf, "  {s}Reason:{s} This action changes files in your workspace.", .{ dim, r }) catch "  Reason: file change requires approval";
     }
-    return std.mem.print(buf, "  {s}Reason:{s} This action needs approval before fx can continue.", .{ dim, r }) catch "  Reason: permission required";
+    return std.mem.print(buf, "  {s}Reason:{s} This action needs approval before tx can continue.", .{ dim, r }) catch "  Reason: permission required";
 }
 
 fn approvalActionLine(buf: []u8, label: []const u8, target: []const u8) []const u8 {

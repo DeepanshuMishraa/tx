@@ -1,4 +1,4 @@
-//! Shared mod commands. Both `fx mod` / `fx mods` and `/mods` parse, execute,
+//! Shared mod commands. Both `tx mod` / `tx mods` and `/mods` parse, execute,
 //! and format output through this module (`RULES.md` R1.4, R4.6).
 
 const std = @import("std");
@@ -28,14 +28,14 @@ pub const Surface = enum {
 
     fn prog(s: Surface) []const u8 {
         return switch (s) {
-            .cli => "fx mod",
+            .cli => "tx mod",
             .shell => "/mods",
         };
     }
 
     fn progWithArticle(s: Surface) []const u8 {
         return switch (s) {
-            .cli => "an fx mod",
+            .cli => "a tx mod",
             .shell => "a /mods",
         };
     }
@@ -44,8 +44,8 @@ pub const Surface = enum {
 pub const Verb = enum { list, show, add, update, enable, disable, remove };
 
 const verb_names = [_][]const u8{ "list", "show", "add", "update", "enable", "disable", "remove" };
-const shell_apply_note = " Skills, agent profiles, and MCP servers apply now. Model connections and themes apply the next time fx starts.";
-const cli_apply_note = " Running fx sessions pick up skills, agent profiles, and MCP servers on their next message. Model connections and themes apply when fx starts.";
+const shell_apply_note = " Skills, agent profiles, and MCP servers apply now. Model connections and themes apply the next time tx starts.";
+const cli_apply_note = " Running tx sessions pick up skills, agent profiles, and MCP servers on their next message. Model connections and themes apply when tx starts.";
 const max_scanned_assets: usize = 256;
 
 pub const Command = union(enum) {
@@ -427,7 +427,7 @@ noinline fn runShow(c: Context, arena: Allocator, root: []const u8, name: []cons
                     .not_installed => return writeShowMissing(c, arena, name, json, null),
                     .bad_link => return writeShowBroken(c, arena, name, m.on, record, modProblemText(.dangling), json),
                     .busy => {
-                        const msg = try arena.print("another fx is changing mod '{f}'; try again.", .{text_utils.terminalSafe(name)});
+                        const msg = try arena.print("another tx is changing mod '{f}'; try again.", .{text_utils.terminalSafe(name)});
                         if (json) {
                             const rendered = try (output_contracts.CommandFailureSnapshot{
                                 .kind = "mod_show",
@@ -557,7 +557,7 @@ noinline fn runAdd(c: Context, arena: Allocator, root: []const u8, arg: []const 
             try c.out.writeAll(preview_text);
         } else {
             // A closed stderr loses only the preview: the install still runs, unless the terminal
-            // hung up, and the check below stops the command then (`tests/e2e/mods.test.ts` "fx mod on a terminal
+            // hung up, and the check below stops the command then (`tests/e2e/mods.test.ts` "tx mod on a terminal
             // that hung up before the command"; the quiet exit is `tests/tla/cli_hangup/CliHangup.tla` `GoneIsQuiet`).
             c.err.writeAll(preview_text) catch {};
             // Flush now, so a terminal shows the preview before the buffered result line.
@@ -686,7 +686,7 @@ noinline fn runSingleUpdate(
                         try writeUpdatePreview(c.out, preview_text, diff);
                     } else {
                         // A closed stderr loses only the preview: the update still runs, unless the terminal
-                        // hung up, and the check below stops the command then (`tests/e2e/mods.test.ts` "fx mod on a terminal
+                        // hung up, and the check below stops the command then (`tests/e2e/mods.test.ts` "tx mod on a terminal
                         // that hung up before the command"; the quiet exit is `tests/tla/cli_hangup/CliHangup.tla` `GoneIsQuiet`).
                         writeUpdatePreview(c.err, preview_text, diff) catch {};
                         // Flush now, so a terminal shows the preview before the buffered result line.
@@ -702,7 +702,7 @@ noinline fn runSingleUpdate(
                 } else if (!(try c.prompt.is_tty(c.prompt.ctx))) {
                     if (batch) {
                         try c.err.print(
-                            "{f}: update adds or changes what the mod runs or sends; run fx mod update {f} --yes\n",
+                            "{f}: update adds or changes what the mod runs or sends; run tx mod update {f} --yes\n",
                             .{ text_utils.terminalSafe(name), text_utils.terminalSafe(name) },
                         );
                     } else {
@@ -926,7 +926,7 @@ fn mcpHeaders(arena: Allocator, config: *const mcp_config.McpServerConfig) ![]co
     return list.items;
 }
 
-/// The views of a mod's `mcp` map, read with the same strict parser that `fx mod
+/// The views of a mod's `mcp` map, read with the same strict parser that `tx mod
 /// add` and `update` run. An invalid map shows no servers, because those commands
 /// refuse it before a screen is drawn.
 fn mcpViewsFromRaw(arena: Allocator, raw: ?std.json.Value, name: []const u8, dir: []const u8) ![]const output_contracts.ModMcpView {
@@ -1285,7 +1285,7 @@ fn sourceProblemText(problem: mods.source.Problem) []const u8 {
     return switch (problem) {
         .empty => "source path or URL cannot be empty.",
         .too_long => "source path or URL is too long.",
-        .bad_characters => "source path or URL has characters fx does not allow.",
+        .bad_characters => "source path or URL has characters tx does not allow.",
         .bad_ref => "git ref is invalid.",
     };
 }
@@ -1329,7 +1329,7 @@ noinline fn writeFetchFailure(c: Context, verb_name: []const u8, label: []const 
         .timed_out => try writeErrSafeLine(c, verb_name, "git timed out while fetching '", label, "'."),
         .cancelled => try writeErrLine(c, verb_name, "cancelled."),
         .signaled => try writeErrLine(c, verb_name, "git exited on a signal."),
-        .too_large => try writeErrLine(c, verb_name, "git output was larger than fx reads."),
+        .too_large => try writeErrLine(c, verb_name, "git output was larger than tx reads."),
         .spawn_failed => try writeErrLine(c, verb_name, "could not start git."),
         .bad_commit => try writeErrLine(c, verb_name, "git returned an invalid commit hash."),
         .git_failed => {
@@ -1347,7 +1347,7 @@ noinline fn writeOutcomeFailure(c: Context, verb_name: []const u8, name: []const
         .ok => {},
         .exists => try writeErrSafeLine(c, verb_name, "mod '", name, "' is already installed."),
         .missing => try writeErrSafeLine(c, verb_name, "mod '", name, "' is not installed."),
-        .busy => try writeErrSafeLine(c, verb_name, "another fx is changing mod '", name, "'; try again."),
+        .busy => try writeErrSafeLine(c, verb_name, "another tx is changing mod '", name, "'; try again."),
         .invalid => |inv| try writeErrLine(c, verb_name, invalidText(inv)),
     }
 }
@@ -1358,11 +1358,11 @@ fn invalidText(inv: mods.Invalid) []const u8 {
         .no_manifest => "mod.json is missing.",
         .bad_manifest => "mod.json is invalid.",
         .name_mismatch => "mod.json names a different mod.",
-        .symlink => "mod folder contains a symbolic link, which fx refuses.",
-        .special_file => "mod folder contains a special file, which fx refuses.",
+        .symlink => "mod folder contains a symbolic link, which tx refuses.",
+        .special_file => "mod folder contains a special file, which tx refuses.",
         .too_large => "mod exceeds the 4096-file or 64 MiB limit.",
         .ambiguous => "mod has both enabled and disabled links.",
-        .reserved_source_record => "mod folder contains a reserved .fx-mod-source.json file.",
+        .reserved_source_record => "mod folder contains a reserved .tx-mod-source.json file.",
     };
 }
 

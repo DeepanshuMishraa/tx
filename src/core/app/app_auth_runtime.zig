@@ -80,7 +80,7 @@ const TeamCatalogValidation = union(enum) {
     accepted: struct {
         model: ?[]u8 = null,
         has_token_pass_marks: bool = false,
-        /// AI Gateway did not answer: fx switches and warns. The HTTP
+        /// AI Gateway did not answer: tx switches and warns. The HTTP
         /// status, or 0 when there was no connection
         /// (`tests/tla/team_readiness/TeamPick.tla` PassingNeverRefused).
         unanswered_status: ?u16 = null,
@@ -148,9 +148,9 @@ fn teamSignInStartText(alloc: std.mem.Allocator, team: login_flow.Team) std.mem.
     const name = text_utils.terminalSafe(team.name);
     const slug = text_utils.terminalSafe(team.slug);
     if (saml) {
-        return alloc.print("{f} ({f}) uses SAML single sign-on. Sign in with SSO on the Vercel page, then approve fx. The current team stays until then; Esc cancels.", .{ name, slug });
+        return alloc.print("{f} ({f}) uses SAML single sign-on. Sign in with SSO on the Vercel page, then approve tx. The current team stays until then; Esc cancels.", .{ name, slug });
     }
-    return alloc.print("{f} ({f}) needs you to sign in to it again. Sign in on the Vercel page, then approve fx. The current team stays until then; Esc cancels.", .{ name, slug });
+    return alloc.print("{f} ({f}) needs you to sign in to it again. Sign in on the Vercel page, then approve tx. The current team stays until then; Esc cancels.", .{ name, slug });
 }
 
 /// Why a finished team sign-in kept the old login. `with_new_login` is the
@@ -175,7 +175,7 @@ fn teamSignInKeptText(
             defer alloc.free(refusal);
             return alloc.print("{s} The current team is unchanged.", .{refusal});
         },
-        .usable, .unchecked, .busy => return alloc.print("The sign-in finished, but fx kept the current team.", .{}),
+        .usable, .unchecked, .busy => return alloc.print("The sign-in finished, but tx kept the current team.", .{}),
     }
 }
 
@@ -199,7 +199,7 @@ fn teamsLostText(
         lost += 1;
     }
     if (lost == 0) return null;
-    return try alloc.print("With the new login, fx cannot use {s} as before: {s}.", .{ if (lost == 1) "this team" else "these teams", text.written() });
+    return try alloc.print("With the new login, tx cannot use {s} as before: {s}.", .{ if (lost == 1) "this team" else "these teams", text.written() });
 }
 
 fn teamWithId(teams: []const login_flow.Team, id: []const u8) ?login_flow.Team {
@@ -209,7 +209,7 @@ fn teamWithId(teams: []const login_flow.Team, id: []const u8) ?login_flow.Team {
     return null;
 }
 
-const login_refused_everywhere_text = "AI Gateway did not accept this fx login for any team (HTTP 401). Run /login to sign in again.";
+const login_refused_everywhere_text = "AI Gateway did not accept this tx login for any team (HTTP 401). Run /login to sign in again.";
 
 /// The notice for a team list where no team can serve and no sign-in can
 /// help, with one line for each team, or null when a team can serve or
@@ -261,7 +261,7 @@ pub fn Runtime(comptime App: type) type {
                     try writeAuthNotice(app, .{
                         .topic = "auth",
                         .tone = .@"error",
-                        .body = "Repair profile settings and restart fx before sending a message.",
+                        .body = "Repair profile settings and restart tx before sending a message.",
                     });
                     return false;
                 }
@@ -341,7 +341,7 @@ pub fn Runtime(comptime App: type) type {
                         .codex => credentials.missing_chatgpt_interactive_credential_message,
                         .grok => credentials.missing_grok_interactive_credential_message,
                         .google => "Google authentication is unavailable.",
-                        .configured => "Configured provider authentication is unavailable. Check the connection's auth in ~/.fx/settings.json.",
+                        .configured => "Configured provider authentication is unavailable. Check the connection's auth in ~/.tx/settings.json.",
                     },
                 }, true),
                 .failed => |failure| {
@@ -361,7 +361,7 @@ pub fn Runtime(comptime App: type) type {
                     .topic = "auth",
                     .tone = .warning,
                     .body = if (provider == .configured)
-                        "Configured provider authentication is unavailable. Check the connection's auth in ~/.fx/settings.json."
+                        "Configured provider authentication is unavailable. Check the connection's auth in ~/.tx/settings.json."
                     else if (provider == .google)
                         "Google authentication is unavailable."
                     else if (provider == .grok)
@@ -398,7 +398,7 @@ pub fn Runtime(comptime App: type) type {
                 try app.writeDomainNotice(.{
                     .topic = "auth",
                     .tone = .warning,
-                    .body = "Set FX_API_KEY through createFxTerminal() to authenticate this WASM session.",
+                    .body = "Set TX_API_KEY through createTxTerminal() to authenticate this WASM session.",
                 }, true);
                 return;
             }
@@ -472,7 +472,7 @@ pub fn Runtime(comptime App: type) type {
             if (logout_provider == .google) return logoutGoogleWithOptions(app, agent, logout_args.disconnect);
             if (logout_provider == .grok) return logoutGrok(app, agent);
             if (logout_provider == .codex) return logoutCodex(app, agent);
-            return logoutFxLogin(app);
+            return logoutTxLogin(app);
         }
 
         fn logoutGoogleWithOptions(app: *App, agent: *AppAgent, disconnect: bool) !void {
@@ -642,20 +642,20 @@ pub fn Runtime(comptime App: type) type {
             try startRemoteRevocation(app, &revocation, local.kept);
         }
 
-        /// Signs out of fx login locally, then revokes the session at the
+        /// Signs out of tx login locally, then revokes the session at the
         /// issuer in the background.
-        fn logoutFxLogin(app: *App) !void {
+        fn logoutTxLogin(app: *App) !void {
             const local = login_flow.logoutLocally(std.heap.c_allocator) catch |err| switch (err) {
                 error.SessionDeleteFailed => {
                     try writeAuthNotice(app, .{
                         .topic = "auth",
                         .tone = .@"error",
-                        .body = "Could not complete fx logout. The current source is unchanged.",
+                        .body = "Could not complete tx logout. The current source is unchanged.",
                     });
                     return;
                 },
             };
-            var revocation: ?auth_runtime.RemoteRevocation = if (local.session) |session| .{ .fx_login = session } else null;
+            var revocation: ?auth_runtime.RemoteRevocation = if (local.session) |session| .{ .tx_login = session } else null;
             defer if (revocation) |pending| releaseRemoteRevocation(pending, local.kept);
             try applyLogoutResult(app, local.result);
             try startRemoteRevocation(app, &revocation, local.kept);
@@ -665,7 +665,7 @@ pub fn Runtime(comptime App: type) type {
         /// issuer can take seconds, so it runs off the input loop, and a
         /// failure is reported when `collectRemoteRevocationFacts` sees it.
         /// Takes `pending`, leaving null so the caller's release skips it.
-        /// `kept` is this fx's lease on its tokens, kept to revoke later, or
+        /// `kept` is this tx's lease on its tokens, kept to revoke later, or
         /// null when they are not kept.
         fn startRemoteRevocation(app: *App, pending: *?auth_runtime.RemoteRevocation, kept: ?pending_revocation.Lease) !void {
             var revocation = pending.* orelse return;
@@ -681,7 +681,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Frees a revocation that /logout prepared but could not start
-        /// because a later step failed, and gives back `kept`, this fx's
+        /// because a later step failed, and gives back `kept`, this tx's
         /// lease on its kept tokens, so a retry sends them while the TUI
         /// stays open.
         fn releaseRemoteRevocation(revocation: auth_runtime.RemoteRevocation, kept: ?pending_revocation.Lease) void {
@@ -692,7 +692,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Reports a remote revocation that finished with a failure, or confirms
         /// Google Account disconnection. Also warns once about kept sign-outs
-        /// that the start retry found dropped before fx could revoke them.
+        /// that the start retry found dropped before tx could revoke them.
         pub fn collectRemoteRevocationFacts(app: *App) !void {
             while (app.auth.takeRemoteRevocation()) |outcome| {
                 // A cancelled sign-in's revocation; the trace has it.
@@ -718,13 +718,13 @@ pub fn Runtime(comptime App: type) type {
             try writeAuthNotice(app, .{ .topic = "auth", .tone = .warning, .body = body });
         }
 
-        /// `retry_kept` says whether the tokens are kept, so fx revokes them
+        /// `retry_kept` says whether the tokens are kept, so tx revokes them
         /// later (`pending_revocation`).
         fn writeRemoteRevocationWarning(app: *App, source: credentials.Source, retry_kept: bool) !void {
             const grok = "The local Grok session was removed, but remote revocation could not be confirmed.";
             const codex = "The local Codex session was removed, but remote revocation could not be confirmed.";
             const google_base = "The local Google session was removed, but remote revocation could not be confirmed.";
-            const google_connections = " You can also remove fx at " ++ google_oauth.connections_url ++ ".";
+            const google_connections = " You can also remove tx at " ++ google_oauth.connections_url ++ ".";
             const retry_later = " " ++ pending_revocation.retry_later ++ ".";
             try writeAuthNotice(app, .{
                 .topic = "auth",
@@ -805,7 +805,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Reports blocked provider interaction without changing the composer.
         pub fn reject_provider_picker_if_busy(app: *App, agent: *AppAgent) !bool {
-            // A request waiting for the sign-in fx opened has nothing in
+            // A request waiting for the sign-in tx opened has nothing in
             // flight; it reads the new credential when it continues.
             const turn_busy = agent.stream.active and !requestWaitsForSignIn(app, agent);
             if (!auth_transition.provider_work_busy(turn_busy, agent.worker.queuedPromptCount())) return false;
@@ -862,7 +862,7 @@ pub fn Runtime(comptime App: type) type {
             const auth_view = app.auth.view();
             const load_error: anyerror = if (load_failure) |failure|
                 failure.err
-            else if (auth_view.stored_key_status == .unavailable or auth_view.fx_login_status == .unavailable)
+            else if (auth_view.stored_key_status == .unavailable or auth_view.tx_login_status == .unavailable)
                 error.CredentialStorageUnavailable
             else
                 return;
@@ -918,7 +918,7 @@ pub fn Runtime(comptime App: type) type {
             }
             app.auth.recordStartupStatus(
                 resolution.stored_key_status,
-                resolution.fx_login_status,
+                resolution.tx_login_status,
                 resolution.failure,
                 app.auth.view().onboarding_skipped,
             );
@@ -994,28 +994,28 @@ pub fn Runtime(comptime App: type) type {
         fn applyLogoutResult(app: *App, result: login_flow.LogoutResult) !void {
             // Logging out is an explicit rejection of that credential, so a
             // remembered pointer to it would silently reactivate on next login.
-            // A remembered source always wins resolution, so an active fx login
+            // A remembered source always wins resolution, so an active tx login
             // is the only way one can be remembered; clearing otherwise is a
             // no-op against a store that holds nothing.
-            if (app.auth.credentialSource() == .fx_login) forgetCredentialSource(app);
-            applyCredentialChange(app, try app.auth.reconcileAfterFxLoginLogout(app.alloc));
+            if (app.auth.credentialSource() == .tx_login) forgetCredentialSource(app);
+            applyCredentialChange(app, try app.auth.reconcileAfterTxLoginLogout(app.alloc));
             try writeAuthNotice(app, if (result.local_durability_failed)
                 .{
                     .topic = "auth",
                     .tone = .warning,
-                    .body = "Could not confirm durable fx logout. The active source was recalculated.",
+                    .body = "Could not confirm durable tx logout. The active source was recalculated.",
                 }
             else if (result.session_deleted)
                 .{
                     .topic = "auth",
                     .tone = .neutral,
-                    .body = "Signed out of fx.",
+                    .body = "Signed out of tx.",
                 }
             else
                 .{
                     .topic = "auth",
                     .tone = .neutral,
-                    .body = "No fx login session found.",
+                    .body = "No tx login session found.",
                 });
             if (result.remote_revocation_failed) {
                 try writeAuthNotice(app, .{
@@ -1182,7 +1182,7 @@ pub fn Runtime(comptime App: type) type {
             const sign_in_source: credentials.Source = if (comptime @hasDecl(@TypeOf(app.auth), "pickerView"))
                 app.auth.pickerView().sign_in_source
             else
-                .fx_login;
+                .tx_login;
             app.auth.pulseSignIn(app.alloc);
             try openPreparedSignInBrowser(app);
             switch (app.auth.pollSignInTransition(app.alloc)) {
@@ -1639,7 +1639,7 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -1673,7 +1673,7 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -1686,7 +1686,7 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -1699,7 +1699,7 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -1733,7 +1733,7 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -1767,7 +1767,7 @@ pub fn Runtime(comptime App: type) type {
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -1879,7 +1879,7 @@ pub fn Runtime(comptime App: type) type {
                 else
                     null,
                 .primary_model = if (intent == .post_oauth and provider_runtime.providerOf(app, agent).eql(target)) provider_runtime.modelOf(app, agent) else null,
-                .preferred_model = if (intent == .post_oauth) settings.models.get(target) else io_mod.getenv("FX_MODEL") orelse settings.models.get(target),
+                .preferred_model = if (intent == .post_oauth) settings.models.get(target) else io_mod.getenv("TX_MODEL") orelse settings.models.get(target),
             });
         }
 
@@ -1957,7 +1957,7 @@ pub fn Runtime(comptime App: type) type {
             const model = settings.models.get(target) orelse configured_provider.firstDeclaredModel(definition) orelse {
                 const body = try app.alloc.print(
                     "{s} declares no models; save one under \"models\" in {s}, or add models to the connection.",
-                    .{ definition.id, profile_paths.displayText("~/.fx/settings.json") },
+                    .{ definition.id, profile_paths.displayText("~/.tx/settings.json") },
                 );
                 defer app.alloc.free(body);
                 try app.writeDomainNotice(.{ .topic = "provider", .tone = .warning, .body = body }, true);
@@ -1980,7 +1980,7 @@ pub fn Runtime(comptime App: type) type {
                 .missing => {
                     const body = try app.alloc.print(
                         "Configured provider authentication is unavailable. Check the connection's auth in {s}. The current provider is unchanged.",
-                        .{profile_paths.displayText("~/.fx/settings.json")},
+                        .{profile_paths.displayText("~/.tx/settings.json")},
                     );
                     defer app.alloc.free(body);
                     try app.writeDomainNotice(.{ .topic = "auth", .tone = .warning, .body = body }, true);
@@ -1988,7 +1988,7 @@ pub fn Runtime(comptime App: type) type {
                 },
                 .failed => |failure| {
                     debug_trace.logf("auth", "configured switch credential unavailable source={t} err={s}", .{ failure.source, @errorName(failure.err) });
-                    // A connection edited or removed after fx loaded the settings is named as such,
+                    // A connection edited or removed after tx loaded the settings is named as such,
                     // in this switch's words, not a resumed session's.
                     const reason = if (config_runtime.switchConnectionNotice(failure.err)) |notice|
                         try app.alloc.print("{s}: {s}", .{ target.label(), notice })
@@ -2193,9 +2193,9 @@ pub fn Runtime(comptime App: type) type {
                         .body = if (intent == .post_oauth)
                             "Subscription sign-in completed, but its saved credential is unavailable. The current provider is unchanged."
                         else if (target == .codex)
-                            "Run fx login codex, then try switching again."
+                            "Run tx login codex, then try switching again."
                         else if (target == .grok)
-                            "Run fx login grok, then try switching again."
+                            "Run tx login grok, then try switching again."
                         else if (target == .google)
                             "Google authentication is unavailable."
                         else
@@ -2280,7 +2280,7 @@ pub fn Runtime(comptime App: type) type {
         /// in the provider picker resumes the choice with the result.
         pub fn beginTeamsForProviderPicker(app: *App) !?TeamColumn {
             const view = app.auth.pickerView();
-            if (view.unavailable_sources.contains(.fx_login)) {
+            if (view.unavailable_sources.contains(.tx_login)) {
                 const body = try auth_runtime.preparationFailureText(app.alloc, .gateway, error.CredentialStorageUnavailable);
                 defer app.alloc.free(body);
                 try writeAuthNotice(app, .{ .topic = "auth", .tone = .warning, .body = body });
@@ -2288,12 +2288,12 @@ pub fn Runtime(comptime App: type) type {
             }
             if (comptime @hasDecl(@TypeOf(app.auth), "credentialFailure")) {
                 if (app.auth.credentialFailure()) |failure| {
-                    if (failure.source == .fx_login and failure.requiresSignIn()) {
+                    if (failure.source == .tx_login and failure.requiresSignIn()) {
                         return .needs_sign_in;
                     }
                 }
             }
-            if (!view.fx_login_session_available) return .needs_sign_in;
+            if (!view.tx_login_session_available) return .needs_sign_in;
             if (comptime @import("builtin").single_threaded or !@hasDecl(@TypeOf(app.auth), "beginTeamList")) {
                 return try finishTeamsForProviderPicker(app, login_flow.loadTeamSelection(app.alloc, app.auth.oauthTransport()));
             }
@@ -2307,7 +2307,7 @@ pub fn Runtime(comptime App: type) type {
                 // A session file that exists but can no longer be refreshed is
                 // not a listing failure: there is nothing to list until the
                 // user signs in again.
-                if (err == error.NoSession or auth_runtime.classifyCredentialFailure(.fx_login, err).requiresSignIn()) {
+                if (err == error.NoSession or auth_runtime.classifyCredentialFailure(.tx_login, err).requiresSignIn()) {
                     return .needs_sign_in;
                 }
                 if (err != error.NoTeams and err != error.TeamRequestFailed) {
@@ -2357,7 +2357,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         fn beginTeamPicker(app: *App) !void {
-            if (!app.auth.pickerView().fx_login_session_available) return;
+            if (!app.auth.pickerView().tx_login_session_available) return;
             if (comptime @import("builtin").single_threaded or !@hasDecl(@TypeOf(app.auth), "beginTeamList")) {
                 return finishTeamPicker(app, login_flow.loadTeamSelection(app.alloc, app.auth.oauthTransport()));
             }
@@ -2393,7 +2393,7 @@ pub fn Runtime(comptime App: type) type {
                     .topic = "auth",
                     .tone = .@"error",
                     .body = switch (err) {
-                        error.NoSession => "The fx login session is no longer available. Sign in to change teams.",
+                        error.NoSession => "The tx login session is no longer available. Sign in to change teams.",
                         error.NoTeams => "No Vercel teams are available for this account.",
                         else => "Could not load Vercel teams. The current team is unchanged.",
                     },
@@ -2415,18 +2415,18 @@ pub fn Runtime(comptime App: type) type {
         }
 
         pub const TeamPickOutcome = enum {
-            /// fx uses the team now.
+            /// tx uses the team now.
             switched,
-            /// fx did not switch, and said why, or the switch finishes later.
+            /// tx did not switch, and said why, or the switch finishes later.
             not_switched,
-            /// fx said why it cannot use the team; the list stays open.
+            /// tx said why it cannot use the team; the list stays open.
             refusal_shown,
-            /// fx started the team's own sign-in (`beginTeamSignIn`).
+            /// tx started the team's own sign-in (`beginTeamSignIn`).
             sign_in_started,
         };
 
         /// Carries out a pick of row `index` of the loaded team list. A team
-        /// fx knows it cannot use is never sent to, and a team that needs
+        /// tx knows it cannot use is never sent to, and a team that needs
         /// its own sign-in starts it (`tests/tla/team_readiness/TeamPick.tla`
         /// RefusedNeverCommitted, SsoPickStartsSignIn).
         pub fn chooseTeam(app: *App, agent: *AppAgent, index: usize) !TeamPickOutcome {
@@ -2449,7 +2449,7 @@ pub fn Runtime(comptime App: type) type {
             }
         }
 
-        /// Starts Vercel's sign-in for row `index`, a team the fx login must
+        /// Starts Vercel's sign-in for row `index`, a team the tx login must
         /// sign in to first, such as one with SAML single sign-on. The old
         /// login stays until the new one can use the team.
         fn beginTeamSignIn(app: *App, agent: *AppAgent, index: usize) !void {
@@ -2469,13 +2469,13 @@ pub fn Runtime(comptime App: type) type {
             const started = app.auth.openTeamSignIn(app.alloc, &request, teamCheckFor(app)) catch |err| {
                 cancelPromptRetryAfterAuth(app, agent);
                 debug_trace.logf("auth", "team sign-in failed to start err={s}", .{@errorName(err)});
-                try writeLoginError(app, .fx_login, err);
+                try writeLoginError(app, .tx_login, err);
                 return;
             };
             if (!started) return;
             app.shell.render_requests.request(.footer);
             try writeAuthNotice(app, .{ .topic = "auth", .tone = .neutral, .body = notice });
-            if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+            if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
         }
 
         /// Finishes a team sign-in whose new login `selection` holds: selects
@@ -2533,7 +2533,7 @@ pub fn Runtime(comptime App: type) type {
                     .topic = "auth",
                     .tone = .@"error",
                     .body = if (err == error.NoSession)
-                        "The fx login for this team list is no longer available. Run /login to sign in again. The current team is unchanged."
+                        "The tx login for this team list is no longer available. Run /login to sign in again. The current team is unchanged."
                     else
                         "That Vercel team is no longer in the team list. Open the team list again and choose a team. The current team is unchanged.",
                 }, true);
@@ -2550,7 +2550,7 @@ pub fn Runtime(comptime App: type) type {
                 defer settings.deinit(app.alloc);
                 try beginPreparation(app, .{
                     .intent = .{ .team = .{ .index = index, .activate_gateway = provider_runtime.providerOf(app, agent) != .gateway } },
-                    .preferred_model = io_mod.getenv("FX_MODEL") orelse settings.models.get(.gateway),
+                    .preferred_model = io_mod.getenv("TX_MODEL") orelse settings.models.get(.gateway),
                     .catalog_provider = catalog_provider,
                     .credits_provider = if (comptime @hasDecl(App, "providerCredits"))
                         app.providerCredits(.gateway)
@@ -2618,7 +2618,7 @@ pub fn Runtime(comptime App: type) type {
                 return false;
             }
             // A switch to AI Gateway needs its model list, so without an
-            // answer fx keeps the team and the provider. Checked before the
+            // answer tx keeps the team and the provider. Checked before the
             // team is saved, so the saved team and the notice agree.
             if (activate_gateway) if (validation.accepted.unanswered_status) |status| {
                 cancelPromptRetryAfterAuth(app, agent);
@@ -2643,7 +2643,7 @@ pub fn Runtime(comptime App: type) type {
                     .topic = "auth",
                     .tone = .@"error",
                     .body = switch (err) {
-                        error.SessionChanged, error.NoSession => "The fx login session changed before the team could be saved.",
+                        error.SessionChanged, error.NoSession => "The tx login session changed before the team could be saved.",
                         else => "Could not change the Vercel team. The current team is unchanged.",
                     },
                 }, true);
@@ -2667,7 +2667,7 @@ pub fn Runtime(comptime App: type) type {
                     if (prepared) |task| {
                         task.input.intent = .{ .provider = .{ .target = .gateway, .allow_login = false, .origin = .manual } };
                         if (!try finishProviderSwitch(app, agent, task)) return false;
-                        rememberCredentialSource(app, .fx_login);
+                        rememberCredentialSource(app, .tx_login);
                         app.auth.closePicker(app.alloc);
                         try app.writeDomainNotice(.{ .topic = "", .tone = .neutral, .body = body, .detail = detail orelse "" }, true);
                         if (unanswered_warning) |text| try app.writeDomainNotice(.{ .topic = "auth", .tone = .warning, .body = text }, true);
@@ -2702,17 +2702,17 @@ pub fn Runtime(comptime App: type) type {
                 }
             }
 
-            if (!try selectCredentialSource(app, .fx_login)) {
+            if (!try selectCredentialSource(app, .tx_login)) {
                 cancelPromptRetryAfterAuth(app, agent);
                 app.auth.closePicker(app.alloc);
                 try app.writeDomainNotice(.{
                     .topic = "auth",
                     .tone = .@"error",
-                    .body = "Changed the Vercel team, but the fx login credential could not be loaded.",
+                    .body = "Changed the Vercel team, but the tx login credential could not be loaded.",
                 }, true);
                 return false;
             }
-            rememberCredentialSource(app, .fx_login);
+            rememberCredentialSource(app, .tx_login);
             app.auth.closePicker(app.alloc);
             try app.writeDomainNotice(if (model_persistence_failed) .{
                 .topic = "auth",
@@ -2730,12 +2730,12 @@ pub fn Runtime(comptime App: type) type {
             return true;
         }
 
-        /// Whether fx already sends with an fx login on this team, so choosing
+        /// Whether tx already sends with a tx login on this team, so choosing
         /// it again changes nothing the user should hear about.
         fn teamInUse(app: *App, team: anytype) bool {
             if (comptime !@hasField(@TypeOf(app.auth), "selected_credential")) return false;
             const credential = app.auth.selected_credential orelse return false;
-            if (credential.source != .fx_login) return false;
+            if (credential.source != .tx_login) return false;
             const current = credential.gatewayTeam() orelse return false;
             if (comptime @hasField(@TypeOf(team), "id")) {
                 if (std.mem.eql(u8, current, team.id)) return true;
@@ -2833,14 +2833,14 @@ pub fn Runtime(comptime App: type) type {
             if (started catch |err| {
                 cancelPromptRetryAfterAuth(app, agent);
                 debug_trace.logf("auth", "login failed err={s}", .{@errorName(err)});
-                try writeLoginError(app, .fx_login, err);
+                try writeLoginError(app, .tx_login, err);
                 return;
             }) {
                 app.shell.render_requests.request(.footer);
                 // Open the browser as soon as the device code is ready instead of
                 // waiting for Enter; Enter stays as a manual re-open, and
-                // FX_NO_OPEN_BROWSER opts out for headless/SSH sessions.
-                if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+                // TX_NO_OPEN_BROWSER opts out for headless/SSH sessions.
+                if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
             }
         }
 
@@ -2850,7 +2850,7 @@ pub fn Runtime(comptime App: type) type {
             if (comptime !@hasDecl(@TypeOf(app.auth), "takeSignInBrowserPending")) return;
             if (!app.auth.takeSignInBrowserPending()) return;
             app.shell.render_requests.request(.footer);
-            if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
+            if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) try openSignInBrowser(app);
         }
 
         fn openSignInBrowser(app: *App) !void {
@@ -2867,7 +2867,7 @@ pub fn Runtime(comptime App: type) type {
             return true;
         }
 
-        fn refreshFxLoginCredentialIfNeeded(app: *App) !void {
+        fn refreshTxLoginCredentialIfNeeded(app: *App) !void {
             const change = try app.auth.refreshSelectedCredentialIfNeeded(app.alloc);
             applyCredentialRefreshChange(app, change);
         }
@@ -2904,7 +2904,7 @@ pub fn Runtime(comptime App: type) type {
                 try app.writeDomainNotice(.{
                     .topic = "auth",
                     .tone = .warning,
-                    .body = "Missing FX_API_KEY. Supply it through createFxTerminal().",
+                    .body = "Missing TX_API_KEY. Supply it through createTxTerminal().",
                 }, true);
                 return false;
             }
@@ -3004,7 +3004,7 @@ pub fn Runtime(comptime App: type) type {
             if (comptime @hasDecl(@TypeOf(app.auth), "credentialFailure")) {
                 if (app.auth.credentialFailure()) |failure| {
                     // Neither case reaches the network: a sign-in failure opens
-                    // the repair, and a source fx cannot refresh only rereads
+                    // the repair, and a source tx cannot refresh only rereads
                     // what it holds. Every other source refreshes on the
                     // background task below, which reports its own failure.
                     if (!failure.retryable() and
@@ -3040,7 +3040,7 @@ pub fn Runtime(comptime App: type) type {
                 }
             }
             for (0..2) |_| {
-                refreshFxLoginCredentialIfNeeded(app) catch |err| switch (err) {
+                refreshTxLoginCredentialIfNeeded(app) catch |err| switch (err) {
                     error.OutOfMemory => return err,
                     else => return recoverPromptCredentialRefreshFailure(app, agent, err),
                 };
@@ -3056,7 +3056,7 @@ pub fn Runtime(comptime App: type) type {
         ) !void {
             requestPromptRetryAfterAuth(app, agent);
             switch (failure.source) {
-                .fx_login => try beginSignIn(app, agent, false),
+                .tx_login => try beginSignIn(app, agent, false),
                 .chatgpt_subscription => try beginChatGptSignIn(app, agent),
                 .grok_subscription => try beginGrokSignIn(app, agent),
                 .google_subscription => try beginGoogleSignIn(app, agent),
@@ -3122,7 +3122,7 @@ pub fn Runtime(comptime App: type) type {
             const source = app.auth.credentialSource() orelse return;
             debug_trace.logf("auth", "request waits for sign-in source={t}", .{source});
             switch (source) {
-                .fx_login => try beginSignIn(app, agent, false),
+                .tx_login => try beginSignIn(app, agent, false),
                 .chatgpt_subscription => try beginChatGptSignIn(app, agent),
                 .grok_subscription => try beginGrokSignIn(app, agent),
                 .google_subscription => try beginGoogleSignIn(app, agent),
@@ -3130,8 +3130,8 @@ pub fn Runtime(comptime App: type) type {
             }
         }
 
-        /// The request that waits for a sign-in took a login another fx
-        /// process saved: the sign-in fx opened for it here, still waiting
+        /// The request that waits for a sign-in took a login another tx
+        /// process saved: the sign-in tx opened for it here, still waiting
         /// for its code, is no longer needed.
         pub fn closeRecoverySignInForStoredLogin(app: *App, source: credentials.Source) !void {
             if (!app.auth.signInEntryActive()) return;
@@ -3139,12 +3139,12 @@ pub fn Runtime(comptime App: type) type {
             if (comptime @hasDecl(@TypeOf(app.auth), "pickerView")) {
                 if (app.auth.pickerView().sign_in_source != source) return;
             }
-            debug_trace.logf("auth", "sign-in closed: the waiting request took the login another fx saved, and this sign-in's device code is dropped", .{});
+            debug_trace.logf("auth", "sign-in closed: the waiting request took the login another tx saved, and this sign-in's device code is dropped", .{});
             _ = app.auth.popPickerStage(app.alloc);
             try writeAuthNotice(app, .{
                 .topic = "auth",
                 .tone = .neutral,
-                .body = "Signed in from another fx session. Continuing with that login.",
+                .body = "Signed in from another tx session. Continuing with that login.",
             });
             app.shell.render_requests.request(.footer);
         }
@@ -3152,9 +3152,9 @@ pub fn Runtime(comptime App: type) type {
         fn recoverPromptCredentialRefreshFailure(app: *App, agent: *AppAgent, err: anyerror) !bool {
             const active_source = app.auth.credentialSource();
             const source = if (active_source) |active|
-                if (credentials.sourceRefreshable(active)) active else .fx_login
+                if (credentials.sourceRefreshable(active)) active else .tx_login
             else
-                .fx_login;
+                .tx_login;
             return recoverCredentialFailure(app, agent, source, err);
         }
 
@@ -3259,11 +3259,11 @@ pub fn Runtime(comptime App: type) type {
         fn expiredWhileWaitingNotice(source: credentials.Source, err: anyerror) ?[]const u8 {
             return switch (source) {
                 .chatgpt_subscription => switch (err) {
-                    error.ChatGptLoginTimedOut, error.LoginTimedOut => "Codex sign-in expired. Your current login is unchanged, and fx keeps trying it every few minutes. Press Enter to retry with your current login, or run /login to sign in again.",
+                    error.ChatGptLoginTimedOut, error.LoginTimedOut => "Codex sign-in expired. Your current login is unchanged, and tx keeps trying it every few minutes. Press Enter to retry with your current login, or run /login to sign in again.",
                     else => null,
                 },
                 .grok_subscription => switch (err) {
-                    error.GrokLoginTimedOut, error.LoginTimedOut => "Grok sign-in expired. Your current login is unchanged, and fx keeps trying it every few minutes. Press Enter to retry with your current login, or run /login to sign in again.",
+                    error.GrokLoginTimedOut, error.LoginTimedOut => "Grok sign-in expired. Your current login is unchanged, and tx keeps trying it every few minutes. Press Enter to retry with your current login, or run /login to sign in again.",
                     else => null,
                 },
                 .google_subscription => switch (err) {
@@ -3271,7 +3271,7 @@ pub fn Runtime(comptime App: type) type {
                     else => null,
                 },
                 else => switch (err) {
-                    error.ExpiredToken, error.LoginTimedOut => "The Vercel sign-in code expired. Your current login is unchanged, and fx keeps trying it every few minutes. Press Enter to retry with your current login, or run /login to sign in again.",
+                    error.ExpiredToken, error.LoginTimedOut => "The Vercel sign-in code expired. Your current login is unchanged, and tx keeps trying it every few minutes. Press Enter to retry with your current login, or run /login to sign in again.",
                     else => null,
                 },
             };
@@ -3324,7 +3324,7 @@ pub fn Runtime(comptime App: type) type {
                     else => .{ .topic = "auth", .tone = .@"error", .body = "Google sign-in failed. The current credential is unchanged." },
                 }
             else switch (err) {
-                error.ClientIdMissing => .{ .topic = "auth", .tone = .@"error", .body = "fx login is not configured yet. The current credential is unchanged." },
+                error.ClientIdMissing => .{ .topic = "auth", .tone = .@"error", .body = "tx login is not configured yet. The current credential is unchanged." },
                 error.AccessDenied => .{ .topic = "auth", .tone = .@"error", .body = "Vercel sign-in was denied. The current credential is unchanged." },
                 error.TeamRequestFailed => .{ .topic = "auth", .tone = .@"error", .body = "Your Vercel teams could not be loaded. The current credential is unchanged." },
                 error.ExpiredToken, error.LoginTimedOut => .{ .topic = "auth", .tone = .warning, .body = "The Vercel sign-in code expired. The current credential is unchanged; run /login to try again." },
@@ -3467,7 +3467,7 @@ const TestTeamSelection = struct {
         if (index >= self.teams.items.len) return error.InvalidTeamSelection;
         return .{
             .token = try alloc.dupe(u8, "candidate-token"),
-            .source = .fx_login,
+            .source = .tx_login,
             .team_slug = try alloc.dupe(u8, self.teams.items[index].slug),
         };
     }
@@ -3560,7 +3560,7 @@ const TestAuth = struct {
             else
                 false,
             .stored_key_status = .not_attempted,
-            .fx_login_status = .not_attempted,
+            .tx_login_status = .not_attempted,
             .onboarding_skipped = self.onboarding_skipped,
         };
     }
@@ -3726,12 +3726,12 @@ const TestAuth = struct {
 
     fn modelCatalogAccess(self: *const TestAuth) credentials.CatalogAccess {
         return if (self.catalog_ready)
-            credentials.catalogAccessForCredential(.fx_login, "refreshed-key", "team_123")
+            credentials.catalogAccessForCredential(.tx_login, "refreshed-key", "team_123")
         else
-            .{ .public_only = .fx_login_team_required };
+            .{ .public_only = .tx_login_team_required };
     }
 
-    fn reconcileAfterFxLoginLogout(self: *TestAuth, _: std.mem.Allocator) !bool {
+    fn reconcileAfterTxLoginLogout(self: *TestAuth, _: std.mem.Allocator) !bool {
         self.logout_reconcile_count += 1;
         if (self.logout_reconcile_error) |err| return err;
         return self.logout_changed;

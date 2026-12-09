@@ -23,7 +23,7 @@ pub const Transport = struct {
     consumed_fn: ?*const fn (?*anyopaque, i32) void = null,
     // Optional: an opened response's Retry-After in whole seconds, or -1 when
     // it has none. Read once its status is ready; a host without it leaves
-    // waits on fx's own backoff.
+    // waits on tx's own backoff.
     retry_after_fn: ?*const fn (?*anyopaque, i32) i32 = null,
 
     fn open(self: Transport, method: []const u8, url: []const u8, headers: []const u8, body: []const u8) !i32 {
@@ -113,8 +113,8 @@ fn stream(raw: ?*anyopaque, alloc: Allocator, request: stream_provider.ModelRequ
     defer headers.deinit(alloc);
     try headers.appendSlice(alloc, &.{
         .{ .name = "content-type", .value = "application/json" },
-        .{ .name = "HTTP-Referer", .value = "https://github.com/vercel-labs/fx" },
-        .{ .name = "X-Title", .value = "fx" },
+        .{ .name = "HTTP-Referer", .value = "https://github.com/DeepanshuMishraa/tx" },
+        .{ .name = "X-Title", .value = "tx" },
         .{ .name = "ai-gateway-protocol-version", .value = "0.0.1" },
         .{ .name = "ai-language-model-specification-version", .value = "4" },
         .{ .name = "ai-language-model-id", .value = request.model },

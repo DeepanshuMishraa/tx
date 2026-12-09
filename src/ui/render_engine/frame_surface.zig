@@ -32,7 +32,7 @@ pub const FrameSurfaceError = error{
     OwnerConflict,
     PreservedShellMutation,
     WriteOutsideBand,
-    UnownedFxCell,
+    UnownedTxCell,
     CursorOutOfBounds,
     WideCellInvariantViolation,
     MissingHyperlinkResource,
@@ -253,7 +253,7 @@ pub const FrameSurface = struct {
     }
 
     /// Feed ANSI bytes with DECAWM disabled. Footer rows are painted as
-    /// terminal lines, and fx keeps autowrap disabled session-wide.
+    /// terminal lines, and tx keeps autowrap disabled session-wide.
     pub fn writeAnsiBandNoWrap(
         self: *FrameSurface,
         start_row: u16,
@@ -343,9 +343,9 @@ pub const FrameSurface = struct {
         return target;
     }
 
-    /// Removes fx-owned color, emphasis, and hyperlink presentation while
+    /// Removes tx-owned color, emphasis, and hyperlink presentation while
     /// preserving glyphs, geometry, ownership, and shell-owned cells.
-    pub fn neutralizeFxOwnedPresentation(self: *FrameSurface) void {
+    pub fn neutralizeTxOwnedPresentation(self: *FrameSurface) void {
         for (self.cells) |*cell| {
             if (cell.owner == .preserved_shell) continue;
             cell.style = .{};
@@ -365,7 +365,7 @@ pub const FrameSurface = struct {
             var col: u16 = 1;
             while (col <= self.cols) : (col += 1) {
                 const cell = self.cellAt(row, col).?;
-                if (!self.ownerLegalAt(row, cell.owner)) return error.UnownedFxCell;
+                if (!self.ownerLegalAt(row, cell.owner)) return error.UnownedTxCell;
                 try self.validateWideCell(row, col, cell);
             }
         }

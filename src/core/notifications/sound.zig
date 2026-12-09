@@ -28,7 +28,7 @@ fn embeddedChime(cue: Cue) []const u8 {
 
 fn materializedName(cue: Cue) []const u8 {
     return switch (cue) {
-        inline else => |named_cue| "fx-" ++ @tagName(named_cue) ++ ".caf",
+        inline else => |named_cue| "tx-" ++ @tagName(named_cue) ++ ".caf",
     };
 }
 
@@ -301,7 +301,7 @@ fn startDetachedWaiter(_: ?*anyopaque, process: Process) std.Thread.SpawnError!v
     thread.detach();
 }
 
-const test_sound_path = "/tmp/fx-success-test.wav";
+const test_sound_path = "/tmp/tx-success-test.wav";
 
 const TestState = struct {
     bell_count: usize = 0,

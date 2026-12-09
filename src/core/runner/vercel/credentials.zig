@@ -177,7 +177,7 @@ pub fn load(
     }
 }
 
-/// The auth.json fx uses: the first one in login order that exists. `folder`
+/// The auth.json tx uses: the first one in login order that exists. `folder`
 /// is its folder, and `read` is `absent` when no auth.json exists. `load` and
 /// `loadCliTeamId` both call this, so a login and its team come from one profile.
 const ChosenAuth = struct {
@@ -218,7 +218,7 @@ fn authFolders(arena: std.mem.Allocator, env: Env, os: std.Target.Os.Tag) std.me
 }
 
 /// The Vercel CLI's active team id: the `currentTeam` of config.json in the
-/// folder of the auth.json that `load` uses. It is `null` when fx used
+/// folder of the auth.json that `load` uses. It is `null` when tx used
 /// VERCEL_TOKEN, when no auth.json exists, or when config.json is missing or
 /// unusable. The id is owned by `arena`, so it lives until the arena is freed.
 pub fn loadCliTeamId(arena: std.mem.Allocator, env: Env, os: std.Target.Os.Tag, files: Files, trace: Trace) std.mem.Allocator.Error!?[]const u8 {

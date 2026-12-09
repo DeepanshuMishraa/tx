@@ -1,6 +1,6 @@
-//! Every tmux command fx runs, such as the pane checks and the history clear
+//! Every tmux command tx runs, such as the pane checks and the history clear
 //! that reset a tmux pane in `shell_runtime.zig`. Outside tests, tmux finds the
-//! server that fx runs in from `TMUX`. A test build reaches only a server of
+//! server that tx runs in from `TMUX`. A test build reaches only a server of
 //! the test's own, by a socket in the test's tmp folder (`-S`), and never the
 //! default server or the one `TMUX` names, so a test never touches the
 //! developer's tmux. `scripts/check-tmux-door-boundary.sh` keeps every other

@@ -73,7 +73,7 @@ pub const Monitor = struct {
     settled_update: ?ThemeUpdate = null,
     /// The settled update waits, and the trace said so once.
     settled_hold_traced: bool = false,
-    /// When fx next turns theme notifications (DEC mode 2031) on again.
+    /// When tx next turns theme notifications (DEC mode 2031) on again.
     rearm: mode_rearm.Schedule = .{},
     /// `poll` dropped the start of a clipboard reply that stalled; the
     /// clipboard reader must drop its rest (`takeDroppedClipboardStart`).
@@ -96,10 +96,10 @@ pub const Monitor = struct {
         self.rearm.requestNow();
     }
 
-    /// Returns true when fx should turn theme notifications on again and ask
-    /// for the color scheme. A theme change fx missed while the mode was off
+    /// Returns true when tx should turn theme notifications on again and ask
+    /// for the color scheme. A theme change tx missed while the mode was off
     /// then settles; when nothing changed, the answer settles to the current
-    /// theme and fx redraws nothing. It waits while a theme query is in flight
+    /// theme and tx redraws nothing. It waits while a theme query is in flight
     /// or a notification still waits for its query, because that refresh
     /// already reads the current theme.
     pub fn takeRearmRequest(self: *Monitor, now_ms: i64) bool {

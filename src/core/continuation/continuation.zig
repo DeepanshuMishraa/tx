@@ -1,9 +1,9 @@
-//! How a turn that fx stopped goes on.
+//! How a turn that tx stopped goes on.
 //!
-//! fx reports how the process left a turn (`Stop`) and, for each tool call
+//! tx reports how the process left a turn (`Stop`) and, for each tool call
 //! the stop left running, whether its result was recorded. The module answers
-//! each call and says whether the model reads fx's resume notice. The CLI's
-//! session replay and resume and the libfx journal carry out its answers, so
+//! each call and says whether the model reads tx's resume notice. The CLI's
+//! session replay and resume and the libtx journal carry out its answers, so
 //! the same stop gives the model the same turn on every host.
 //!
 //! The module performs no I/O, reads no clock, starts no thread, keeps no
@@ -16,7 +16,7 @@ pub const Stop = enum {
     /// host's hard cut-off, or a closed window (SIGHUP, SIGTERM).
     interrupted,
     /// The host stopped the turn between steps to continue it later
-    /// (`src/core/quiesce/`, libfx `yieldAt`, Ctrl+G).
+    /// (`src/core/quiesce/`, libtx `yieldAt`, Ctrl+G).
     yielded,
 };
 
@@ -47,7 +47,7 @@ pub const Notice = enum {
     resumed,
 };
 
-/// Whether a turn already holds fx's resume notice.
+/// Whether a turn already holds tx's resume notice.
 pub const Told = enum { told, untold };
 
 /// The notice a turn that `stop` ended reads when it goes on. A yield is the
@@ -68,4 +68,4 @@ pub fn notice(stop: Stop, told: Told) Notice {
 pub const resume_notice = "Resuming from unexpected session interruption.";
 
 /// What the model reads for a call that was running when its turn stopped.
-pub const unfinished_call_output = "fx stopped while this tool was running, so it may have partly run. Check its effects before running it again.";
+pub const unfinished_call_output = "tx stopped while this tool was running, so it may have partly run. Check its effects before running it again.";

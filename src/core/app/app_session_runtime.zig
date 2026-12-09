@@ -223,7 +223,7 @@ const ResumeNotice = union(enum) {
 };
 
 fn writeUpgradeNoticeBody(writer: *std.Io.Writer, upgrade: UpgradeNotice) !void {
-    try writer.writeAll("fx has been updated to ");
+    try writer.writeAll("tx has been updated to ");
     if (upgrade.channel == .dev and update_target.isValidRevision(upgrade.revision)) {
         try writer.print("dev {s} (v{s})", .{
             upgrade.revision[0..@min(upgrade.revision.len, 12)],
@@ -354,7 +354,7 @@ pub const PreferenceCommitResult = struct {
 };
 
 /// Whether a saved result's file change shows after a resume as it did live,
-/// with its counts and its diff: a change that `call`, the call fx ran, made
+/// with its counts and its diff: a change that `call`, the call tx ran, made
 /// with edit_file or write_file. A toolbox run of one saves its result under
 /// toolbox's name, so the result's own tool name does not say.
 fn showsCommittedFilePresentation(call: types.ToolCall, result: types.PersistedToolResult) bool {
@@ -444,7 +444,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Gives an instance launched after the first, at launch and after each
         /// `/new`, the model the launch chose with `--model`, `--provider`, or
-        /// `FX_MODEL`, which the first instance takes through the app's
+        /// `TX_MODEL`, which the first instance takes through the app's
         /// selection at startup. An instance's
         /// model is its own session preference, and its fresh session still
         /// saves the one it started with, its profile's or the configured one,
@@ -505,13 +505,13 @@ pub fn Runtime(comptime App: type) type {
             if (comptime !runtime_profile.allows(App, .durable_sessions)) return;
             if (comptime !@hasDecl(App, "writeDomainNotice")) return;
             const err = agent.session_persistence.open_failure orelse return;
-            // With no HOME and no FX_HOME there is no folder to name, so the
+            // With no HOME and no TX_HOME there is no folder to name, so the
             // notice says why in words.
             const body = if (err == error.HomeNotSet)
-                try app.alloc.dupe(u8, "Sessions are not saved: HOME is not set, so fx has no folder to keep them in. This chat cannot be resumed.")
+                try app.alloc.dupe(u8, "Sessions are not saved: HOME is not set, so tx has no folder to keep them in. This chat cannot be resumed.")
             else
                 try app.alloc.print(
-                    "Sessions are not saved: fx could not open {s}/sessions ({s}). This chat cannot be resumed.",
+                    "Sessions are not saved: tx could not open {s}/sessions ({s}). This chat cannot be resumed.",
                     .{ profile_paths.displayRoot(), @errorName(err) },
                 );
             defer app.alloc.free(body);
@@ -623,7 +623,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Starts the session an instance opens with. In a profile, it starts
         /// with and saves the profile's model and effort, so resuming it
-        /// brings them back; `--model`, `--effort`, and `FX_MODEL` shape only
+        /// brings them back; `--model`, `--effort`, and `TX_MODEL` shape only
         /// the run that passed them. A session `/new` starts later begins
         /// with what the one it replaces had saved (`installFreshLiveSession`).
         pub fn beginInstanceSession(app: *App, agent: *AppAgent) !void {
@@ -994,7 +994,7 @@ pub fn Runtime(comptime App: type) type {
             try beginFresh(app, agent, .later, carried);
             enableSessionStores(app, agent);
             // An instance launched after the first runs its session's model,
-            // so the --model or FX_MODEL it ran is laid over it again; the
+            // so the --model or TX_MODEL it ran is laid over it again; the
             // first keeps the app's selection across sessions.
             if (keeps_process_model) try applyProcessModelOverride(app, agent);
             try finishLiveSessionTransition(app);
@@ -1056,7 +1056,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Whether `agent`, an instance launched after the first, runs the
-        /// model `--model` or `FX_MODEL` chose, not one picked since with
+        /// model `--model` or `TX_MODEL` chose, not one picked since with
         /// `/model`.
         fn runsProcessModel(app: *App, agent: *AppAgent) bool {
             if (comptime !agents.hasAgentField(App, "role")) return false;
@@ -1256,8 +1256,8 @@ pub fn Runtime(comptime App: type) type {
             try app.writeDomainNotice(.{ .topic = "", .tone = .success, .body = body.written() }, true);
         }
 
-        /// Plain `fx` points at a turn the session `fx -c` opens left
-        /// unfinished, whether or not `fx -c` would send it again on its own.
+        /// Plain `tx` points at a turn the session `tx -c` opens left
+        /// unfinished, whether or not `tx -c` would send it again on its own.
         /// The check reads the session index, so it waits for the first frame
         /// (`collectInterruptedTurnHint`).
         pub fn queueInterruptedTurnHint(app: *App) void {
@@ -2358,7 +2358,7 @@ pub fn Runtime(comptime App: type) type {
         /// Sends the noted request again: the turn a previous process stopped
         /// goes on as the same turn (`continueStoppedTurn`). After a yield the
         /// model reads nothing new; after a crash or a closed window it reads
-        /// fx's resume notice once. If the turn cannot go on, a notice says so
+        /// tx's resume notice once. If the turn cannot go on, a notice says so
         /// and the turn's work stays in the session. The recovery module
         /// decides how the first request goes.
         pub fn startPendingResume(app: *App, agent: *AppAgent) void {
@@ -2384,7 +2384,7 @@ pub fn Runtime(comptime App: type) type {
         fn noteResumeDropped(app: *App, err: anyerror) void {
             if (comptime !@hasDecl(App, "writeDomainNotice")) return;
             var buffer: [256]u8 = undefined;
-            const body = std.mem.print(&buffer, "fx could not send the interrupted request again ({s}). The turn's work is saved; send a message to go on from it.", .{@errorName(err)}) catch "fx could not send the interrupted request again. The turn's work is saved; send a message to go on from it.";
+            const body = std.mem.print(&buffer, "tx could not send the interrupted request again ({s}). The turn's work is saved; send a message to go on from it.", .{@errorName(err)}) catch "tx could not send the interrupted request again. The turn's work is saved; send a message to go on from it.";
             app.writeDomainNotice(.{ .topic = "session", .tone = .@"error", .body = body }, true) catch |write_err|
                 debug_trace.logf("recovery", "event=resume_drop_notice_failed err={s}", .{@errorName(write_err)});
         }
@@ -2392,11 +2392,11 @@ pub fn Runtime(comptime App: type) type {
         /// Continues the turn a previous process stopped, which the resume left
         /// as the history's newest turn: takes it out of the history and queues
         /// a turn that goes on from its pieces as the same turn. A yield's turn
-        /// reads no new note; an interrupted turn reads fx's resume notice once,
+        /// reads no new note; an interrupted turn reads tx's resume notice once,
         /// after its finished steps. A CLI session's log holds the turn's own
         /// pieces, so the continued turn's base is the turn as the log holds it,
         /// and the next turn says it continues the stopped one, so a later replay
-        /// joins the two (`session_adapter.Session.setContinuesYielded`). A libfx
+        /// joins the two (`session_adapter.Session.setContinuesYielded`). A libtx
         /// terminal session saves whole snapshots and needs no base.
         pub fn continueStoppedTurn(app: *App, agent: *AppAgent, resumed: types.RecoveryResume, stop: continuation.Stop) !void {
             if (comptime !@hasDecl(App, "queueContinuedTurn")) return error.ContinuedTurnUnsupported;
@@ -2429,7 +2429,7 @@ pub fn Runtime(comptime App: type) type {
             types.freeHistoryTurn(app.alloc, taken.turn);
         }
 
-        /// Saves the row of a call a command made through `fx mcp call` in
+        /// Saves the row of a call a command made through `tx mcp call` in
         /// the open turn, so a resume shows it in its shell call's group
         /// (D99). A session that is not saved keeps nothing.
         pub fn saveBridgeCall(agent: *AppAgent, record: types.BridgeCallRecord) !void {
@@ -3555,7 +3555,7 @@ pub fn Runtime(comptime App: type) type {
                 if (result.session_error != null) return result;
                 const preferences = agent.session_persistence.session_preferences orelse return result;
                 // An instance launched after the first runs the --model or
-                // FX_MODEL model in its preferences; the session keeps its own
+                // TX_MODEL model in its preferences; the session keeps its own
                 // unless this change picked one.
                 var without_run_model: ?session_codec.DurableSessionPreferences = null;
                 defer if (without_run_model) |*value| value.deinit(app.alloc);
@@ -3599,7 +3599,7 @@ pub fn Runtime(comptime App: type) type {
             return null;
         }
 
-        /// The id of `agent`'s session once it is on disk, so `fx --resume`
+        /// The id of `agent`'s session once it is on disk, so `tx --resume`
         /// finds it; null for one that holds no turn yet (D2).
         pub fn savedSessionId(agent: *AppAgent) ?[]const u8 {
             const v2 = agent.session_persistence.v2 orelse return null;
@@ -3609,7 +3609,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Writes an OSC 7577 resume report after each main loop pass, and only
         /// when the main chat's saved session changes. It runs only when the
-        /// terminal gave fx a token. The main chat, not a subagent on screen, is
+        /// terminal gave tx a token. The main chat, not a subagent on screen, is
         /// what a restart brings back.
         /// A resume report that names the session folder also starts the Rex
         /// resume rule, once per process.
@@ -3653,7 +3653,7 @@ pub fn Runtime(comptime App: type) type {
             app_worker_runtime.Runtime(App).pushSemanticNotice(app, agent, .{
                 .topic = "rex",
                 .tone = .information,
-                .body = "fx added its Rex resume rule",
+                .body = "tx added its Rex resume rule",
             }) catch |err| debug_trace.logf("rex_rule", "notice dropped err={s}", .{@errorName(err)});
         }
 
@@ -3668,9 +3668,9 @@ pub fn Runtime(comptime App: type) type {
         /// keeps ownership of `folder`.
         fn programResumeBytes(app: *App, token: []const u8, session_id: []const u8, folder: ?[]const u8) ?ProgramResumeReport {
             const Reporter = @TypeOf(app.program_resume);
-            // pathForPeerReexec allocates two copies of the path, so twice the path size fits any path fx can hold.
+            // pathForPeerReexec allocates two copies of the path, so twice the path size fits any path tx can hold.
             var path_buffer: [2 * std.Io.Dir.max_path_bytes]u8 = undefined;
-            const executable: []const u8 = App.programResumeExecutable(&path_buffer) orelse "fx";
+            const executable: []const u8 = App.programResumeExecutable(&path_buffer) orelse "tx";
             const process = Reporter.Process{
                 .pid = @intCast(std.c.getpid()),
                 .time_s = @divFloor(io_mod.milliTimestamp(), std.time.ms_per_s),
@@ -3724,7 +3724,7 @@ pub fn Runtime(comptime App: type) type {
             });
         }
 
-        /// fx's own absolute path for the Rex rule. The Linux fallback is
+        /// tx's own absolute path for the Rex rule. The Linux fallback is
         /// `/proc/<pid>/exe`, which names one process, so a rule written with it
         /// would never match again; that path counts as unknown.
         fn ownExePath(alloc: Allocator) ?[]const u8 {
@@ -3752,7 +3752,7 @@ pub fn Runtime(comptime App: type) type {
             return io_mod.realpathAlloc(alloc, folder);
         }
 
-        /// Writes the report that removes this terminal's resume record, when fx
+        /// Writes the report that removes this terminal's resume record, when tx
         /// has reported one. Called when the person quits.
         pub fn clearProgramResume(app: *App) void {
             if (comptime (!@hasField(App, "program_resume") or !@hasDecl(App, "programResumeToken"))) return;
@@ -5257,7 +5257,7 @@ pub fn Runtime(comptime App: type) type {
                     // selecting that line copies only the command. The blank
                     // line keeps a row between it and the input box while it
                     // is the newest entry.
-                    const lines = try app.alloc.print("Resume the original session with:\nfx --resume {s}\n\n", .{source_id});
+                    const lines = try app.alloc.print("Resume the original session with:\ntx --resume {s}\n\n", .{source_id});
                     defer app.alloc.free(lines);
                     try sink.appendRaw(lines);
                 },
@@ -5265,7 +5265,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// A turn that resumed an interrupted request replays as the line it
-        /// showed live, not as fx's note to the model.
+        /// showed live, not as tx's note to the model.
         fn appendHistoryUserTurn(sink: anytype, user: types.UserTurn, has_prior_turns: bool) !void {
             if (std.mem.eql(u8, user.text, session_runtime.resumed_request_prompt)) {
                 return sink.appendNotice(session_runtime.resumed_request_notice);
@@ -5382,7 +5382,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// The call a saved call shows as: for a toolbox run of a built-in
-        /// tool, the call fx ran for it, so its rows read after a resume as
+        /// tool, the call tx ran for it, so its rows read after a resume as
         /// they did live. Any other call as it is.
         fn shownHistoricalCall(app: *App, agent: *AppAgent, arena: std.mem.Allocator, call: types.ToolCall) !types.ToolCall {
             return try toolbox.shownBuiltinRun(arena, app.toolAdvertisementSet(agent).registry, call) orelse call;
@@ -5635,7 +5635,7 @@ pub fn Runtime(comptime App: type) type {
             }
         }
 
-        /// Whether a saved steering entry is fx's own prompt to a stalled turn,
+        /// Whether a saved steering entry is tx's own prompt to a stalled turn,
         /// which was never on screen, so a replay leaves it out.
         fn isRecoveryPrompt(text: []const u8) bool {
             if (recovery_prompt.fromSaved(text) == null) return false;
@@ -5657,9 +5657,9 @@ pub fn Runtime(comptime App: type) type {
             return .{ .text = text, .author = .user };
         }
 
-        /// A saved steering entry as it was shown live: fx's resume notice as the
+        /// A saved steering entry as it was shown live: tx's resume notice as the
         /// notice a resumed request shows, and any other text as the user's own
-        /// message (RULES.md R4.4: fx's own text is never the user's words).
+        /// message (RULES.md R4.4: tx's own text is never the user's words).
         fn writeSavedSteering(sink: anytype, text: []u8) !void {
             if (std.mem.eql(u8, text, continuation.resume_notice)) {
                 return sink.appendNotice(session_runtime.resumed_request_notice);
@@ -5732,7 +5732,7 @@ pub fn Runtime(comptime App: type) type {
                 model_call,
                 result,
             );
-            // A toolbox run of a built-in tool shows as the call fx ran for
+            // A toolbox run of a built-in tool shows as the call tx ran for
             // it, as its rows did live.
             var shown_arena = std.heap.ArenaAllocator.init(app.alloc);
             defer shown_arena.deinit();
@@ -6220,7 +6220,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Writes the row of each call that the command of shell call
-        /// `call_id` made through `fx mcp call`, as its live row ended, right
+        /// `call_id` made through `tx mcp call`, as its live row ended, right
         /// after the shell call's row, so the two share a group again (D99).
         fn writeBridgeCallRows(
             app: *App,
@@ -6369,7 +6369,7 @@ pub fn Runtime(comptime App: type) type {
         fn endHookedSession(app: *App, agent: *AppAgent) void {
             if (comptime !host_target.is_wasm and @hasField(App, "user_hooks")) {
                 if (agent.session_persistence.v2) |v2| {
-                    // A close while fx exits reports exit; any other close reports other.
+                    // A close while tx exits reports exit; any other close reports other.
                     const exiting = if (comptime @hasField(App, "should_exit")) app.should_exit else false;
                     if (app.user_hooks) |*rt| rt.endSession(v2.id(), if (exiting) "exit" else "other");
                 }
@@ -6460,7 +6460,7 @@ pub fn Runtime(comptime App: type) type {
                 const host = agent.session_persistence.subagent_host.?;
                 host.report_sink = .{ .context = app, .post_fn = App.postSubagentReport, .mail_waiting_fn = App.subagentMailWaiting };
                 // A subagent's own host can message the subagent's parent,
-                // and its children are as deep as fx nests.
+                // and its children are as deep as tx nests.
                 host.owner_has_parent = agent.role == .subagent;
                 host.authority_resolver.children_nest = agent.role != .subagent;
                 if (comptime runtime_profile.allows(App, .auto_upgrade)) {
@@ -6507,7 +6507,7 @@ pub fn Runtime(comptime App: type) type {
             return app_permission_runtime.Runtime(App).modeOf(app, instance);
         }
 
-        /// fx's own tools, MCP integrations, and MCP view, before any
+        /// tx's own tools, MCP integrations, and MCP view, before any
         /// profile, for a subagent whose profile decides them. Configured
         /// denies still remove tools here, as they do for every agent.
         fn resolveSubagentBase(
@@ -6730,7 +6730,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Saves the turn so far as the recovery checkpoint before each model
         /// request, so a reload during the turn can send that request again.
-        /// It saves fx's view, without the steps a compaction inside the turn
+        /// It saves tx's view, without the steps a compaction inside the turn
         /// summarized: a reload rebuilds the request from it as it stands.
         /// Does nothing without a JavaScript host session.
         pub fn saveJsHostTurnPiece(app: *App, agent: *AppAgent, progress: agent_runtime.TurnProgress) void {
@@ -6935,7 +6935,7 @@ pub fn Runtime(comptime App: type) type {
                 std.heap.c_allocator,
                 provider_runtime.modelOf(app, agent),
             );
-            // Launch flags (fx --effort/--fast) win over the resumed session's
+            // Launch flags (tx --effort/--fast) win over the resumed session's
             // stored preferences for this launch, without rewriting them.
             const effective_effort = agent.session_persistence.process_effort_override orelse preferences.effort;
             const effective_fast_mode = agent.session_persistence.process_fast_override orelse preferences.fast_mode;
@@ -7254,7 +7254,7 @@ const TestApp = struct {
     cancelled_command_replayed_output: bool = false,
     cancelled_call_detail_count: usize = 0,
     denied_action_targets: std.ArrayList([]u8) = .empty,
-    /// Describes a refused or cancelled call by its label alone, as fx does
+    /// Describes a refused or cancelled call by its label alone, as tx does
     /// for a call that names nothing.
     bare_denied_action: bool = false,
     command_stdout: std.ArrayList(u8) = .empty,
@@ -7694,7 +7694,7 @@ const FakeJsHostSessionStore = struct {
     }
 };
 
-/// A step whose command made three calls through `fx mcp call`, two that
+/// A step whose command made three calls through `tx mcp call`, two that
 /// worked and one that failed, then read a file, as a resume reads it.
 const BridgeReplayFixture = struct {
     calls: [2]types.ToolCall = .{
@@ -7720,11 +7720,11 @@ const BridgeReplayFixture = struct {
         },
     },
     bridge_calls: [4]types.BridgeCallRecord = .{
-        .{ .call_id = "call_pages", .request_id = "fx-mcp-call-1", .tool = "mcp_fixture_echo", .outcome = .completed },
-        .{ .call_id = "call_pages", .request_id = "fx-mcp-call-2", .tool = "mcp_fixture_echo", .outcome = .completed },
-        .{ .call_id = "call_pages", .request_id = "fx-mcp-call-3", .tool = "mcp_fixture_echo", .outcome = .failed },
+        .{ .call_id = "call_pages", .request_id = "tx-mcp-call-1", .tool = "mcp_fixture_echo", .outcome = .completed },
+        .{ .call_id = "call_pages", .request_id = "tx-mcp-call-2", .tool = "mcp_fixture_echo", .outcome = .completed },
+        .{ .call_id = "call_pages", .request_id = "tx-mcp-call-3", .tool = "mcp_fixture_echo", .outcome = .failed },
         // Its shell call is not in the turn, as after a compaction cut it.
-        .{ .call_id = "call_gone", .request_id = "fx-mcp-call-4", .tool = "mcp_fixture_echo", .outcome = .completed },
+        .{ .call_id = "call_gone", .request_id = "tx-mcp-call-4", .tool = "mcp_fixture_echo", .outcome = .completed },
     },
     steps: [1]types.ToolExecutionStep = undefined,
 

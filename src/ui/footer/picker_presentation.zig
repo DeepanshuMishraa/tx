@@ -126,7 +126,7 @@ fn setupChoiceValue(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
         },
         .connections => switch (choice) {
             .action => |action| switch (action) {
-                .login => if (view.fx_login_session_available) "connected" else "not connected",
+                .login => if (view.tx_login_session_available) "connected" else "not connected",
                 .chatgpt_login => if (view.available_sources.contains(.chatgpt_subscription)) "connected" else "not connected",
                 .grok_login => if (view.available_sources.contains(.grok_subscription)) "connected" else "not connected",
                 .google_login => if (view.available_sources.contains(.google_subscription)) "connected" else "not connected",
@@ -148,7 +148,7 @@ fn setupChoiceValue(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
 
 fn changeTeamSetupValue(view: auth_runtime.PickerView) []const u8 {
     if (view.team_list_loading) return auth_runtime.team_list_loading_label;
-    if (!view.fx_login_session_available) return "sign in to manage";
+    if (!view.tx_login_session_available) return "sign in to manage";
     return if (view.current_team != null) "selected" else "choose a team";
 }
 
@@ -383,8 +383,8 @@ fn prioritizedRowIndex(
     return source_row_count -| 1;
 }
 
-const onboarding_note = "   ⚠︎ Note: fx is experimental and defaults to auto mode.";
-const onboarding_note_link = onboarding_note ++ " \x1b]8;id=fx-onboarding;https://fx.sh/docs/stability\x1b\\\x1b[4mLearn more\x1b[24m\x1b]8;;\x1b\\";
+const onboarding_note = "   ⚠︎ Note: tx is experimental and defaults to auto mode.";
+const onboarding_note_link = onboarding_note ++ " \x1b]8;id=tx-onboarding;https://github.com/DeepanshuMishraa/tx\x1b\\\x1b[4mLearn more\x1b[24m\x1b]8;;\x1b\\";
 
 fn onboardingProjectedRowIndex(view: auth_runtime.PickerView, row_index: u16, row_count: u16) u16 {
     if (row_count >= 20) return row_index;
@@ -444,7 +444,7 @@ fn composeOnboardingPickerRow(
     const label = switch (source_row_index) {
         0 => "   Welcome to Tx",
         1 => "",
-        2 => "   fx can access AI models with an account, subscription, or API key.",
+        2 => "   tx can access AI models with an account, subscription, or API key.",
         3 => "   Choose a sign-in option below, or add your own API key.",
         4 => "",
         5 => "   You can change this anytime with /provider.",
@@ -467,7 +467,7 @@ fn vercelOpenLabel(buf: []u8, url: []const u8, width: u16) ?[]const u8 {
     if (!text_utils.isLinkTarget(url)) return null;
     const label = std.mem.print(
         buf,
-        "   Open   \x1b]8;id=fx-vercel-auth;{s}\x1b\\\x1b[4mAuthorize with Vercel\x1b[24m\x1b]8;;\x1b\\",
+        "   Open   \x1b]8;id=tx-vercel-auth;{s}\x1b\\\x1b[4mAuthorize with Vercel\x1b[24m\x1b]8;;\x1b\\",
         .{url},
     ) catch return null;
     return if (display_width.visibleWidthIgnoringAnsi(label) <= width) label else null;
@@ -538,9 +538,9 @@ fn composeSignInPickerRow(
             try row.appendSlice(
                 alloc,
                 switch (source) {
-                    .chatgpt_subscription => "\x1b]8;id=fx-codex-auth;",
-                    .grok_subscription => "\x1b]8;id=fx-grok-auth;",
-                    .google_subscription => "\x1b]8;id=fx-google-auth;",
+                    .chatgpt_subscription => "\x1b]8;id=tx-codex-auth;",
+                    .grok_subscription => "\x1b]8;id=tx-grok-auth;",
+                    .google_subscription => "\x1b]8;id=tx-google-auth;",
                     else => unreachable,
                 },
             );
@@ -1039,7 +1039,7 @@ pub fn composePickerStatusRowWithProvider(
         .settings => "no matching settings",
         .sessions => "no matching sessions",
         .fork => "nothing to fork yet",
-        .agents => "no fx instances open",
+        .agents => "no tx instances open",
         .mcp => "no MCP items available",
         .usage => usage_presentation.no_matching_models_text,
         .auth => "authentication actions unavailable",

@@ -1,24 +1,24 @@
-//! Sign-outs that a provider did not confirm, kept so that fx can revoke
+//! Sign-outs that a provider did not confirm, kept so that tx can revoke
 //! their tokens later.
 //!
 //! A logout keeps the tokens here before it sends the revocation and forgets
 //! them once the provider confirms it, so a refused, unanswered, or
-//! interrupted revocation leaves them kept. The next `fx login` or
-//! `fx logout` for the same provider sends them again (`retry`), and so does
+//! interrupted revocation leaves them kept. The next `tx login` or
+//! `tx logout` for the same provider sends them again (`retry`), and so does
 //! every TUI start, on a worker. A sign-out kept longer than `max_age_ms` is
 //! dropped without a request.
 //!
-//! A sign-out dropped before fx could revoke it for any other reason, past
-//! `max_entries` or `max_record_bytes` or in a record fx could not read, is
+//! A sign-out dropped before tx could revoke it for any other reason, past
+//! `max_entries` or `max_record_bytes` or in a record tx could not read, is
 //! counted in the record (`List.dropped`), and the next retry reports the
 //! count once, so its caller can tell the person (`DroppedNotice`).
 //!
 //! MCP logins keep theirs the same way, with what their revocation needs
-//! (`mcp_host/kept_sign_outs.zig`), and `fx mcp login` and `fx mcp logout`
+//! (`mcp_host/kept_sign_outs.zig`), and `tx mcp login` and `tx mcp logout`
 //! retry them.
 //!
 //! Codex and Grok keep theirs in a private file in the profile folder, next to
-//! their logins. The fx login keeps its in the macOS Keychain when its login is
+//! their logins. The tx login keeps its in the macOS Keychain when its login is
 //! there, and MCP logins keep theirs where their credential store is
 //! (`mcpPlace`), each with a marker file that holds no token, so that a start
 //! with nothing kept reads no Keychain item; otherwise in a private profile
@@ -26,10 +26,10 @@
 //! held for one read and one write but never across a request to the
 //! provider.
 //!
-//! The fx that sends a sign-out leases it for as long as that can take, so
-//! another fx's retry at the same time does not send it again. A sender whose
+//! The tx that sends a sign-out leases it for as long as that can take, so
+//! another tx's retry at the same time does not send it again. A sender whose
 //! request failed gives its lease back (`release`), so the next retry sends
-//! it while that fx stays open. A lease whose process is gone, killed during
+//! it while that tx stays open. A lease whose process is gone, killed during
 //! the request, no longer holds it back.
 
 const std = @import("std");
@@ -55,7 +55,7 @@ pub const Source = enum {
     codex,
     grok,
     google,
-    fx_login,
+    tx_login,
     mcp,
 
     fn files(self: Source) Files {
@@ -63,7 +63,7 @@ pub const Source = enum {
             .codex => .{ .record = "chatgpt-revocations.json", .lock = "chatgpt-revocations.lock", .label = "Codex kept sign-outs" },
             .grok => .{ .record = "grok-revocations.json", .lock = "grok-revocations.lock", .label = "Grok kept sign-outs" },
             .google => .{ .record = "google-revocations.json", .lock = "google-revocations.lock", .label = "Google kept sign-outs" },
-            .fx_login => .{ .record = "auth-revocations.json", .lock = "auth-revocations.lock", .label = "fx login kept sign-outs", .keychain_marker = "auth-revocations.keychain" },
+            .tx_login => .{ .record = "auth-revocations.json", .lock = "auth-revocations.lock", .label = "tx login kept sign-outs", .keychain_marker = "auth-revocations.keychain" },
             .mcp => .{ .record = "mcp-revocations.json", .lock = "mcp-revocations.lock", .label = "MCP kept sign-outs", .keychain_marker = "mcp-revocations.keychain" },
         };
     }
@@ -80,7 +80,7 @@ const Files = struct {
 };
 
 /// What a warning adds when a sign-out's tokens are kept to revoke later.
-pub const retry_later = "fx will try again later";
+pub const retry_later = "tx will try again later";
 
 /// How long a sign-out stays kept. Its tokens have most likely expired at the
 /// provider by then.
@@ -103,7 +103,7 @@ pub const Tokens = struct {
     /// Identifies the sign-out. For an MCP login, the token its revocation
     /// sends: the refresh token when it has one, else the access token.
     refresh_token: []const u8,
-    /// The fx login's access token and issuer, and the client id of the fx
+    /// The tx login's access token and issuer, and the client id of the tx
     /// login and of an MCP login.
     access_token: []const u8 = "",
     issuer: []const u8 = "",
@@ -136,7 +136,7 @@ comptime {
     std.debug.assert(optional_field_names.len + 1 == field_names.len);
 }
 
-/// The fx that is sending a sign-out now, until `until_ms` on the wall clock.
+/// The tx that is sending a sign-out now, until `until_ms` on the wall clock.
 /// `keep` returns the one it takes, so its sender can give it back (`release`).
 pub const Lease = struct {
     pid: i64,
@@ -150,10 +150,10 @@ pub const Lease = struct {
 };
 
 /// How long sending one sign-out can take: each of its requests within the
-/// transport's limit, plus the lock's slack. The fx login asks for its
+/// transport's limit, plus the lock's slack. The tx login asks for its
 /// issuer's endpoints, then revokes two tokens (`login_flow.revokeTokens`).
 fn sendBudgetMs(source: Source) i64 {
-    const requests: i64 = if (source == .fx_login) 3 else 1;
+    const requests: i64 = if (source == .tx_login) 3 else 1;
     return requests * oauth_transport.default_request_timeout_ms + leased_lock.slack_ms;
 }
 
@@ -162,7 +162,7 @@ fn processId() i64 {
     return std.c.getpid();
 }
 
-/// A zombie, an fx that exited before its parent reaped it, counts as gone.
+/// A zombie, a tx that exited before its parent reaped it, counts as gone.
 /// A check that fails counts as alive, so the lease still ends at its time.
 fn processAlive(alloc: Allocator, pid: i64) bool {
     if (comptime host_target.is_wasm or builtin.target.os.tag == .windows) return false;
@@ -193,7 +193,7 @@ const Entry = struct {
         return copy;
     }
 
-    /// Whether a live fx, this one included, is sending it now.
+    /// Whether a live tx, this one included, is sending it now.
     fn beingSent(self: Entry, alloc: Allocator, now_ms: i64) bool {
         const lease = self.lease orelse return false;
         return lease.until_ms > now_ms and processAlive(alloc, lease.pid);
@@ -225,9 +225,9 @@ const Entry = struct {
 /// The kept sign-outs of one source, oldest first.
 const List = struct {
     entries: std.ArrayList(Entry) = .empty,
-    /// Sign-outs dropped before fx could revoke them, which no retry has
+    /// Sign-outs dropped before tx could revoke them, which no retry has
     /// reported yet: past `max_entries` or `max_record_bytes`, or in a record
-    /// fx could not read, which counts as one since its count is unknown.
+    /// tx could not read, which counts as one since its count is unknown.
     /// Expired and unusable sign-outs are dropped on purpose and not counted.
     dropped: u32 = 0,
 
@@ -307,7 +307,7 @@ const List = struct {
 
 /// Reads a record that `stringify` wrote. A sign-out whose refresh token came
 /// earlier is skipped, and past `max_entries` the oldest are dropped and
-/// counted. A record without `dropped`, from an older fx, counts none.
+/// counted. A record without `dropped`, from an older tx, counts none.
 fn parse(alloc: Allocator, bytes: []const u8) !List {
     if (bytes.len > max_record_bytes) return error.InvalidKeptSignOuts;
     // The parse's arena holds the tokens, so every block it gives back is wiped.
@@ -402,7 +402,7 @@ fn fittedText(alloc: Allocator, source: Source, list: *List) ![]u8 {
     }
 }
 
-/// Holds the fx login's record in the Keychain.
+/// Holds the tx login's record in the Keychain.
 const KeychainBackend = struct {
     context: ?*anyopaque = null,
     /// Null when there is no item.
@@ -460,7 +460,7 @@ const Open = enum { existing, create };
 /// Where a source's record is.
 pub const Place = struct {
     source: Source,
-    /// Set for the fx login when its login is in the Keychain, and for MCP
+    /// Set for the tx login when its login is in the Keychain, and for MCP
     /// logins when their credential store is.
     keychain: ?KeychainBackend = null,
     /// The home folder whose profile folder holds the record; null for the
@@ -471,9 +471,9 @@ pub const Place = struct {
     parent: ?std.Io.Dir = null,
 
     pub fn of(source: Source) Place {
-        // libfx hosts keep logins themselves; the Keychain code is macOS-only.
+        // libtx hosts keep logins themselves; the Keychain code is macOS-only.
         if (comptime host_target.is_wasm) return .{ .source = source };
-        const in_keychain = source == .fx_login and oauth_session.storesInKeychain();
+        const in_keychain = source == .tx_login and oauth_session.storesInKeychain();
         return .{ .source = source, .keychain = if (in_keychain) native_keychain_backend else null };
     }
 
@@ -492,20 +492,20 @@ pub const Place = struct {
         };
         if (open == .create) return try io_mod.openOrCreateVerifiedPrivateDirFromDir(parent, profile_paths.rootName());
         var verified_parent: io_mod.VerifiedDir = .{ .dir = parent };
-        return subscription_session.openExistingPrivateFxDir(&verified_parent) catch |err| switch (err) {
+        return subscription_session.openExistingPrivateTxDir(&verified_parent) catch |err| switch (err) {
             error.FileNotFound => null,
             else => err,
         };
     }
 
     /// Whether a record seems to exist, checked without the lock: a record
-    /// that another fx writes at the same time waits for the next retry.
+    /// that another tx writes at the same time waits for the next retry.
     fn recordExists(self: Place) !bool {
-        var fx_dir = (try self.openProfile(.existing)) orelse return false;
-        defer fx_dir.close();
+        var tx_dir = (try self.openProfile(.existing)) orelse return false;
+        defer tx_dir.close();
         const files = self.source.files();
         const name = if (self.keychain != null) files.keychain_marker else files.record;
-        var current = (try session_presence.openCurrent(fx_dir.dir, name)) orelse return false;
+        var current = (try session_presence.openCurrent(tx_dir.dir, name)) orelse return false;
         current.file.close(io_mod.getIo());
         return true;
     }
@@ -514,7 +514,7 @@ pub const Place = struct {
 /// A source's record, read and written under its lock.
 const Mutation = struct {
     place: Place,
-    fx_dir: io_mod.VerifiedDir,
+    tx_dir: io_mod.VerifiedDir,
     lock: io_mod.TimedAdvisoryLock,
     /// The lease's last stamp, on the awake clock.
     stamp_ms: i64,
@@ -522,16 +522,16 @@ const Mutation = struct {
     dropped_unreadable: bool = false,
 
     fn begin(place: Place, open: Open) !?Mutation {
-        var fx_dir = (try place.openProfile(open)) orelse return null;
-        errdefer fx_dir.close();
+        var tx_dir = (try place.openProfile(open)) orelse return null;
+        errdefer tx_dir.close();
         const files = place.source.files();
-        const taken = try leased_lock.acquire(&fx_dir, files.lock, io_mod.awakeMilliTimestamp(), lock_wait_ms, .{}, "auth", files.label);
-        return .{ .place = place, .fx_dir = fx_dir, .lock = taken.lock, .stamp_ms = taken.stamp_ms };
+        const taken = try leased_lock.acquire(&tx_dir, files.lock, io_mod.awakeMilliTimestamp(), lock_wait_ms, .{}, "auth", files.label);
+        return .{ .place = place, .tx_dir = tx_dir, .lock = taken.lock, .stamp_ms = taken.stamp_ms };
     }
 
     fn deinit(self: *Mutation) void {
         self.lock.release();
-        self.fx_dir.close();
+        self.tx_dir.close();
         self.* = undefined;
     }
 
@@ -567,7 +567,7 @@ const Mutation = struct {
             self.restamp();
             return keychain.load_fn(keychain.context, alloc);
         }
-        var current = (try session_presence.openCurrent(self.fx_dir.dir, self.place.source.files().record)) orelse return null;
+        var current = (try session_presence.openCurrent(self.tx_dir.dir, self.place.source.files().record)) orelse return null;
         defer current.file.close(io_mod.getIo());
         const stat = current.stat;
         if (stat.kind != .file or stat.nlink != 1 or stat.permissions.toMode() & 0o077 != 0) return error.InsecureKeptSignOuts;
@@ -586,10 +586,10 @@ const Mutation = struct {
         if (self.place.keychain) |keychain| {
             self.restamp();
             try keychain.store_fn(keychain.context, text);
-            try io_mod.durableReplaceVerified(alloc, &self.fx_dir, self.place.source.files().keychain_marker, "1\n");
+            try io_mod.durableReplaceVerified(alloc, &self.tx_dir, self.place.source.files().keychain_marker, "1\n");
             return;
         }
-        try io_mod.durableReplaceVerified(alloc, &self.fx_dir, self.place.source.files().record, text);
+        try io_mod.durableReplaceVerified(alloc, &self.tx_dir, self.place.source.files().record, text);
     }
 
     fn clear(self: *Mutation, alloc: Allocator) !void {
@@ -602,12 +602,12 @@ const Mutation = struct {
     }
 
     fn deleteFile(self: *Mutation, name: []const u8) !void {
-        self.fx_dir.dir.deleteFile(io_mod.getIo(), name) catch |err| switch (err) {
+        self.tx_dir.dir.deleteFile(io_mod.getIo(), name) catch |err| switch (err) {
             error.FileNotFound => return,
             else => return err,
         };
         const durable: io_mod.DurableOps = .{};
-        durable.sync_dir(durable.ctx, self.fx_dir.dir) catch |err| {
+        durable.sync_dir(durable.ctx, self.tx_dir.dir) catch |err| {
             debug_trace.logf("auth", "kept sign-outs removal not durable source={t} err={s}", .{ self.place.source, @errorName(err) });
         };
     }
@@ -643,7 +643,7 @@ pub fn keep(alloc: Allocator, source: Source, tokens: Tokens) ?Lease {
 }
 
 /// Keeps a sign-out's tokens without a lease, for when no request sends them
-/// now, such as when fx exits. The next `retry`, in this process or another,
+/// now, such as when tx exits. The next `retry`, in this process or another,
 /// sends them. Returns whether they were kept; when they were not, the debug
 /// trace says why. Not for `.mcp`.
 pub fn keepUnleased(alloc: Allocator, source: Source, tokens: Tokens) bool {
@@ -668,7 +668,7 @@ pub fn keepIn(alloc: Allocator, place: Place, tokens: Tokens) ?Lease {
 
 /// Gives back `lease`, which `keep` returned, on the kept sign-out of
 /// `refresh_token` once its revocation failed: no request sends it now, so
-/// the next retry, in this fx or another, sends it again. A lease another
+/// the next retry, in this tx or another, sends it again. A lease another
 /// sender took meanwhile stays. A lease that cannot be given back ends at
 /// its time.
 pub fn release(alloc: Allocator, source: Source, refresh_token: []const u8, lease: Lease) void {
@@ -766,14 +766,14 @@ pub const RetryOutcome = struct {
     revoked: usize = 0,
     /// A revocation failed; it and the ones after it stay kept.
     failed: bool = false,
-    /// Sign-outs dropped before fx could revoke them since a retry last
+    /// Sign-outs dropped before tx could revoke them since a retry last
     /// reported them (`List.dropped`). The caller tells the person, with
     /// `DroppedNotice`.
     dropped: u32 = 0,
 };
 
-/// What fx tells the person about kept sign-outs it dropped before it could
-/// revoke them: "2 earlier Codex sign-outs were dropped before fx could revoke
+/// What tx tells the person about kept sign-outs it dropped before it could
+/// revoke them: "2 earlier Codex sign-outs were dropped before tx could revoke
 /// them; they may stay active until they expire." Format it with `{f}`.
 pub const DroppedNotice = struct {
     count: u32,
@@ -785,20 +785,20 @@ pub const DroppedNotice = struct {
         try writer.print("{d} earlier ", .{self.count});
         if (self.provider.len != 0) try writer.print("{s} ", .{self.provider});
         try writer.writeAll(if (self.count == 1)
-            "sign-out was dropped before fx could revoke it; it may stay active until it expires."
+            "sign-out was dropped before tx could revoke it; it may stay active until it expires."
         else
-            "sign-outs were dropped before fx could revoke them; they may stay active until they expire.");
+            "sign-outs were dropped before tx could revoke them; they may stay active until they expire.");
     }
 };
 
 /// Revokes every sign-out kept for `source`, oldest first, and forgets each
-/// one that its provider confirms. It leaves alone the ones another live fx
+/// one that its provider confirms. It leaves alone the ones another live tx
 /// is sending, and leases the rest while it sends them. A failure leaves the
 /// rest of that provider's sign-outs for the next retry, since it is likely
 /// down: for an MCP login, the rest of that server's, so the other servers'
 /// still go. It gives back the lease on the ones a failure leaves kept, so
-/// the next retry, also in this fx, sends them again, such as the one
-/// `fx login` runs once it signed in. Runs `before` once, before the first
+/// the next retry, also in this tx, sends them again, such as the one
+/// `tx login` runs once it signed in. Runs `before` once, before the first
 /// request. Reports, once,
 /// how many sign-outs were dropped unrevoked since the last retry; a retry
 /// that fails before it saves the record leaves that count for the next one.
@@ -847,7 +847,7 @@ fn retryAt(alloc: Allocator, place: Place, now_ms: i64, revoker: Revoker, before
     if (before) |notice| notice.run(notice.context);
     // The servers that failed this retry, by `server_url`: each one is likely
     // down, so its later sign-outs wait for the next retry. Codex, Grok, and
-    // the fx login keep no server URL, so their first failure stops the
+    // the tx login keep no server URL, so their first failure stops the
     // retry; one MCP server that fails leaves the others to go on.
     var failed_servers: std.ArrayList([]const u8) = .empty;
     defer failed_servers.deinit(alloc);
@@ -900,7 +900,7 @@ const Released = union(enum) {
 
 /// Gives back `lease` on the kept sign-outs `released` names once their
 /// revocation failed: no request sends them now, so the next retry, in this
-/// fx too, sends them again. A lease another sender took meanwhile stays.
+/// tx too, sends them again. A lease another sender took meanwhile stays.
 fn releaseLease(alloc: Allocator, place: Place, lease: Lease, released: Released) void {
     releaseLeaseAt(alloc, place, lease, released) catch |err| {
         debug_trace.logf("auth", "kept sign-out lease not given back source={t} err={s}; it ends at its time", .{ place.source, @errorName(err) });
@@ -928,11 +928,11 @@ fn releaseLeaseAt(alloc: Allocator, place: Place, lease: Lease, released: Releas
 // Tests
 
 const testing = std.testing;
-/// The fx login's marker file while its record is in the Keychain.
-const keychain_marker = Source.fx_login.files().keychain_marker;
+/// The tx login's marker file while its record is in the Keychain.
+const keychain_marker = Source.tx_login.files().keychain_marker;
 
 /// A revoker that refuses the tokens in `refuse`, records the ones it was
-/// sent, and runs `during` once, before its first answer, as another fx can.
+/// sent, and runs `during` once, before its first answer, as another tx can.
 const FakeRevoker = struct {
     refuse: []const []const u8 = &.{},
     unusable: []const []const u8 = &.{},
@@ -962,7 +962,7 @@ const FakeRevoker = struct {
     }
 };
 
-/// An in-memory Keychain item for the fx login's record.
+/// An in-memory Keychain item for the tx login's record.
 const MemoryKeychain = struct {
     value: ?[]u8 = null,
     loads: usize = 0,

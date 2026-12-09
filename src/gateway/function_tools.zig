@@ -39,7 +39,7 @@ pub fn contains_name(names: []const []const u8, name: []const u8) bool {
 
 pub fn validate_name(name: []const u8) error{InvalidToolName}!void {
     if (name.len == 0 or name.len > max_name_bytes) return error.InvalidToolName;
-    // fx advertises dotted built-in names as well as MCP names. Keep those
+    // tx advertises dotted built-in names as well as MCP names. Keep those
     // literal identities; do not invent aliases that core cannot resolve.
     for (name) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '_' and byte != '-' and byte != '.') return error.InvalidToolName;
 }

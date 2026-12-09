@@ -1,10 +1,10 @@
 //! Finds out whether the team of the AI Gateway credential has Token Pass.
-//! When a session starts, fx takes the answer it saved for the team, then
+//! When a session starts, tx takes the answer it saved for the team, then
 //! asks the credits endpoint in the background, as `/credits` does, and
 //! saves the new answer. A team with Token Pass starts a new session on the
 //! Token Pass default model when nothing else chose the model. Without a
 //! saved answer, what depends on the answer waits up to
-//! `first_prompt_wait_ms` after the check starts: in the app and `fx ask`,
+//! `first_prompt_wait_ms` after the check starts: in the app and `tx ask`,
 //! the first prompt only when nothing already chose a model; in ACP, a new
 //! session when nothing chose a model and any prompt (so side calls, such as
 //! the title, know the team).
@@ -27,24 +27,24 @@ const credits_lookup = @import("credits_lookup.zig");
 const Allocator = std.mem.Allocator;
 
 /// How long after a check starts a new session or its first prompt waits
-/// for an answer fx has not saved before.
+/// for an answer tx has not saved before.
 pub const first_prompt_wait_ms: i64 = 2_000;
 
 const Identity = [token_pass.identity_len]u8;
 
 /// How the check names a credential's team: `asked` for this run, and
-/// `saved_as` for the saved answer, when fx keeps one for the credential.
+/// `saved_as` for the saved answer, when tx keeps one for the credential.
 pub const Named = struct {
     asked: Identity,
     saved_as: ?Identity,
 };
 
-/// The name of the credential's team, or null when fx does not check it:
+/// The name of the credential's team, or null when tx does not check it:
 /// a credential that is not for AI Gateway, or one a host manages.
 pub fn name(alloc: Allocator, source: credentials.Source, api_key: ?[]const u8, account: ?[]const u8, team: ?[]const u8) ?Named {
     var named: Named = .{ .asked = undefined, .saved_as = null };
     switch (source) {
-        .fx_login => if (account) |id| {
+        .tx_login => if (account) |id| {
             _ = token_pass.identity(&named.asked, .login, id, team);
             named.saved_as = named.asked;
         } else {
@@ -70,12 +70,12 @@ pub fn name(alloc: Allocator, source: credentials.Source, api_key: ?[]const u8, 
     return named;
 }
 
-/// The longest OIDC token whose claims fx reads to name its team.
+/// The longest OIDC token whose claims tx reads to name its team.
 const max_oidc_token_bytes: usize = 16 * 1024;
 
 /// The team and project a Vercel OIDC token names in its `owner_id` and
 /// `project_id` claims, joined by a zero byte, or null when the token is not
-/// a JWT with both. The claims stay the same as the token renews. fx uses
+/// a JWT with both. The claims stay the same as the token renews. tx uses
 /// them only to name the saved answer, so it does not check the signature.
 /// Caller owns the result.
 fn oidcSubject(alloc: Allocator, token: []const u8) ?[]u8 {
@@ -106,7 +106,7 @@ pub fn answerOf(snapshot: output_contracts.CreditsSnapshot) ?token_pass.Answer {
 /// Whether a check may save the answer it gets, or only read the saved one.
 pub const SavedAnswerUse = enum { read_and_save, read_only };
 
-/// For `fx ask` and ACP: the answer saved for the team, refreshed by a
+/// For `tx ask` and ACP: the answer saved for the team, refreshed by a
 /// credits check that runs while the session works. Without a saved answer,
 /// what depends on it waits for the check with `awaitAnswer`, as the first
 /// prompt in the app does.
@@ -115,7 +115,7 @@ pub const Check = struct {
     named: Named,
     home: ?[]const u8,
     /// Whether a fresh answer is saved in `home`. A run that must leave no
-    /// durable state, such as `fx ask --no-save`, reads the saved answer only.
+    /// durable state, such as `tx ask --no-save`, reads the saved answer only.
     use: SavedAnswerUse = .read_and_save,
     has_pass: bool = false,
     /// Whether the credits check answered in this run.
@@ -157,7 +157,7 @@ pub const Check = struct {
         debug_trace.logf("token_pass", "check started saved={s}", .{answerLabel(saved)});
     }
 
-    /// Waits while fx knows nothing of the team (`requestWaitMs`), or until
+    /// Waits while tx knows nothing of the team (`requestWaitMs`), or until
     /// `cancel` is set. The lookup wakes the wait when it finishes, and
     /// `wakeWaiter` once `cancel` is set.
     pub fn awaitAnswer(self: *Check, alloc: Allocator, cancel: ?*const std.atomic.Value(bool)) void {
@@ -237,7 +237,7 @@ pub const Check = struct {
     /// Takes the catalog's Token Pass marks as the team's answer while AI
     /// Gateway has given none in this run (`token_pass_team.catalogAnswers`),
     /// and saves it when the check saves answers (`use`). Returns true when
-    /// it changed what fx knows.
+    /// it changed what tx knows.
     pub fn observeCatalog(self: *Check, alloc: Allocator) bool {
         self.mutex.lockUncancelable(io_mod.getIo());
         defer self.mutex.unlock(io_mod.getIo());
@@ -297,22 +297,22 @@ pub const State = struct {
     lookup: credits_lookup.Lookup = .{},
     /// The credential and team the last check asked about.
     asked: ?Identity = null,
-    /// Where the running check's answer is saved, when fx keeps one.
+    /// Where the running check's answer is saved, when tx keeps one.
     saved_as: ?Identity = null,
     /// The latest answer for that team: the saved one, then the check's.
     answer: ?token_pass.Answer = null,
     /// When the running check started, on the awake clock.
     started_ms: ?i64 = null,
-    /// Whether fx had a saved answer when the running check started.
+    /// Whether tx had a saved answer when the running check started.
     had_saved: bool = false,
     /// Whether this run's start model is decided. Once the first check
-    /// answers or the first prompt goes out, fx no longer changes the model.
+    /// answers or the first prompt goes out, tx no longer changes the model.
     start_settled: bool = false,
     /// Whether AI Gateway or the catalog's marks answered for the team in
     /// this run. A saved answer alone does not count.
     heard: bool = false,
-    /// Whether fx itself put the session on the Token Pass default.
-    fx_moved_to_default: bool = false,
+    /// Whether tx itself put the session on the Token Pass default.
+    tx_moved_to_default: bool = false,
     /// Whether this run's transcript says Token Pass is active.
     default_noted: bool = false,
     /// Where `main_agent`'s own start model came from (`startup.model_source`).
@@ -323,26 +323,26 @@ pub const State = struct {
     }
 
     /// Ends this run's start-model decision: once the user chooses a model,
-    /// fx no longer changes it, whatever the check answers later.
+    /// tx no longer changes it, whatever the check answers later.
     pub fn settle(self: *State, reason: []const u8) void {
         // A model the user chose never gets the Token Pass line.
-        self.fx_moved_to_default = false;
+        self.tx_moved_to_default = false;
         if (self.start_settled) return;
         self.start_settled = true;
         debug_trace.logf("token_pass", "start model settled reason={s}", .{reason});
     }
 
-    /// Whether the transcript can now say Token Pass is active: fx moved the
+    /// Whether the transcript can now say Token Pass is active: tx moved the
     /// session to the Token Pass default, the session still runs it, and an
     /// answer from this run, not only a saved one, says the team has a pass
     /// after the check has finished. Written once per run.
     pub fn shouldNoteDefault(self: *const State, check_running: bool, status_active: bool, model_is_default: bool) bool {
         return !self.default_noted and !check_running and self.heard and status_active and
-            self.fx_moved_to_default and model_is_default;
+            self.tx_moved_to_default and model_is_default;
     }
 
     /// Whether the session's first prompt waits for the running check: only
-    /// while fx knows nothing of the team, from a saved answer or from AI
+    /// while tx knows nothing of the team, from a saved answer or from AI
     /// Gateway, such as a catalog that marks Token Pass models.
     pub fn holdsFirstPrompt(self: *const State, now_ms: i64) bool {
         if (self.start_settled or self.had_saved or self.answer != null) return false;

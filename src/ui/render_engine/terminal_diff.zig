@@ -798,7 +798,7 @@ fn recoverPartialFrame(
     // A busy terminal that took none of the frame is as the bytes before it
     // left it: there is nothing to clean up, and its cleanup would only go
     // out after bytes it still owes. Any other failure still writes the
-    // cleanup, whose own failure ends fx.
+    // cleanup, whose own failure ends tx.
     const nothing_to_clean = sink_accepted == 0 and sink_err == error.WouldBlock;
     const cleanup_result: FrameSinkWriteResult = if (nothing_to_clean)
         .complete
@@ -827,7 +827,7 @@ fn recoverPartialFrame(
                 "wire_frame bytes={d} accepted_bytes={d} applied_scroll_rows={d} cleanup={s} cleanup_accepted={d} err={s}",
                 .{ wire_frame.len, accepted_write.accepted_bytes, accepted_write.applied_scroll_rows, @tagName(CleanupState.failed), cleanup_accepted, @errorName(partial.err) },
             );
-            // The window is gone, so nothing can repair the frame: fx closes
+            // The window is gone, so nothing can repair the frame: tx closes
             // as a hang-up does.
             if (partial.err == error.TerminalHungUp) {
                 debug_trace.logf(
@@ -845,8 +845,8 @@ fn recoverPartialFrame(
     // A frame that resets the terminal replays the whole flow, and while the
     // reset is pending every next frame replays it all again from the start:
     // on a terminal that cannot take it in one write that never ends. So a
-    // cut redraw ends fx, after its cleanup went out or is owed; only fill
-    // and live frames recover from a cut (FXC-3067).
+    // cut redraw ends tx, after its cleanup went out or is owed; only fill
+    // and live frames recover from a cut.
     if (input.surface.plan.reset_terminal) {
         debug_trace.logf(
             "frame_commit",

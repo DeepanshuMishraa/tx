@@ -1,4 +1,4 @@
-//! One workspace capture of a git repository into fx's own store.
+//! One workspace capture of a git repository into tx's own store.
 //!
 //! Each repository gets a bare store under the profile, keyed by its common
 //! git directory, with alternates into the user's objects, so hashing a file
@@ -9,11 +9,11 @@
 //! (`worktreeIdentity`), gets its own capture index, lock and scratch
 //! directory. A capture lists the worktree, applies `workspace_capture`'s
 //! policy, writes a tree, and appends a commit to the ref for the session and
-//! worktree, `refs/fx/sessions/<session key>/<worktree key>`, with
+//! worktree, `refs/tx/sessions/<session key>/<worktree key>`, with
 //! compare-and-swap, and `encodeRecord` turns the outcome into the session's
 //! `workspace_capture` item (D98). git reads the user's repository through
 //! `safe_git`'s read-only route, and the store reads the user's objects
-//! through its alternates. fx itself reads the index file to copy it and
+//! through its alternates. tx itself reads the index file to copy it and
 //! checks a few files in the git directory, and opens only regular files of
 //! bounded size, so a pipe or device there cannot stall it. The one write
 //! that reaches the user's repository is git's own freshening: when the store
@@ -92,13 +92,13 @@ pub const Repository = struct {
 pub const Phase = enum { start, end };
 
 pub const Request = struct {
-    /// The fx profile root, such as `~/.fx`.
+    /// The tx profile root, such as `~/.tx`.
     profile_root: []const u8,
     /// An absolute folder inside the worktree to capture, such as the
     /// session's working directory. The whole worktree that holds it is
     /// captured, and `Outcome.repository` names it.
     path: []const u8,
-    /// fx's session id, `[A-Za-z0-9._-]{1,255}` not starting with `.`.
+    /// tx's session id, `[A-Za-z0-9._-]{1,255}` not starting with `.`.
     /// The ref names it by a hash, so every valid id fits git's ref rules.
     session_id: []const u8,
     phase: Phase,
@@ -190,7 +190,7 @@ fn setupDeadline(started: std.Io.Clock.Timestamp, deadline: std.Io.Clock.Timesta
 }
 
 /// A capture index or session ref lock older than this was left by a git
-/// that died: fx's own git runs on them only under the worktree lock, or for
+/// that died: tx's own git runs on them only under the worktree lock, or for
 /// one short ref command, and stops at the capture's deadline plus the setup
 /// budget, both far shorter.
 const stale_lock_ms: i64 = 2 * std.time.ms_per_min;
@@ -245,7 +245,7 @@ const Run = struct {
     captured: []const Staged = &.{},
     tracked_paths: std.StringHashMapUnmanaged(Staged) = .empty,
     selection: policy.Selection = undefined,
-    /// fx's profile folder relative to the work tree when the work tree
+    /// tx's profile folder relative to the work tree when the work tree
     /// holds it (`findProfile`), which the capture never lists.
     profile: ?[]const u8 = null,
     /// The one exclusion recorded for the profile folder: set only when the
@@ -343,14 +343,14 @@ const Run = struct {
     }
 
     /// Layout and the worktree lock, held for the whole capture. flock is
-    /// released by the kernel if fx dies, so a crash never leaves it held.
+    /// released by the kernel if tx dies, so a crash never leaves it held.
     fn lockWorktree(self: *Run) Allocator.Error!?Outcome {
         const arena = self.arena;
         const store_dir = try storeDir(arena, self.request.profile_root, self.canonical.common_dir);
         self.store_dir = store_dir;
         const worktree_dir = try worktreeDir(arena, store_dir, self.worktree);
         const scratch_dir = try std.Io.Dir.path.join(arena, &.{ worktree_dir, "scratch" });
-        // Captures hold the user's uncommitted work: every folder fx creates
+        // Captures hold the user's uncommitted work: every folder tx creates
         // for them is private, whatever the umask.
         for ([_][]const u8{ try std.Io.Dir.path.join(arena, &.{ self.request.profile_root, "captures" }), store_dir, try std.Io.Dir.path.join(arena, &.{ store_dir, "worktrees" }), worktree_dir, scratch_dir }) |dir| {
             ensurePrivateDir(self.io, dir) catch |err| return self.ioFail("private_dir", dir, err);
@@ -382,7 +382,7 @@ const Run = struct {
         return null;
     }
 
-    /// A git that outlived its capture, such as one a killed fx left, can
+    /// A git that outlived its capture, such as one a killed tx left, can
     /// leave the capture index or this session's ref locked. Only captures
     /// holding the worktree lock run git on the index and move the ref, and
     /// this one holds it; the fork copy and retention touch the ref for one
@@ -582,11 +582,11 @@ const Run = struct {
         return null;
     }
 
-    /// Finds fx's own profile folder, `~/.fx` or `$FX_HOME`, in the work
+    /// Finds tx's own profile folder, `~/.tx` or `$TX_HOME`, in the work
     /// tree. It holds sessions, credentials and this very store, so a capture
     /// never lists it: otherwise every capture would list the objects the
     /// earlier ones wrote. A work tree that is the profile folder itself
-    /// holds only fx's data and is `private_root`.
+    /// holds only tx's data and is `private_root`.
     fn findProfile(self: *Run) Allocator.Error!?Outcome {
         self.profile = try profileWithin(self.arena, self.canonical.work_tree, self.request.profile_root);
         if (self.profile) |profile| if (profile.len == 0) return self.fail(.unavailable, .private_root);
@@ -614,7 +614,7 @@ const Run = struct {
     }
 
     /// `tracked` without the files under the profile folder. The untracked
-    /// listing skips the folder without a trace, since what fx wrote there
+    /// listing skips the folder without a trace, since what tx wrote there
     /// is not the user's work and a tree never held it, so a capture stays
     /// complete and comparable. A file the user's git tracks there is
     /// different: the tree lacks what the user's commits hold, so the folder
@@ -816,7 +816,7 @@ const Run = struct {
             .failed => |failure| return self.gitFail(failure),
         };
         const parent: ?[]const u8 = if (parent_out.len == 0) null else parent_out;
-        const message = try fmt_rt.allocPrint(arena, "fx capture {s} {s}\n", .{ self.request.session_id, @tagName(self.request.phase) });
+        const message = try fmt_rt.allocPrint(arena, "tx capture {s} {s}\n", .{ self.request.session_id, @tagName(self.request.phase) });
         const commit_oid = switch (try storeOutput(arena, self.store_ready, self.store, .{ .commit_tree = .{ .tree = tree, .parent = parent, .message = message, .unix_seconds = self.request.unix_seconds } }, self.limits())) {
             .ok => |stdout| std.mem.trimEnd(u8, stdout, "\n"),
             .failed => |failure| return self.gitFail(failure),
@@ -999,10 +999,10 @@ fn resolvedPath(arena: Allocator, path: []const u8) Allocator.Error!?[]const u8 
 }
 
 /// The ref for `session_id` and the worktree whose `worktreeIdentity` is
-/// `worktree`. Both parts are hashes, so any id fx accepts fits git's ref
+/// `worktree`. Both parts are hashes, so any id tx accepts fits git's ref
 /// rules and `safe_git`'s two-segment ref check.
 fn sessionRefName(arena: Allocator, session_id: []const u8, worktree: []const u8) Allocator.Error![]const u8 {
-    return fmt_rt.allocPrint(arena, "refs/fx/sessions/{s}/{s}", .{ try sessionKey(arena, session_id), try pathKey(arena, worktree) });
+    return fmt_rt.allocPrint(arena, "refs/tx/sessions/{s}/{s}", .{ try sessionKey(arena, session_id), try pathKey(arena, worktree) });
 }
 
 /// The ref segment that names `session_id`: the first 16 bytes of its
@@ -1038,7 +1038,7 @@ fn withGitFailure(base: Outcome, failure: safe_git.Failure) Outcome {
         .timeout => withFailure(base, .unavailable, .timeout),
         .cancelled => withFailure(base, .unavailable, .cancelled),
         .path_rejected => withFailure(base, .failed, .inconsistent),
-        // Config defines a hook for the store that fx cannot turn off.
+        // Config defines a hook for the store that tx cannot turn off.
         .hooks_refused => withFailure(base, .unavailable, .git_refused),
         .spawn_failed, .input_failed, .read_failed, .output_too_large, .exited_nonzero, .terminated => withFailure(base, .failed, .io_error),
     };
@@ -1410,7 +1410,7 @@ const PackIndex = struct {
 
 /// One `list_refs` line.
 pub const RefLine = struct {
-    /// `refs/fx/sessions/<key>/<worktree>`.
+    /// `refs/tx/sessions/<key>/<worktree>`.
     name: []const u8,
     /// The session's `sessionKey`.
     key: []const u8,
@@ -1426,7 +1426,7 @@ pub const RefLine = struct {
 const ref_key_len = 32;
 
 /// Parses one line of `list_refs` output,
-/// `refs/fx/sessions/<key>/<worktree> <object> <unix seconds>`, where both
+/// `refs/tx/sessions/<key>/<worktree> <object> <unix seconds>`, where both
 /// keys are `ref_key_len` lowercase hex characters and the object a SHA-1 or
 /// SHA-256 ID. Null for anything else, such as an extra field or segment.
 /// Slices borrow `line`.
@@ -1436,7 +1436,7 @@ pub fn parseRefLine(line: []const u8) ?RefLine {
     const oid = fields.next() orelse return null;
     const seconds = std.fmt.parseInt(i64, fields.next() orelse return null, 10) catch return null;
     if (fields.next() != null) return null;
-    const prefix = "refs/fx/sessions/";
+    const prefix = "refs/tx/sessions/";
     if (!std.mem.startsWith(u8, name, prefix)) return null;
     var segments = std.mem.splitScalar(u8, name[prefix.len..], '/');
     const key = segments.next() orelse return null;
@@ -2150,7 +2150,7 @@ fn pathKey(arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
 }
 
 pub const CopyRequest = struct {
-    /// The fx profile root, such as `~/.fx`.
+    /// The tx profile root, such as `~/.tx`.
     profile_root: []const u8,
     /// The session whose captures are copied. Its refs are only read.
     from_session_id: []const u8,
@@ -2204,7 +2204,7 @@ pub fn copySessionRefs(arena: Allocator, request: CopyRequest) CopyError!CopyRes
             return result;
         },
     };
-    const from_prefix = try fmt_rt.allocPrint(arena, "refs/fx/sessions/{s}/", .{try sessionKey(arena, request.from_session_id)});
+    const from_prefix = try fmt_rt.allocPrint(arena, "refs/tx/sessions/{s}/", .{try sessionKey(arena, request.from_session_id)});
     const to_key = try sessionKey(arena, request.to_session_id);
     for (stores) |store_dir| {
         if (!try copyStoreRefs(arena, io, ready, store_dir, from_prefix, to_key, request.deadline, &result)) result.failed_stores += 1;
@@ -2246,7 +2246,7 @@ fn copyStoreRefs(
         }
     }
     for (sources.items) |source| {
-        const target = try fmt_rt.allocPrint(arena, "refs/fx/sessions/{s}/{s}", .{ to_key, source.worktree });
+        const target = try fmt_rt.allocPrint(arena, "refs/tx/sessions/{s}/{s}", .{ to_key, source.worktree });
         if (existing.get(target)) |oid| {
             if (std.mem.eql(u8, oid, source.oid)) result.existing += 1 else result.conflicting += 1;
             continue;
@@ -2330,7 +2330,7 @@ const fixture_identity = [_][]const u8{ "-c", "user.name=fixture", "-c", "user.e
 
 const EnvPair = struct { []const u8, []const u8 };
 
-/// Real repositories under one temporary folder. fx's environment, which
+/// Real repositories under one temporary folder. tx's environment, which
 /// `safe_git.environment()` reads through `io_mod.getenv`, and the fixtures'
 /// git both point HOME and the global config at files inside it and turn the
 /// system config off, so neither the developer's nor the machine's git config

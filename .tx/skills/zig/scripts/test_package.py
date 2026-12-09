@@ -168,7 +168,7 @@ class Package(unittest.TestCase):
         self.assertIn("Select.cancel", gotcha)
 
     def test_no_personal_paths(self):
-        # The fx repository's public-surface check rejects these.
+        # The tx repository's public-surface check rejects these.
         for path in self.all_text_files():
             # Built from parts so this file doesn't trip that check itself.
             for m in re.finditer("/" + "Users" + r"/([^/\s]+)/", read(path)):

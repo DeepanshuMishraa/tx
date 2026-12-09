@@ -1,5 +1,5 @@
-//! Puts each instance in its profile: the first in its launch profile, `fx
-//! --profile <name>` or fx's own `main`, and every later one in its own.
+//! Puts each instance in its profile: the first in its launch profile, `tx
+//! --profile <name>` or tx's own `main`, and every later one in its own.
 
 const std = @import("std");
 const profiles = @import("../profiles/profiles.zig");
@@ -32,7 +32,7 @@ pub const ProfileTools = struct {
 pub fn launchFailure(alloc: std.mem.Allocator, name: []const u8) !?[]u8 {
     const reason = try failureReason(alloc, name) orelse return null;
     defer alloc.free(reason);
-    return try alloc.print("fx: {s}\n", .{reason});
+    return try alloc.print("tx: {s}\n", .{reason});
 }
 
 /// Why profile `name` cannot be loaded, such as "no profile named 'x'.
@@ -66,7 +66,7 @@ pub const LaunchCompletion = struct {
     pub const Defaults = struct {
         model: []const u8 = "",
         effort: types.ReasoningEffort = .auto,
-        /// `--model`, `--provider`, or `FX_MODEL`.
+        /// `--model`, `--provider`, or `TX_MODEL`.
         model_override: ?[]const u8 = null,
         /// `--effort`.
         effort_override: ?types.ReasoningEffort = null,
@@ -224,7 +224,7 @@ pub const LaunchCompletion = struct {
 };
 
 /// The model the first instance starts with: `--model`, else the launch
-/// profile's, unless `--provider` or `FX_MODEL` chose the process's model, as
+/// profile's, unless `--provider` or `TX_MODEL` chose the process's model, as
 /// `applyProcessModelOverride` decides for `/launch <profile>`. Null leaves the
 /// choice to startup.
 pub fn launchModel(model_flag: ?[]const u8, provider_flag: bool, env_model: ?[]const u8, profile_model: ?[]const u8) ?[]const u8 {
@@ -249,7 +249,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Loads main's profile before startup, so its model and effort reach
-        /// startup. `--model`, `--provider`, `FX_MODEL`, and `--effort` still
+        /// startup. `--model`, `--provider`, `TX_MODEL`, and `--effort` still
         /// win, as `launchModel` decides. Narrows main's tools to the profile.
         pub fn applyLaunchProfile(
             app: *App,
@@ -319,7 +319,7 @@ pub fn Runtime(comptime App: type) type {
                     @tagName(ignored.reason),
                 });
             }
-            // `tools=*` means every tool fx has; otherwise the names main kept.
+            // `tools=*` means every tool tx has; otherwise the names main kept.
             var names: std.ArrayList(u8) = .empty;
             defer names.deinit(app.alloc);
             if (agent.profile_tools) |set| {
@@ -333,7 +333,7 @@ pub fn Runtime(comptime App: type) type {
                 held.profile.name,
                 @tagName(held.profile.source),
                 held.profile.mod_name orelse "",
-                if (held.system_prompt == null) "fx" else @tagName(held.profile.prompt_mode),
+                if (held.system_prompt == null) "tx" else @tagName(held.profile.prompt_mode),
                 names.items,
             });
         }

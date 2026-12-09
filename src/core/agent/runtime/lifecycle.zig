@@ -28,8 +28,8 @@ pub const LifecycleContext = struct {
     /// Whether only hooks a person trusted may run. Every surface keeps it on: a waiting hook never
     /// runs, and the default is the safe value.
     trust_required: bool = true,
-    /// The turn runs inside the libfx SDK (reported as surface "libfx").
-    libfx: bool = false,
+    /// The turn runs inside the libtx SDK (reported as surface "libtx").
+    libtx: bool = false,
     /// A subagent's parent session id, borrowed for the turn. Null for the main agent.
     parent_session_id: ?[]const u8 = null,
     /// A subagent's chat, at the top of its tree, and its names below it,
@@ -231,9 +231,9 @@ pub fn dispatchAttentionRequiredCheckpoint(
     });
     // The person's Notification hooks run in the background; the view above is unchanged.
     switch (checkpoint.kind) {
-        .permission => runtime_user_hooks.notification(lifecycle, "permission_prompt", "fx needs your permission to continue"),
-        .question => runtime_user_hooks.notification(lifecycle, "question", "fx has a question for you"),
-        .route_recovery => runtime_user_hooks.notification(lifecycle, "route_recovery", "fx needs you to choose how to continue the request"),
+        .permission => runtime_user_hooks.notification(lifecycle, "permission_prompt", "tx needs your permission to continue"),
+        .question => runtime_user_hooks.notification(lifecycle, "question", "tx has a question for you"),
+        .route_recovery => runtime_user_hooks.notification(lifecycle, "route_recovery", "tx needs you to choose how to continue the request"),
     }
 }
 

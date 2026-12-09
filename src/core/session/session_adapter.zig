@@ -1,11 +1,11 @@
-//! The one door between fx and the session manager (sessions v2), fx's only
+//! The one door between tx and the session manager (sessions v2), tx's only
 //! session store.
 //!
-//! Hosts call this file; it is the only fx file that imports
+//! Hosts call this file; it is the only tx file that imports
 //! `session_manager`, and the boundary test at the bottom keeps it so. v1
 //! code is never called from here except for its encoders and its turn
 //! builder, so a session converted from v1 holds the same bytes for the same
-//! history as one fx started here.
+//! history as one tx started here.
 //!
 //! What goes where:
 //! - each completed piece of a turn is one `item` whose `type` is the v1
@@ -17,12 +17,12 @@
 //! - large bodies (tool results, tool images, command replay, web-fetch
 //!   downloads) are blobs of the session, each named by its hash (D44); an
 //!   ACP client's prompt and tool identities are settings (D46); hosted
-//!   terminal state lives in `~/.fx/terminal/{id}/` (D45). An older session
-//!   with a `~/.fx/session-files/{id}/` side folder moves on its first
+//!   terminal state lives in `~/.tx/terminal/{id}/` (D45). An older session
+//!   with a `~/.tx/session-files/{id}/` side folder moves on its first
 //!   writable open (D47, `tests/tla/session_manager/MoveSideFiles.tla`).
 //!
 //! Models of the sessions v2 rollout, one per step that changed this file:
-//! - `tests/tla/session_manager/rollout/pr-1072/PR1072Ask.tla`: `fx ask`
+//! - `tests/tla/session_manager/rollout/pr-1072/PR1072Ask.tla`: `tx ask`
 //! - `tests/tla/session_manager/rollout/pr-1073/PR1073Interactive.tla`: resume and switch
 //! - `tests/tla/session_manager/rollout/pr-1076/PR1076RunningTools.tla`: running tool calls
 //! - `tests/tla/session_manager/rollout/pr-1079/PR1079ACP.tla`: ACP sessions
@@ -90,7 +90,7 @@ const PieceIdentity = struct {
 const PieceKind = std.meta.Tag(Event);
 
 /// A continuation of a stopped turn, from `Session.setContinuesYielded`
-/// until its turn commits or fx gives it up (`Session.endFailedContinuation`).
+/// until its turn commits or tx gives it up (`Session.endFailedContinuation`).
 /// Set and cleared whole, so nothing of it reaches the next turn.
 const Continuation = struct {
     /// The next turn this session opens is this continuation's: its first
@@ -109,8 +109,8 @@ const Continuation = struct {
     /// `setContinuesYielded`: the number an `extends` continuation keeps
     /// (RULES R1.8). Null when none was taken.
     from: ?u64,
-    /// fx's cut when the continuation began: the cut its stopped turn has
-    /// again if fx gives the continuation up (`givenUpStart`).
+    /// tx's cut when the continuation began: the cut its stopped turn has
+    /// again if tx gives the continuation up (`givenUpStart`).
     trim: Trim,
 
     /// The base is not empty, so the marker says `extends`.
@@ -130,18 +130,18 @@ const Continuation = struct {
     }
 };
 
-/// Folder of the side files older v2 sessions kept, under `~/.fx`; a
+/// Folder of the side files older v2 sessions kept, under `~/.tx`; a
 /// session moves out of it on its first writable open (D47).
 pub const files_dir_name = profile_paths.session_files_dir_name;
-/// Folder of v2 sessions' hosted terminal state, under `~/.fx` (D45).
+/// Folder of v2 sessions' hosted terminal state, under `~/.tx` (D45).
 pub const terminal_dir_name = profile_paths.terminal_dir_name;
-/// The folder that holds fx's folder (`profile_paths.rootParent`), opened for
-/// listing and for making fx's folder in it. It follows symlinks: the folder
-/// belongs to the person, and a parent of `$FX_HOME` may be a link, as macOS's
-/// `/tmp` is to `/private/tmp`. fx's own folders below it are opened without
-/// following (D67). Creating `~/.fx` in it syncs it, and Linux cannot sync a
+/// The folder that holds tx's folder (`profile_paths.rootParent`), opened for
+/// listing and for making tx's folder in it. It follows symlinks: the folder
+/// belongs to the person, and a parent of `$TX_HOME` may be a link, as macOS's
+/// `/tmp` is to `/private/tmp`. tx's own folders below it are opened without
+/// following (D67). Creating `~/.tx` in it syncs it, and Linux cannot sync a
 /// folder opened any other way (`O_PATH`).
-fn openFxFolderParent(parent: []const u8) !io_mod.VerifiedDir {
+fn openTxFolderParent(parent: []const u8) !io_mod.VerifiedDir {
     return .{ .dir = try std.Io.Dir.openDirAbsolute(io_mod.getIo(), parent, .{ .iterate = true, .follow_symlinks = true }) };
 }
 
@@ -172,7 +172,7 @@ pub const Child = struct {
     open: bool,
     /// How the newest finished work item ended; null before the first.
     outcome: ?ChildOutcome,
-    /// fx's data on the newest `child_spawned` and `child_finished`.
+    /// tx's data on the newest `child_spawned` and `child_finished`.
     spawn_data: ?[]u8,
     finish_data: ?[]u8,
     /// Seq of the newest line about this child.
@@ -226,7 +226,7 @@ fn processId() i64 {
 
 pub const Store = struct {
     manager: *sm.Manager,
-    /// `$HOME`, owned: the base of `~/.fx/sessions/v2` and of the side folders.
+    /// `$HOME`, owned: the base of `~/.tx/sessions/v2` and of the side folders.
     home: []u8,
     /// Read once, for the wiring trace: not a call per append.
     pid: i64,
@@ -271,13 +271,13 @@ pub const Store = struct {
         return .{ .manager = manager, .home = owned_home, .pid = pid };
     }
 
-    /// Refuses, before any session is asked for, a `~/.fx`, `~/.fx/sessions`
+    /// Refuses, before any session is asked for, a `~/.tx`, `~/.tx/sessions`
     /// or `v2` folder that is not a real folder, such as a file or a symlink
     /// (D67): every write would fail on it. One that is missing is made by
     /// the first write; one that others can read converts (D61).
     fn checkSessionsPath(home: []const u8) !void {
-        // Start from the folder that holds fx's folder, so FX_HOME is checked.
-        var parent = openFxFolderParent(profile_paths.rootParent(home)) catch |err| switch (err) {
+        // Start from the folder that holds tx's folder, so TX_HOME is checked.
+        var parent = openTxFolderParent(profile_paths.rootParent(home)) catch |err| switch (err) {
             error.FileNotFound => {
                 // A link to nothing is refused as NotDir, as before; a missing folder is made later.
                 const stat = std.Io.Dir.cwd().statFile(io_mod.getIo(), profile_paths.rootParent(home), .{ .follow_symlinks = false }) catch |stat_err| switch (stat_err) {
@@ -313,31 +313,31 @@ pub const Store = struct {
         store.* = undefined;
     }
 
-    /// `~/.fx/{name}`, or null when nothing has made it yet.
-    /// Every caller is about to change the folder, so an existing `~/.fx` is
-    /// made `0700` as every other fx writer makes it: one made by hand or an
+    /// `~/.tx/{name}`, or null when nothing has made it yet.
+    /// Every caller is about to change the folder, so an existing `~/.tx` is
+    /// made `0700` as every other tx writer makes it: one made by hand or an
     /// install script keeps the default mode, and refusing it would refuse
     /// every resume.
     fn openProfileFolder(store: *Store, name: []const u8) !?io_mod.VerifiedDir {
-        var home = try openFxFolderParent(profile_paths.rootParent(store.home));
+        var home = try openTxFolderParent(profile_paths.rootParent(store.home));
         defer home.close();
         _ = home.dir.statFile(io_mod.getIo(), profile_paths.rootName(), .{ .follow_symlinks = false }) catch |err| switch (err) {
             error.FileNotFound => return null,
             else => return err,
         };
-        var fx = try io_mod.openOrCreateVerifiedPrivateDir(&home, profile_paths.rootName());
-        defer fx.close();
-        return io_mod.openVerifiedPrivateDirIfPresent(&fx, name);
+        var tx = try io_mod.openOrCreateVerifiedPrivateDir(&home, profile_paths.rootName());
+        defer tx.close();
+        return io_mod.openVerifiedPrivateDirIfPresent(&tx, name);
     }
 
-    /// `~/.fx/{name}`, made `0700` when missing; `~/.fx` too, as v1's
+    /// `~/.tx/{name}`, made `0700` when missing; `~/.tx` too, as v1's
     /// writable root makes it.
     fn makeProfileFolder(store: *Store, name: []const u8) !io_mod.VerifiedDir {
-        var home = try openFxFolderParent(profile_paths.rootParent(store.home));
+        var home = try openTxFolderParent(profile_paths.rootParent(store.home));
         defer home.close();
-        var fx = try io_mod.openOrCreateVerifiedPrivateDir(&home, profile_paths.rootName());
-        defer fx.close();
-        return io_mod.openOrCreateVerifiedPrivateDir(&fx, name);
+        var tx = try io_mod.openOrCreateVerifiedPrivateDir(&home, profile_paths.rootName());
+        defer tx.close();
+        return io_mod.openOrCreateVerifiedPrivateDir(&tx, name);
     }
 
     /// The folders of `id` outside the manager: its terminal state (D45)
@@ -569,9 +569,9 @@ fn traceDiagnostic(_: ?*anyopaque, event: sm.Diagnostic) void {
 }
 
 // ---------------------------------------------------------------------------
-// Commands: `fx session {id}`, `fx session recover`, doctor
+// Commands: `tx session {id}`, `tx session recover`, doctor
 
-/// What the session commands report, in the names fx's CLI knows.
+/// What the session commands report, in the names tx's CLI knows.
 pub const CommandError = error{
     SessionNotFound,
     InvalidSessionId,
@@ -629,7 +629,7 @@ pub fn commandError(err: anyerror) CommandError {
 }
 
 /// A saved root session as v1's state, read without its lock while another
-/// process may hold it (D37), for `fx session {id}`: every turn, with each
+/// process may hold it (D37), for `tx session {id}`: every turn, with each
 /// compaction's summary where it happened (D32). A missing session, a
 /// child, or an id that cannot name one is `error.SessionNotFound`. Caller
 /// owns the result.
@@ -657,7 +657,7 @@ pub fn readChild(store: *Store, alloc: Allocator, id: []const u8) !Resumed {
     return detailOf(store, alloc, id, peeked);
 }
 
-/// Every turn and setting of peeked session `id`, as `fx session` shows it.
+/// Every turn and setting of peeked session `id`, as `tx session` shows it.
 fn detailOf(store: *Store, alloc: Allocator, id: []const u8, peeked: sm.Peeked) !Resumed {
     var scratch = std.heap.ArenaAllocator.init(alloc);
     defer scratch.deinit();
@@ -836,7 +836,7 @@ fn countBefore(sorted: []const session_store.SessionSummary, summary: session_st
 // ---------------------------------------------------------------------------
 // Live sessions, and subagents by name
 
-/// How deep a live listing and an agent address follow subagents: fx nests
+/// How deep a live listing and an agent address follow subagents: tx nests
 /// two levels below a root, and this leaves room. A log that names a deeper
 /// chain, or a loop, stops here.
 const max_agent_depth = 4;
@@ -846,7 +846,7 @@ const max_agent_depth = 4;
 const live_scan_page = 4096;
 
 /// Every root session in `workspace`, or in every workspace when it is null,
-/// that an fx process has open right now, newest first, each with its
+/// that a tx process has open right now, newest first, each with its
 /// subagents (`tests/tla/session/LiveSessions.tla`). A session is live while
 /// a process holds its writer lock, which the kernel frees however the
 /// process ends. The scan tries each lock without waiting and lets a free
@@ -920,15 +920,15 @@ fn savedModel(arena: Allocator, prefs: ?[]const u8) Allocator.Error!?[]const u8 
     return if (saved.model) |model| model.text else null;
 }
 
-/// The totals a `set usage` value holds. A newer fx's extra fields are
-/// ignored. The caller decides what a value fx cannot read means.
+/// The totals a `set usage` value holds. A newer tx's extra fields are
+/// ignored. The caller decides what a value tx cannot read means.
 fn decodeUsage(a: Allocator, raw: []const u8) !types.Usage {
     return json_decode.parseFromSliceLeaky(types.Usage, a, raw, .{ .ignore_unknown_fields = true });
 }
 
 /// The blob a `moved_files` or `compaction_records` value names,
 /// `{"map":<digest>}`, with the digest read only from a JSON string. A newer
-/// fx's extra fields are ignored. Borrows from `a` or `raw`.
+/// tx's extra fields are ignored. Borrows from `a` or `raw`.
 fn decodeMapRef(a: Allocator, raw: []const u8) error{ OutOfMemory, InvalidSessionFormat }![]const u8 {
     const Value = struct { map: json_decode.Text };
     const value = json_decode.parseFromSliceLeaky(Value, a, raw, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
@@ -1030,24 +1030,24 @@ pub const AgentAddress = struct {
     }
 };
 
-/// What `fx session <target>` names, before any session is read.
+/// What `tx session <target>` names, before any session is read.
 pub const SessionTarget = union(enum) {
     /// No `/`: a session id alone.
     session,
     agent: AgentAddress,
-    /// An address `fx session` cannot follow.
+    /// An address `tx session` cannot follow.
     invalid: AddressProblem,
 };
 
 /// Why an agent address names no subagent, before any session is read.
 pub const AddressProblem = union(enum) {
-    /// The first part below the root that is not a name fx gives a
+    /// The first part below the root that is not a name tx gives a
     /// subagent; empty when the address has an empty part.
     bad_name: []const u8,
     /// More names than `max_agent_depth`.
     too_deep,
 
-    /// The problem as `fx session` says it, quoting the part at fault or
+    /// The problem as `tx session` says it, quoting the part at fault or
     /// `text`, the address, as a terminal can show it.
     pub fn describe(problem: AddressProblem, writer: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
         switch (problem) {
@@ -1063,7 +1063,7 @@ pub const AddressProblem = union(enum) {
     }
 };
 
-/// Pure: what `text` names as a `fx session` target. Borrows `text`.
+/// Pure: what `text` names as a `tx session` target. Borrows `text`.
 /// `error.InvalidSessionId` when the part before the first `/` is not a
 /// session id.
 pub fn parseSessionTarget(text: []const u8) error{InvalidSessionId}!SessionTarget {
@@ -1147,7 +1147,7 @@ pub const Recovered = struct {
     }
 };
 
-/// `fx session recover` (D15): a new root session copied from `id` up to
+/// `tx session recover` (D15): a new root session copied from `id` up to
 /// its last turn that ended before any damage, with a copy of its side
 /// files. The source is never changed, and may be held by another process.
 /// A v1 session is salvaged as v1's recover salvaged it (D64). Caller owns
@@ -1181,7 +1181,7 @@ pub fn recover(store: *Store, alloc: Allocator, id: []const u8) !Recovered {
     return .{ .id = copy_id, .history_len = restored.history.len, .files_complete = store.copyFiles(id, copy_id) };
 }
 
-/// `fx session recover` on a session only v1 holds (D64). Caller owns the
+/// `tx session recover` on a session only v1 holds (D64). Caller owns the
 /// result.
 fn salvageV1(store: *Store, alloc: Allocator, id: []const u8) !Recovered {
     var conversion: Conversion = .{ .store = store, .alloc = alloc, .host = .ask, .started = io_mod.nanoTimestamp(), .notice = store.notice };
@@ -1206,9 +1206,9 @@ pub const Forked = struct {
     }
 };
 
-/// `fx session fork`: a new root session copied from root `id` up to its
+/// `tx session fork`: a new root session copied from root `id` up to its
 /// last finished turn, or an empty fork when no turn has finished (D5).
-/// Reads the source without its lock, so it works while another fx has it
+/// Reads the source without its lock, so it works while another tx has it
 /// open. Copies the subagents a fork can take (D97), marks the title as a
 /// fork (D58), copies the unmoved side files, and closes the fork so a
 /// caller can resume it at once. The source is never changed. Caller owns
@@ -1348,18 +1348,18 @@ pub const Doctor = struct {
     /// Sessions within the limit whose check the caller's stop cut short or
     /// never started, with no damage found in what was read.
     unfinished: usize = 0,
-    /// The caller's stop ended the scan of the sessions an older fx saved,
+    /// The caller's stop ended the scan of the sessions an older tx saved,
     /// so `unconverted`, `keeps_left_out`, and `kept_children` count only
     /// the folders read before it.
     v1_incomplete: bool = false,
     /// Side folders removed because their session is gone.
     removed: usize = 0,
-    /// Side folders whose session is gone that `fx doctor --fix` would
+    /// Side folders whose session is gone that `tx doctor --fix` would
     /// remove; counted only when the sweep does not remove.
     removable: usize = 0,
     /// Side folders with no session that could not be removed.
     kept: usize = 0,
-    /// Roots an older fx saved that v2 does not hold yet; each converts
+    /// Roots an older tx saved that v2 does not hold yet; each converts
     /// when it is first opened (D73).
     unconverted: usize = 0,
     /// v1 folders of converted sessions and subagents, kept subagents among
@@ -1374,7 +1374,7 @@ pub const Doctor = struct {
         id: []u8,
         /// The file and the reason the conversion refuses it.
         reason: []u8,
-        /// What `fx session recover` copies of it.
+        /// What `tx session recover` copies of it.
         recover: enum { without_rules, good_turns, nothing },
     };
 
@@ -1396,15 +1396,15 @@ pub const Doctor = struct {
 /// turn has not created its log yet (D36).
 const orphan_min_age_ms: i64 = 24 * std.time.ms_per_hour;
 
-/// What `fx doctor` does with a side folder whose session is gone.
+/// What `tx doctor` does with a side folder whose session is gone.
 pub const OrphanSweep = enum {
-    /// Counts it as removable: plain `fx doctor`.
+    /// Counts it as removable: plain `tx doctor`.
     count,
-    /// Removes it: `fx doctor --fix`.
+    /// Removes it: `tx doctor --fix`.
     remove,
 };
 
-/// `fx doctor` on v2 (D36): verifies up to `limit` sessions and finds side
+/// `tx doctor` on v2 (D36): verifies up to `limit` sessions and finds side
 /// folders whose session is gone, counting or removing them as `orphans`
 /// says. Rebuilds nothing. Caller owns the report.
 pub fn doctor(store: *Store, alloc: Allocator, limit: usize, now_ms: i64, orphans: OrphanSweep) !Doctor {
@@ -1518,8 +1518,8 @@ pub fn doctorWith(store: *Store, alloc: Allocator, options: DoctorOptions) !Doct
     return report;
 }
 
-/// Counts the roots an older fx saved that v2 does not hold yet, and names
-/// each checked one that can't be converted with what `fx session recover`
+/// Counts the roots an older tx saved that v2 does not hold yet, and names
+/// each checked one that can't be converted with what `tx session recover`
 /// copies of it (D73). Reads only; a busy family is left out.
 fn doctorV1(store: *Store, alloc: Allocator, report: *Doctor, limit: usize, stop: ?sm.Stop) !void {
     var complete = true;
@@ -1660,7 +1660,7 @@ pub const Target = union(enum) {
     id: []const u8,
     /// The newest updated root session in the workspace.
     last,
-    /// The session this host last worked in, in the workspace (`fx -c`, D104).
+    /// The session this host last worked in, in the workspace (`tx -c`, D104).
     last_opened,
 };
 
@@ -1696,7 +1696,7 @@ pub const Resumed = struct {
     }
 };
 
-/// A session's blobs as fx's stores reach them (D44), shared by every
+/// A session's blobs as tx's stores reach them (D44), shared by every
 /// capability over the session, including the copies a background reader or
 /// a running command keeps. It lives until the last holder releases it.
 /// Once the session closes it stores nothing more; reads go to the
@@ -2019,9 +2019,9 @@ fn movedFolder(kind: session_child_store.ManagedChildKind) ?[]const u8 {
 /// A moved name's key: a folder of a few bytes and a handle of at most 160.
 const movedKeyMax = 256;
 
-/// Whether the session `fx -c` opens in `workspace` left its newest turn
+/// Whether the session `tx -c` opens in `workspace` left its newest turn
 /// unfinished: still open, or ended by a crash or a closed window. A session
-/// another fx has open is working, not interrupted. Reads the index, the
+/// another tx has open is working, not interrupted. Reads the index, the
 /// session's lock, and its log tail, and writes nothing.
 pub fn hasInterruptedTurn(store: *Store, alloc: Allocator, workspace: []const u8) bool {
     const id = (store.manager.lastOpened(alloc, workspace, .app) catch return false) orelse return false;
@@ -2066,7 +2066,7 @@ fn unregisterOpenTurn(session: *Session) void {
     session.open_registered = false;
 }
 
-/// Marks every open v2 turn in this process as closed by fx's close, for the
+/// Marks every open v2 turn in this process as closed by tx's close, for the
 /// closer in `src/core/agent/runtime/closer.zig`. A turn the person cancelled
 /// gets its cancel mark first, every such turn within one shared wait of at
 /// most `io_mod.close_wait_ms`, and no close mark (D108,
@@ -2098,12 +2098,12 @@ pub fn closeOpenTurns() usize {
     return marked;
 }
 
-/// Set once fx starts closing, so a test that defers the cancel marks to the
+/// Set once tx starts closing, so a test that defers the cancel marks to the
 /// close (`write_test_controls.cancelMarkDeferred`) gets them written then.
 var closing_marks: std.atomic.Value(bool) = .init(false);
 
 /// Wakes the cancel marker after a host set an open turn's cancel flag
-/// (`Session.watchCancel`). Async-signal-safe, so `fx ask`'s SIGINT handler
+/// (`Session.watchCancel`). Async-signal-safe, so `tx ask`'s SIGINT handler
 /// calls it, and it never waits on the disk, so the input threads do (D108).
 pub fn wakeCancelMarker() void {
     cancel_marker.wake();
@@ -2135,7 +2135,7 @@ pub const Session = struct {
     alloc: Allocator,
     store: *Store,
     handle: sm.Session,
-    /// `~/.fx/session-files/{id}`, owned: where an older session kept its
+    /// `~/.tx/session-files/{id}`, owned: where an older session kept its
     /// side files, read once by the move (D47).
     files_path: []u8,
     /// The session's blobs, shared with every capability over it (D44).
@@ -2194,7 +2194,7 @@ pub const Session = struct {
     /// (D108).
     turn_cancel_marked: bool = false,
     /// The close reached this session (`markClosing`): from then on, until
-    /// fx exits, `admit` refuses every end of a turn that did not
+    /// tx exits, `admit` refuses every end of a turn that did not
     /// complete, but the close's own, as it does for every session once the
     /// close began its marks (`close_latch.marksBegan`). Set and read only
     /// with `host.write_lock` held, which every write of the session holds,
@@ -2212,7 +2212,7 @@ pub const Session = struct {
     /// Highest turn number started; the manager numbers turns the same way.
     last_turn: u64 = 0,
     /// The continuation under way, if any, owned: set by
-    /// `setContinuesYielded`, cleared when its turn commits or fx gives it
+    /// `setContinuesYielded`, cleared when its turn commits or tx gives it
     /// up (`endFailedContinuation`).
     continuation: ?Continuation = null,
     /// The history start of a give-up whose close has not reached the log
@@ -2226,17 +2226,17 @@ pub const Session = struct {
     /// (`supersedeOpenTurn`, RULES R1.8).
     open_continued: bool = false,
     /// The open log turn is a copy written after a supersede, once a
-    /// compaction inside the turn cut steps, so it holds fx's view after the
+    /// compaction inside the turn cut steps, so it holds tx's view after the
     /// cut; every later write of the turn keeps to that view (`TurnView`).
     open_cut_copy: bool = false,
     /// How many open turns this session closed as superseded. A write
     /// compares it before and after its checks to tell that it starts its
     /// turn afresh.
     supersedes: u64 = 0,
-    /// The v2 turn behind each of fx's history turns, in order; null for a
+    /// The v2 turn behind each of tx's history turns, in order; null for a
     /// compacted summary.
     turn_numbers: std.ArrayList(?u64) = .empty,
-    /// What fx's history leaves out of its first kept turn (D87).
+    /// What tx's history leaves out of its first kept turn (D87).
     trim: Trim = .{},
     /// The language tag last written, owned.
     language: ?[]u8 = null,
@@ -2509,7 +2509,7 @@ pub const Session = struct {
     ///
     /// Once the close began its marks (`close_latch.marksBegan`) or reached
     /// the session (`markClosing`), a turn that did not complete never ends
-    /// but by the close, until fx exits: a cancel, a failure, a supersede,
+    /// but by the close, until tx exits: a cancel, a failure, a supersede,
     /// and a drop are refused here, so the turn stays open for the next
     /// launch to continue (`tests/tla/recovery/HeadlessClose.tla`
     /// CloseResumes, NoStepAfterClose). That holds for a session the marks
@@ -2589,14 +2589,14 @@ pub const Session = struct {
         return lines.items;
     }
 
-    /// The session is on disk, so `fx --resume` opens it: from its first
+    /// The session is on disk, so `tx --resume` opens it: from its first
     /// turn, ended or open, or from its open when it was resumed or forked.
     /// A fork before the first prompt holds no turn and is saved (D90).
     pub fn saved(self: *const Session) bool {
         return self.handle.onDisk();
     }
 
-    /// The session's folder under `~/.fx/sessions/v2`, for display. Caller owns it.
+    /// The session's folder under `~/.tx/sessions/v2`, for display. Caller owns it.
     pub fn folderPath(self: *const Session, alloc: Allocator) ![]u8 {
         return profile_paths.rootPath(alloc, self.store.home, &.{ profile_paths.sessions_dir_name, session_layout.sessions_v2_dir, self.id() });
     }
@@ -2617,7 +2617,7 @@ pub const Session = struct {
         }
         // A turn the person cancelled gets its cancel mark, if the marker has
         // not written it yet, and the handle's close ends it as cancelled
-        // (D108). Any other turn fx closes here must not count as a crash
+        // (D108). Any other turn tx closes here must not count as a crash
         // at the next launch. The closer marks the turns of registered
         // sessions through their handles, so this one marks its own turn and
         // leaves the registry before its handle closes.
@@ -2633,7 +2633,7 @@ pub const Session = struct {
         if (builtin.is_test) if (test_handle_closing) |hook| hook();
         // The handle's close ends the open turn (`turn_interrupted` closed),
         // a write `writeHeld` never sees. Once the close began its marks, it
-        // holds here until the closer ends fx, and the turn stays as the
+        // holds here until the closer ends tx, and the turn stays as the
         // close left it. The marks are read only now, after the session left
         // the closer's list: a close that read them earlier could be marked
         // by the closer and still end the turn. A read that finds them not
@@ -2721,7 +2721,7 @@ pub const Session = struct {
     // -- bodies --------------------------------------------------------------
 
     /// The capability over this session's blobs (D44): it stores and reads
-    /// large bodies, routes terminal state to `~/.fx/terminal/{id}` (D45),
+    /// large bodies, routes terminal state to `~/.tx/terminal/{id}` (D45),
     /// and has no side folder. Borrowed until `close`.
     pub fn childCapability(self: *Session) !*session_child_store.SessionChildCapability {
         self.mutex.lockUncancelable(io_mod.getIo());
@@ -3088,7 +3088,7 @@ pub const Session = struct {
     }
 
     /// `appendProgress`, with the whole turn as `saved_execution` once a
-    /// compaction inside it cut steps out of `execution`, fx's view (D87),
+    /// compaction inside it cut steps out of `execution`, tx's view (D87),
     /// and the recovery module's record for the send this write goes before
     /// (`recovery_type`). The log streams `saved_execution`, except into a
     /// copy written after a supersede (`TurnView`).
@@ -3178,7 +3178,7 @@ pub const Session = struct {
     /// whole turn, and resume leaves out what a compaction inside it cut
     /// (D87). It finds that turn by its number, and a copy written after a
     /// supersede has a new one, so resume cannot trim the copy: a copy of a
-    /// turn with a cut holds fx's view after the cut, and every later write
+    /// turn with a cut holds tx's view after the cut, and every later write
     /// of the turn keeps to it. The model never gets the summarized steps
     /// back; the transcript loses them, which `traceCutCopy` logs.
     const TurnView = struct {
@@ -3391,7 +3391,7 @@ pub const Session = struct {
         self.logDroppedCaptures(reason, self.droppedCaptureCounts(turn));
     }
 
-    /// Saves a call a command made through `fx mcp call` in the open turn,
+    /// Saves a call a command made through `tx mcp call` in the open turn,
     /// as it ends (`bridge_call_type`). The shell call that follows the
     /// command is still running, so the turn is open; with none open,
     /// nothing is written and the caller logs the row as dropped.
@@ -3588,12 +3588,12 @@ pub const Session = struct {
         self.continuation.?.base = identities;
     }
 
-    /// Ends a continuation that did not reach fx's history, such as one whose
+    /// Ends a continuation that did not reach tx's history, such as one whose
     /// commit failed. Its open log turn is dropped (`dropOpenTurn`): it closes
     /// as superseded, which readers drop whole, so the stopped turn stands
     /// again for a resume (`interruptedRequest`) and the next turn continues
     /// nothing. The stopped turn's number goes back into `turn_numbers`, the
-    /// caller puts the turn back as it took it, and fx's cut is the one the
+    /// caller puts the turn back as it took it, and tx's cut is the one the
     /// give-up's superseded item says, which a reload reads too
     /// (`givenUpStart`). A supersede that cannot be written leaves the turn
     /// open and stale, so the next write closes it first (D98).
@@ -3616,7 +3616,7 @@ pub const Session = struct {
         var dropped: anyerror!void = {};
         const start = self.givenUpStart();
         if (self.turn_open and self.open_continued) {
-            // Dropped as any turn fx leaves out is, with its captures and no
+            // Dropped as any turn tx leaves out is, with its captures and no
             // marker for the next turn.
             self.dropOpenTurnLocked("failed_continuation") catch |err| {
                 // A drop the close refused leaves a turn that is not stale:
@@ -3643,7 +3643,7 @@ pub const Session = struct {
             debug_trace.logf("session", "event=sessions_v2_continued_number_lost session={s} err={s}", .{ self.id(), @errorName(err) });
     }
 
-    /// Forgets the continuation, once its turn commits or fx gives it up.
+    /// Forgets the continuation, once its turn commits or tx gives it up.
     fn clearContinuation(self: *Session) void {
         if (self.continuation) |*continuation| continuation.deinit(self.alloc);
         self.continuation = null;
@@ -3662,12 +3662,12 @@ pub const Session = struct {
         return if (continuation.marker_pending) continuation else null;
     }
 
-    /// Where fx's history starts once it leaves the open continuation out:
-    /// the kept turns, then the stopped turn as fx took it, with the cut it
+    /// Where tx's history starts once it leaves the open continuation out:
+    /// the kept turns, then the stopped turn as tx took it, with the cut it
     /// had when the continuation began. A compaction inside the continuation
     /// that kept no turn before the stopped one cut its chain, and that cut
     /// goes with the continuation. One value: the give-up's superseded item
-    /// carries it, fx's history takes its cut from it, and a reload starts
+    /// carries it, tx's history takes its cut from it, and a reload starts
     /// there (`tests/tla/session/HistoryReadBack.tla` LiveIsReload).
     fn givenUpStart(self: *const Session) HistoryStart {
         const from = self.continuedFrom();
@@ -3698,8 +3698,8 @@ pub const Session = struct {
     }
 
     /// The record's item, and after it, when the write goes before a send
-    /// fx made on its own, that send's `own_resend` item. The record keeps
-    /// the form every fx reads (`parseRecoveryRecord`).
+    /// tx made on its own, that send's `own_resend` item. The record keeps
+    /// the form every tx reads (`parseRecoveryRecord`).
     fn appendRecoveryItems(self: *Session, a: Allocator, items: *std.ArrayList(sm.Event), record: types.RecoveryRecordWrite) !void {
         const bytes: []u8 = switch (record) {
             .keep => return,
@@ -4556,7 +4556,7 @@ pub const Session = struct {
         const token = self.turn_token;
         // The supersede marks the open turn's captures as not written, so they are counted first.
         const dropped = self.droppedCaptureCounts(token);
-        // A continuation fx leaves out is given up: its close says where the history starts now.
+        // A continuation tx leaves out is given up: its close says where the history starts now.
         if (self.open_continued) self.given_up_start = self.givenUpStart();
         try self.supersedeOpenTurn(reason);
         if (token != 0) {
@@ -4652,7 +4652,7 @@ pub const Session = struct {
             keep_from = if (self.open_extends) self.continuedFrom() orelse self.last_turn else self.last_turn;
             cut_turn = true;
         }
-        // A cut inside a turn counts from where fx's view of that turn starts,
+        // A cut inside a turn counts from where tx's view of that turn starts,
         // past what an earlier compaction inside it covered (D87).
         const trim: Trim = if (!cut_turn) .{} else if (self.trim.turn == keep_from) .{
             .turn = keep_from,
@@ -4681,7 +4681,7 @@ pub const Session = struct {
             return err;
         };
         self.trim = if (trim.tool_steps != 0 or trim.steering != 0) trim else .{};
-        // fx's history is now the summary, then the retained turns.
+        // tx's history is now the summary, then the retained turns.
         var kept: std.ArrayList(?u64) = .empty;
         errdefer kept.deinit(self.alloc);
         try kept.append(self.alloc, null);
@@ -4690,7 +4690,7 @@ pub const Session = struct {
         self.turn_numbers = kept;
     }
 
-    /// Where fx's raw history turn `turn` sits in `numbers`. A compaction cut
+    /// Where tx's raw history turn `turn` sits in `numbers`. A compaction cut
     /// counts only raw turns, while `numbers` also holds the summary's slot.
     /// Returns `numbers.len` when the history has no such turn.
     fn turnSlot(numbers: []const ?u64, turn: usize) usize {
@@ -4831,7 +4831,7 @@ pub const Session = struct {
     }
 
     /// The totals the log's newest `set usage` holds. A value written
-    /// before D92, or one fx cannot read, counts from zero.
+    /// before D92, or one tx cannot read, counts from zero.
     fn savedUsage(self: *Session, sa: Allocator) !types.Usage {
         const raw = (try self.handle.state(sa)).usage orelse return .{};
         return decodeUsage(sa, raw) catch |err| switch (err) {
@@ -4880,7 +4880,7 @@ pub const Session = struct {
 
     // -- resume --------------------------------------------------------------
 
-    /// Rebuilds fx's history and settings from the open log (`restoreFrom`),
+    /// Rebuilds tx's history and settings from the open log (`restoreFrom`),
     /// and keeps what later appends compare against: the last turn, the turn
     /// behind each history entry, and the stored usage and language.
     pub fn restore(self: *Session, alloc: Allocator) !Restored {
@@ -5042,7 +5042,7 @@ pub const Session = struct {
     }
 
     /// What this session's log says about its subagents' reports, oldest
-    /// first: every work spawned and finished, with fx's data, and every
+    /// first: every work spawned and finished, with tx's data, and every
     /// report it took (`child_report`). Read from the start, past any
     /// compaction, since a report can stay owed across one. A fork's lines up
     /// to its fork point are its source's, and so are the subagents and
@@ -5215,7 +5215,7 @@ pub const Session = struct {
     /// in the side folder becomes a blob, the map from each old name to its
     /// blob is one more blob, and one batch records the map, every moved
     /// blob, and the client's settings from the old files.
-    /// Then the terminal folder moves to `~/.fx/terminal/{id}` and the side
+    /// Then the terminal folder moves to `~/.tx/terminal/{id}` and the side
     /// folder goes. Each step can be repeated, so a crash at any point
     /// redoes the move on the next open.
     fn openMoved(self: *Session) !void {
@@ -5256,7 +5256,7 @@ pub const Session = struct {
         return lines.bodies;
     }
 
-    /// Renames `side/terminal` to `~/.fx/terminal/{id}/terminal`, the layout
+    /// Renames `side/terminal` to `~/.tx/terminal/{id}/terminal`, the layout
     /// the terminal store keeps (D45). A terminal folder already there was
     /// moved by an earlier try.
     fn moveTerminalFolder(self: *Session, side: *io_mod.VerifiedDir) !void {
@@ -5426,7 +5426,7 @@ const Body = struct {
 };
 
 /// Lists each regular file of `side/{folder}`, keeping the folder open in
-/// `dirs`. Anything else there is not fx's and is left for the side
+/// `dirs`. Anything else there is not tx's and is left for the side
 /// folder's removal, with a trace.
 fn listFolder(a: Allocator, handle: sm.Session, side: *io_mod.VerifiedDir, folder: []const u8, dirs: *std.ArrayList(std.Io.Dir), bodies: *std.ArrayList(Body)) !void {
     const io = io_mod.getIo();
@@ -5599,7 +5599,7 @@ const Source = struct {
     /// The history start the give-up of the continuation that holds the
     /// compaction line at `line`, in log turn `turn`, wrote
     /// (`Session.givenUpStart`); null for a continuation that ended any other
-    /// way, or whose superseded item an older fx wrote as `{}`. A write that
+    /// way, or whose superseded item an older tx wrote as `{}`. A write that
     /// read back changed closes the continuation's log turn as superseded and
     /// writes it again as a copy that opens with the marker (D106), so the
     /// read follows that copy to the turn that ends the continuation, as
@@ -5792,9 +5792,9 @@ pub const PendingInputsReader = struct {
 pub fn writeUndeliveredPromptPrefix(writer: *std.Io.Writer, prompt_count: usize) !void {
     if (comptime !durable_sessions_enabled) return;
     if (prompt_count == 1) {
-        try writer.writeAll("1 prompt you sent before fx stopped was not delivered");
+        try writer.writeAll("1 prompt you sent before tx stopped was not delivered");
     } else {
-        try writer.print("{d} prompts you sent before fx stopped were not delivered", .{prompt_count});
+        try writer.print("{d} prompts you sent before tx stopped were not delivered", .{prompt_count});
     }
 }
 
@@ -5803,7 +5803,7 @@ pub fn formatPendingRestoreFailedNotice(alloc: Allocator, err: anyerror) Allocat
     if (comptime !durable_sessions_enabled) return alloc.dupe(u8, "");
     var plain_buf: [96]u8 = undefined;
     return alloc.print(
-        "Couldn't restore prompts sent before fx stopped: {s}.",
+        "Couldn't restore prompts sent before tx stopped: {s}.",
         .{types.plainErrorText(@errorName(err), &plain_buf)},
     );
 }
@@ -5835,7 +5835,7 @@ pub const slow_conversion_text = "Converting this session from the previous sess
 /// fingerprint its removal checks (D60), and what its copy left out (D56,
 /// D62), the first `max_records` files by name and how many in all, which
 /// its v1 folder keeps and no removal then takes. The fingerprint is empty
-/// then, so an older fx, which removes a v1 folder whose fingerprint
+/// then, so an older tx, which removes a v1 folder whose fingerprint
 /// matches, never takes that folder either.
 const V1Source = struct {
     fingerprint: json_decode.Text = .{ .text = "" },
@@ -5894,8 +5894,8 @@ pub const LeftOut = struct {
         const why = try entry.reason(alloc);
         defer alloc.free(why);
         if (std.mem.eql(u8, entry.member, root_id))
-            return alloc.print("This session was converted without {s} because {s}. Its earlier folder ~/.fx/sessions/{s} keeps it.", .{ entry.file, why, entry.member });
-        return alloc.print("This session was converted without {s} of its subagent {s} because {s}. Its earlier folder ~/.fx/sessions/{s} keeps it.", .{ entry.file, entry.member, why, entry.member });
+            return alloc.print("This session was converted without {s} because {s}. Its earlier folder ~/.tx/sessions/{s} keeps it.", .{ entry.file, why, entry.member });
+        return alloc.print("This session was converted without {s} of its subagent {s} because {s}. Its earlier folder ~/.tx/sessions/{s} keeps it.", .{ entry.file, entry.member, why, entry.member });
     }
 
     /// Why the copy left it out, as a clause. Caller owns it.
@@ -6101,7 +6101,7 @@ const Conversion = struct {
         };
     }
 
-    /// Copies `<v1>/terminal` to `~/.fx/terminal/{id}/terminal` (D45), over
+    /// Copies `<v1>/terminal` to `~/.tx/terminal/{id}/terminal` (D45), over
     /// what a crashed try left there, whatever its folders' modes, as v1
     /// opened them (it made each private). An entry the copy can't take is
     /// left out, and the member's v1 folder keeps it (D56, D62). A copy, not
@@ -6642,7 +6642,7 @@ fn newestListed(store: *Store, alloc: Allocator, workspace: []const u8) !?[]u8 {
     return try alloc.dupe(u8, page.summaries.items[0].id);
 }
 
-/// What `fx sessions convert` did (D61).
+/// What `tx sessions convert` did (D61).
 pub const ConvertReport = struct {
     converted: usize = 0,
     busy: usize = 0,
@@ -6775,8 +6775,8 @@ pub fn convertAll(store: *Store, alloc: Allocator) !ConvertReport {
     return report;
 }
 
-/// A session an older fx saved as a subagent that no conversion takes, and
-/// why no fx opens it (D88). Its v1 folder is kept as it is.
+/// A session an older tx saved as a subagent that no conversion takes, and
+/// why no tx opens it (D88). Its v1 folder is kept as it is.
 pub const KeptChild = struct {
     id: []u8,
     reason: []u8,
@@ -6793,7 +6793,7 @@ pub fn freeKeptChildren(alloc: Allocator, kept: []KeptChild) void {
     alloc.free(kept);
 }
 
-/// Each v1 child whose parent is not a v1 root, with why no fx opens it
+/// Each v1 child whose parent is not a v1 root, with why no tx opens it
 /// (D88): one v2 already holds, whose folder a cleanup kept (D60), a child
 /// of an earlier subagent, which v1 never let a subagent message, or one
 /// whose parent is gone or does not list it. Reads only. Caller owns the
@@ -6841,7 +6841,7 @@ fn keptChildrenUntil(store: *Store, alloc: Allocator, stop: ?sm.Stop, complete: 
 
 const StrayVerdict = struct { reason: []u8, keeps: bool = false };
 
-/// Why no fx opens `stray`, for `keptChildren`, and whether its folder
+/// Why no tx opens `stray`, for `keptChildren`, and whether its folder
 /// keeps something its converted copy left out. Caller owns the reason.
 fn strayReason(store: *Store, alloc: Allocator, stray: v1_conversion.Stray) !StrayVerdict {
     if (store.manager.peek(alloc, stray.id)) |peeked_value| {
@@ -6854,20 +6854,20 @@ fn strayReason(store: *Store, alloc: Allocator, stray: v1_conversion.Stray) !Str
     } else |err| switch (err) {
         error.NotFound, error.InvalidArgument => {},
         error.OutOfMemory => return err,
-        else => return .{ .reason = try alloc.print("fx can't read its converted copy ({s}), so this folder stays as it is", .{@errorName(err)}) },
+        else => return .{ .reason = try alloc.print("tx can't read its converted copy ({s}), so this folder stays as it is", .{@errorName(err)}) },
     }
-    const parent = stray.parent orelse return .{ .reason = try alloc.dupe(u8, "it names no parent session, so no fx opens it") };
+    const parent = stray.parent orelse return .{ .reason = try alloc.dupe(u8, "it names no parent session, so no tx opens it") };
     return .{ .reason = try switch (stray.parent_kind) {
-        .child => alloc.print("it is a subagent of the earlier subagent {s}, which no fx opens", .{parent}),
+        .child => alloc.print("it is a subagent of the earlier subagent {s}, which no tx opens", .{parent}),
         .unreadable => alloc.print("its parent session {s} can't be read, so it stays with it", .{parent}),
         .absent => if (store.manager.peek(alloc, parent)) |peeked_value| blk: {
             var peeked = peeked_value;
             defer peeked.deinit(alloc);
             break :blk switch (peeked.role) {
-                .child => alloc.print("it is a subagent of the earlier subagent {s}, which no fx opens", .{parent}),
-                .root => alloc.print("its parent {s} does not list it, so no fx opens it", .{parent}),
+                .child => alloc.print("it is a subagent of the earlier subagent {s}, which no tx opens", .{parent}),
+                .root => alloc.print("its parent {s} does not list it, so no tx opens it", .{parent}),
             };
-        } else |_| alloc.print("its parent session {s} is gone, so no fx opens it", .{parent}),
+        } else |_| alloc.print("its parent session {s} is gone, so no tx opens it", .{parent}),
     } };
 }
 
@@ -6876,9 +6876,9 @@ fn strayReason(store: *Store, alloc: Allocator, stray: v1_conversion.Stray) !Str
 fn convertedReason(alloc: Allocator, source: ?V1Source) ![]u8 {
     const known = source orelse V1Source{};
     const count = known.leftOutCount();
-    if (count == 1 and known.left_out.len == 1) return alloc.print("fx converted it already without {s}, so this folder keeps it", .{known.left_out[0].file.text});
-    if (count > 0) return alloc.print("fx converted it already without {d} of its files, so this folder keeps them", .{count});
-    return alloc.dupe(u8, "fx converted it already, so anything an older fx added since stays only in this folder");
+    if (count == 1 and known.left_out.len == 1) return alloc.print("tx converted it already without {s}, so this folder keeps it", .{known.left_out[0].file.text});
+    if (count > 0) return alloc.print("tx converted it already without {d} of its files, so this folder keeps them", .{count});
+    return alloc.dupe(u8, "tx converted it already, so anything an older tx added since stays only in this folder");
 }
 
 const ConversionStorageError = error{ NoSpaceLeft, AccessDenied, ReadOnlyFileSystem, FileTooBig, SessionStoreUnavailable };
@@ -6902,7 +6902,7 @@ fn copyFailed(id: []const u8, err: anyerror) bool {
 }
 
 /// Side folders are a few levels deep (a kind, then files); deeper trees
-/// are not fx's and are left out.
+/// are not tx's and are left out.
 const max_copy_depth = 8;
 
 /// `openSource` opens each folder below `source`, never through a symlink.
@@ -6964,7 +6964,7 @@ const TurnNumbers = struct {
     trim: *Trim,
 };
 
-/// Rebuilds fx's history and settings from `state` and its log: the newest
+/// Rebuilds tx's history and settings from `state` and its log: the newest
 /// compaction's summary, then every turn after it (or after the turn it
 /// kept). A turn a crash or close ended has no `interruption` item and
 /// comes back interrupted: `failed` after a crash, `cancelled` after a
@@ -7006,7 +7006,7 @@ fn restoreFrom(src: Source, alloc: Allocator, sa: Allocator, state: sm.State, nu
         if (compacted.keep_from_turn) |turn| from = .{ .at = try src.findTurnStart(sa, cursor, turn) };
         covered = .{ .tool_steps = compacted.keep_tool_steps, .steering = compacted.keep_steering };
         keep_from_turn = compacted.keep_from_turn;
-        // A continuation fx gave up after this compaction inside it moved the
+        // A continuation tx gave up after this compaction inside it moved the
         // history start, and the superseded item that closed it says where
         // (`Session.givenUpStart`).
         if (line_turn) |turn| if (try src.givenUpStart(sa, cursor, turn)) |start| {
@@ -7024,8 +7024,8 @@ fn restoreFrom(src: Source, alloc: Allocator, sa: Allocator, state: sm.State, nu
     if (skip_offset != null) history.items[0].compacted_summary.kept_turns = kept.count;
     if (numbers) |n| n.trim.* = .{};
     // The cut covers steps of the turn the compaction names. A turn
-    // superseded after the cut and written again afresh, as fx wrote one
-    // before it saved such turns whole, holds only fx's view after the cut,
+    // superseded after the cut and written again afresh, as tx wrote one
+    // before it saved such turns whole, holds only tx's view after the cut,
     // and trimming it would drop steps the compaction never covered.
     const cut_turn_kept = sink.first_turn == null or sink.first_turn.? == keep_from_turn;
     if ((covered.tool_steps != 0 or covered.steering != 0) and !cut_turn_kept) {
@@ -7040,7 +7040,7 @@ fn restoreFrom(src: Source, alloc: Allocator, sa: Allocator, state: sm.State, nu
 }
 
 /// Leaves out of the first kept turn the steps and steering messages a
-/// compaction inside it summarized, as fx's history leaves them out when it
+/// compaction inside it summarized, as tx's history leaves them out when it
 /// compacts (D87). A turn that does not have them stays whole, with a trace
 /// line, so a resume is never refused for it. Returns whether it trimmed.
 fn trimFirstKept(alloc: Allocator, sa: Allocator, history: *std.ArrayList(types.HistoryTurn), covered: types.ContextHistoryCut, id: []const u8) !bool {
@@ -7058,7 +7058,7 @@ fn trimFirstKept(alloc: Allocator, sa: Allocator, history: *std.ArrayList(types.
     return true;
 }
 
-/// fx's settings from `state`, with an empty history. Caller owns the result.
+/// tx's settings from `state`, with an empty history. Caller owns the result.
 fn settingsFrom(alloc: Allocator, sa: Allocator, state: sm.State) !Restored {
     const language = if (state.language) |raw| try decodeLanguage(sa, raw) else types.ConversationLanguage.default();
     var restored: Restored = .{
@@ -7075,7 +7075,7 @@ fn settingsFrom(alloc: Allocator, sa: Allocator, state: sm.State) !Restored {
 }
 
 /// Every turn in the log, oldest first, with each compaction's summary where
-/// its line sits, as v1's archive lists them for `fx session {id}` (D32).
+/// its line sits, as v1's archive lists them for `tx session {id}` (D32).
 /// Pages are freed as they are read. Caller owns the result.
 fn detailHistory(src: Source, alloc: Allocator) ![]types.HistoryTurn {
     var history: std.ArrayList(types.HistoryTurn) = .empty;
@@ -7259,7 +7259,7 @@ fn hasUnfinishedRunning(running: []const session_event.ConversationToolCall, rep
 
 /// A superseded turn the skipped compaction kept: its prompt, the ids of the
 /// calls it saved, and the replies it saved with the provider's state. The
-/// write that supersedes it, as fx did before it saved a cut turn whole, or
+/// write that supersedes it, as tx did before it saved a cut turn whole, or
 /// when a cut's view no longer matches the stream (`writeSupersededReference`,
 /// `writeCutCopy`), starts a fresh copy: the same prompt, calls, and replies
 /// under a new number, so the copy is the kept turn. A turn that only
@@ -7337,8 +7337,8 @@ fn releaseHeld(sink: ReplaySink, held: *?HeldTurn, waiting: *WaitingSummaries) !
 
 /// Compaction summaries a replay read while a stopped turn waited for its
 /// continuation, or while that continuation ran. Only a turn that stays ends
-/// that wait, as only such a turn joins fx's history: a turn fx drops, a
-/// continuation fx gives up, or a compaction leaves the stopped turn waiting
+/// that wait, as only such a turn joins tx's history: a turn tx drops, a
+/// continuation tx gives up, or a compaction leaves the stopped turn waiting
 /// (`tests/tla/session/HistoryReadBack.tla` LiveIsReload). The summaries go
 /// to the sink when the wait ends, in log order (`endStayingTurn`).
 const WaitingSummaries = struct {
@@ -7732,9 +7732,9 @@ noinline fn replay(
                     if (std.mem.eql(u8, piece.type, recovery_type)) continue;
                     // A close's mark, which only a launch reads.
                     if (std.mem.eql(u8, piece.type, closing_type)) continue;
-                    // fx sent the request again on its own: the failed call
+                    // tx sent the request again on its own: the failed call
                     // before it says so in Ctrl+O, even if that send never
-                    // settled because fx died.
+                    // settled because tx died.
                     if (std.mem.eql(u8, piece.type, own_resend_type)) {
                         if (try parseOwnResend(pa, try src.pieceData(pa, piece))) |resend| {
                             try builder.noteOwnResend(resend.try_number, resend.cause);
@@ -7840,7 +7840,7 @@ noinline fn replay(
                         builder.user.?.sent_at_ms = std.math.cast(i64, entry.ts_ms) orelse 0;
                         continue;
                     }
-                    // A call record only shows in Ctrl+O, so one fx can't
+                    // A call record only shows in Ctrl+O, so one tx can't
                     // read costs that record, never the session.
                     if (kind == .model_call) {
                         if (try decodeModelCall(pa, data)) |record| {
@@ -7949,7 +7949,7 @@ noinline fn replay(
                     // compaction read while a stopped turn waits for its
                     // continuation, or while that continuation runs, waits with
                     // it: a later continuation still joins the stopped turn, and
-                    // one fx gives up leaves the stopped turn before the summary.
+                    // one tx gives up leaves the stopped turn before the summary.
                     if (waiting.waits() or held != null or replaced != null) {
                         try waiting.add(line.data);
                     } else try sink.summary(line.data);
@@ -8247,7 +8247,7 @@ fn resumeError(err: sm.OpenError, target: Target) ResumeError {
             .last => error.NoSavedSessions,
             .last_opened => error.NoRememberedSession,
         },
-        // A child is resumed only through its parent, and fx says so, as v1
+        // A child is resumed only through its parent, and tx says so, as v1
         // did (D71).
         error.ChildSession => error.OneOffSessionNotResumable,
         error.Busy => error.SessionBusy,
@@ -8269,15 +8269,15 @@ const yielded_type = "turn_yielded";
 const continued_type = "turn_continued";
 /// The item types that mark a turn as continuing an earlier one. The list
 /// counts the earlier turn and not this one, so a turn a crash cut off and
-/// fx sent again counts once (D111).
+/// tx sent again counts once (D111).
 const continuation_item_types = [_][]const u8{continued_type};
 const continued_extends_data = "{\"extends\":true}";
-/// The mark the closer writes into an open turn when fx is closed (`closeOpenTurns`).
+/// The mark the closer writes into an open turn when tx is closed (`closeOpenTurns`).
 /// A launch reads it as a close, not a death (`interruptedRequest`).
 const closing_type = "turn_closing";
 
 /// Holds the calling thread when the close refused its end of a turn
-/// (`Session.admit`), until the closer ends fx: whatever it would do
+/// (`Session.admit`), until the closer ends tx: whatever it would do
 /// next, such as close its session, answer its client, or print the error,
 /// would say the turn ended, which the close left open
 /// (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose). Call it once
@@ -8376,19 +8376,19 @@ fn withoutSkipped(a: Allocator, events: []const Event, encoded: []const []u8, sk
 /// A tool call saved before it runs (D28); its data is a `tool_call` piece.
 /// The item after a turn's user piece when someone other than the user
 /// wrote that message, such as a subagent's report that woke its parent.
-/// Older fx drops it as an unknown item and reads the turn as before.
+/// Older tx drops it as an unknown item and reads the turn as before.
 const author_type = "author";
 
 /// The item after a piece that carries a subagent's report into this
 /// session's history, `{"child":…,"work_id":…}`: the opening message of a
 /// turn the report started, or the steering a boundary took. It marks the
-/// report taken (`reportLines`). Older fx drops it as an unknown item.
+/// report taken (`reportLines`). Older tx drops it as an unknown item.
 const child_report_type = "child_report";
 
 const ChildReportData = struct { child: []const u8, work_id: []const u8 };
 
 /// The subagent and work a `child_report` item's data names, or null when
-/// it cannot be read. A newer fx's extra fields are ignored. Strings are in
+/// it cannot be read. A newer tx's extra fields are ignored. Strings are in
 /// `a`.
 fn decodeChildReport(a: Allocator, data: []const u8) Allocator.Error!?ChildReportData {
     return json_decode.text_only.parseFromSliceLeaky(ChildReportData, a, data, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |err| switch (err) {
@@ -8442,7 +8442,7 @@ fn openingAuthor(turn: types.HistoryTurn) types.MessageAuthor {
     };
 }
 
-/// fx's view of `turn`: after a compaction inside it, only the part after
+/// tx's view of `turn`: after a compaction inside it, only the part after
 /// the cut.
 fn executionOf(turn: types.HistoryTurn) types.ExecutionMemory {
     return switch (turn) {
@@ -8453,7 +8453,7 @@ fn executionOf(turn: types.HistoryTurn) types.ExecutionMemory {
 }
 
 /// The whole turn the log saves, when a compaction inside `turn` cut
-/// steps out of fx's view (`types.savedHistoryTurn`); null otherwise.
+/// steps out of tx's view (`types.savedHistoryTurn`); null otherwise.
 fn savedExecutionOf(turn: types.HistoryTurn) ?types.ExecutionMemory {
     return switch (turn) {
         .assistant => |entry| entry.saved_execution,
@@ -8471,10 +8471,10 @@ const running_assistant_type = "assistant_running";
 /// the newest one (`interruptedRequest`). Older builds drop the piece as an
 /// unknown item.
 const recovery_type = "recovery";
-/// A model request's recovery status, as `fx ask --json` reports it
+/// A model request's recovery status, as `tx ask --json` reports it
 /// (`types.RouteRecoveryStatus.Report`), saved when the status's kind or
 /// attempt changes and for its outcome, so the log shows when a request
-/// failed, why, how long fx waited, and how it ended. No reader of the
+/// failed, why, how long tx waited, and how it ended. No reader of the
 /// conversation reads it. Older builds drop the piece as an unknown item.
 const model_recovery_type = "model_recovery";
 
@@ -8482,13 +8482,13 @@ const model_recovery_type = "model_recovery";
 /// try N, which the recovery module made on its own after the failure the
 /// status line named so. It follows that write's `recovery` item, so a
 /// resume names the failed call before it `<cause> · retrying (try N)` even
-/// when fx died before the send settled. `cause` is left out when the
-/// status line named none, and fx before it wrote none. Older builds drop
+/// when tx died before the send settled. `cause` is left out when the
+/// status line named none, and tx before it wrote none. Older builds drop
 /// the piece as an unknown item.
 const own_resend_type = "own_resend";
 
 /// What an `own_resend` item says. `cause` is in the arena it was read
-/// into, and null when the item has none fx may show.
+/// into, and null when the item has none tx may show.
 const OwnResendItem = struct {
     try_number: u32,
     cause: ?[]const u8 = null,
@@ -8502,10 +8502,10 @@ fn ownResendData(a: Allocator, resend: types.OwnResend) ![]u8 {
     return out.toOwnedSlice();
 }
 
-/// An `own_resend` item, or null for one fx cannot read or one that names
+/// An `own_resend` item, or null for one tx cannot read or one that names
 /// no try after the first. A cause that is not text a call record may show
 /// (`types.validModelCallText`) is left out, and the try still counts. A
-/// newer fx's extra fields are ignored. Only running out of memory is an
+/// newer tx's extra fields are ignored. Only running out of memory is an
 /// error.
 fn parseOwnResend(arena: Allocator, data: []const u8) Allocator.Error!?OwnResendItem {
     const Wire = struct { @"try": u32, cause: ?std.json.Value = null };
@@ -8541,7 +8541,7 @@ fn parseRecoveryRecord(data: []const u8) ?[32]u8 {
     return record;
 }
 
-/// One repository's workspace capture at a turn's start or end (D98): fx's
+/// One repository's workspace capture at a turn's start or end (D98): tx's
 /// own JSON object, which no reader of the conversation reads. Older
 /// builds drop the piece as an unknown item.
 const workspace_capture_type = "workspace_capture";
@@ -8560,12 +8560,12 @@ fn checkWorkspaceCapture(alloc: Allocator, payload: []const u8) error{ OutOfMemo
     if (!try std.json.validate(alloc, payload)) return error.InvalidWorkspaceCapture;
 }
 
-/// A call a command made through `fx mcp call`, saved in the open turn as it
+/// A call a command made through `tx mcp call`, saved in the open turn as it
 /// ends, while the shell call that follows its command still runs. Its data is a
 /// `types.BridgeCallRecord`: the shell call's id, the request id, the tool's
 /// name, and how the call ended, never its arguments or its result. Replay
 /// gives it to the turn, and a resume shows its row in its shell call's
-/// group (D99). Older fx drops it as an unknown item.
+/// group (D99). Older tx drops it as an unknown item.
 const bridge_call_type = "mcp_bridge_call";
 
 /// The `mcp_bridge_call` item data for `record`, owned by `a`.
@@ -8578,7 +8578,7 @@ fn encodeBridgeCall(a: Allocator, record: types.BridgeCallRecord) ![]u8 {
 }
 
 /// A bridge call's record from the log, or null when it can't be parsed or
-/// fails its checks, as a newer fx's outcome would. A newer fx's extra
+/// fails its checks, as a newer tx's outcome would. A newer tx's extra
 /// fields are ignored. Strings are in `arena`.
 fn decodeBridgeCall(arena: Allocator, data: []const u8) Allocator.Error!?types.BridgeCallRecord {
     const record = json_decode.text_only.parseFromSliceLeaky(types.BridgeCallRecord, arena, data, .{
@@ -8612,7 +8612,7 @@ fn attachBridgeCall(src: Source, a: Allocator, builder: *session_log.Conversatio
 /// The item right before an `interruption` piece when the turn cancelled a
 /// command that saved no output, `{"call_id":…}`: the piece names neither a
 /// command replay nor an artifact, so only this says the command ran, and a
-/// resume shows its row (D100). Older fx versions reject an unknown field in
+/// resume shows its row (D100). Older tx versions reject an unknown field in
 /// the piece but skip an unknown item, so they read the turn as before.
 const cancelled_command_type = "cancelled_command";
 
@@ -8652,7 +8652,7 @@ fn noteCancelledCommand(src: Source, a: Allocator, builder: *session_log.Convers
 }
 
 /// The call id a `cancelled_command` item's data names, or null when the
-/// data isn't one. Fields a newer fx adds are ignored.
+/// data isn't one. Fields a newer tx adds are ignored.
 fn decodeCancelledCommand(a: Allocator, data: []const u8) Allocator.Error!?[]const u8 {
     const value = json_decode.text_only.parseFromSliceLeaky(CancelledCommandData, a, data, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -8666,7 +8666,7 @@ fn decodeCancelledCommand(a: Allocator, data: []const u8) Allocator.Error!?[]con
 /// `subagent` wait while it waited, `{"call_id":…,"subagents":"lander"}`:
 /// the wait has no result, so only this keeps its row on resume and names
 /// the subagents its row named (D102). `subagents` is absent when the host
-/// named none. Older fx versions skip the unknown item and read the turn as
+/// named none. Older tx versions skip the unknown item and read the turn as
 /// before.
 const cancelled_wait_type = "cancelled_wait";
 
@@ -8724,7 +8724,7 @@ fn noteCancelledWait(src: Source, a: Allocator, builder: *session_log.Conversati
 }
 
 /// What a `cancelled_wait` item's data names, or null when the data isn't
-/// one. Fields a newer fx adds are ignored. The strings are in `a`.
+/// one. Fields a newer tx adds are ignored. The strings are in `a`.
 fn decodeCancelledWait(a: Allocator, data: []const u8) error{OutOfMemory}!?CancelledWaitData {
     const value = json_decode.text_only.parseFromSliceLeaky(CancelledWaitData, a, data, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -8737,7 +8737,7 @@ fn decodeCancelledWait(a: Allocator, data: []const u8) error{OutOfMemory}!?Cance
 
 /// The item right after the `tool_result` of a `subagent` message that made a
 /// new subagent, `{"call_id":…}`, so a resume reads its row as "Started" and
-/// not "Messaged" (D101). The result piece keeps its bytes: older fx versions
+/// not "Messaged" (D101). The result piece keeps its bytes: older tx versions
 /// reject an unknown field in a piece but skip an unknown item.
 const subagent_started_type = "subagent_started";
 
@@ -8779,7 +8779,7 @@ fn noteSubagentStarted(src: Source, a: Allocator, builder: *session_log.Conversa
 }
 
 /// The call id a `subagent_started` item's data names, or null when the data
-/// isn't one. Fields a newer fx adds are ignored. The id is in `a`.
+/// isn't one. Fields a newer tx adds are ignored. The id is in `a`.
 fn decodeSubagentStarted(a: Allocator, data: []const u8) error{OutOfMemory}!?[]const u8 {
     const value = json_decode.text_only.parseFromSliceLeaky(SubagentStartedData, a, data, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -8792,7 +8792,7 @@ fn decodeSubagentStarted(a: Allocator, data: []const u8) error{OutOfMemory}!?[]c
 /// The item right after the `tool_result` of a `read_tool_result` call that
 /// reopened a saved tool call, `{"call_id":…,"kind":"read","target":…}`, so a
 /// resume names the saved call as the live row did (D105). The result piece
-/// keeps its bytes: older fx versions reject an unknown field in a piece but
+/// keeps its bytes: older tx versions reject an unknown field in a piece but
 /// skip an unknown item.
 const opened_record_type = "opened_record";
 
@@ -8834,8 +8834,8 @@ fn noteOpenedRecord(src: Source, a: Allocator, builder: *session_log.Conversatio
 }
 
 /// The call and saved call an `opened_record` item's data names, or null
-/// when the data isn't one, such as a kind a newer fx added. Fields a newer
-/// fx adds are ignored. The strings are in `a`.
+/// when the data isn't one, such as a kind a newer tx added. Fields a newer
+/// tx adds are ignored. The strings are in `a`.
 fn decodeOpenedRecord(a: Allocator, data: []const u8) error{OutOfMemory}!?struct { call_id: []const u8, record: types.OpenedRecord } {
     const value = json_decode.text_only.parseFromSliceLeaky(OpenedRecordData, a, data, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -8849,7 +8849,7 @@ fn decodeOpenedRecord(a: Allocator, data: []const u8) error{OutOfMemory}!?struct
 
 /// The plain human-facing output of a failed tool call when it differs from
 /// the scalar-encoded model `output`, saved right after its `tool_result` item
-/// rather than inside it. Older fx versions reject unknown fields in a piece
+/// rather than inside it. Older tx versions reject unknown fields in a piece
 /// but skip unknown item types.
 const tool_display_output_type = "tool_display_output";
 
@@ -8900,7 +8900,7 @@ fn decodeToolDisplayOutput(a: Allocator, data: []const u8) error{OutOfMemory}!?T
 }
 
 /// An edit's full-diff rows, saved right after its `tool_result` item rather
-/// than inside it. Older fx versions reject unknown fields in a piece but
+/// than inside it. Older tx versions reject unknown fields in a piece but
 /// skip unknown item types, so they still read the result and show the
 /// edit's preview; its data is a `FileReview`.
 const file_review_type = "file_review";
@@ -8912,7 +8912,7 @@ const FileReview = struct {
 };
 
 /// `result` without its edit's rows and their lifecycle id, which
-/// `encodeFileReview` saves beside it, so the piece has the shape older fx
+/// `encodeFileReview` saves beside it, so the piece has the shape older tx
 /// versions read. Checks the whole result first.
 fn withoutReviewLines(result: session_event.ConversationToolResult) !session_event.ConversationToolResult {
     var presentation = result.committed_file_presentation orelse return result;
@@ -8950,7 +8950,7 @@ const FileReviewData = union(enum) {
     invalid: []const u8,
 };
 
-/// The rows a `file_review` item's data holds. A newer fx's extra fields
+/// The rows a `file_review` item's data holds. A newer tx's extra fields
 /// are ignored. Strings are in `a` or `data`.
 fn decodeFileReview(a: Allocator, data: []const u8) Allocator.Error!FileReviewData {
     const review = json_decode.text_only.parseFromSliceLeaky(FileReview, a, data, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
@@ -9005,7 +9005,7 @@ fn blobRefOf(data: []const u8) ?[]const u8 {
 }
 
 /// A `compacted` line's data. A line it cannot read, such as one with a
-/// field this fx doesn't know, as the replay has always refused, or with a
+/// field this tx doesn't know, as the replay has always refused, or with a
 /// summary that is not a JSON string, damages the session. Strings are in
 /// `a` or `data`.
 fn decodeCompacted(a: Allocator, data: []const u8) error{ OutOfMemory, InvalidSessionFormat }!CompactedData {
@@ -9022,25 +9022,25 @@ const CompactedData = struct {
     /// The first turn the compaction kept, read back to on resume.
     keep_from_turn: ?u64 = null,
     /// The steps and steering messages of the first kept turn that the
-    /// summary covers, which fx's history leaves out of that turn, as it
+    /// summary covers, which tx's history leaves out of that turn, as it
     /// does when it compacts inside a turn (D87). Older lines have neither,
     /// and keep the turn whole.
     keep_tool_steps: usize = 0,
     keep_steering: usize = 0,
 };
 
-/// Where fx's history starts after its summary once fx gave up a
+/// Where tx's history starts after its summary once tx gave up a
 /// continuation: the first kept turn and what the summary covers of it, in
 /// a `compacted` line's terms (D87). The superseded item that closes the
-/// given-up turn carries it, so a reload reads the start fx's history has
-/// (`Session.givenUpStart`, `Source.givenUpStart`). An older fx wrote `{}`.
+/// given-up turn carries it, so a reload reads the start tx's history has
+/// (`Session.givenUpStart`, `Source.givenUpStart`). An older tx wrote `{}`.
 const HistoryStart = struct {
     keep_from_turn: ?u64 = null,
     keep_tool_steps: usize = 0,
     keep_steering: usize = 0,
 };
 
-/// What fx's history leaves out of its first kept turn (D87): none, or the
+/// What tx's history leaves out of its first kept turn (D87): none, or the
 /// steps and steering messages of `turn` a compaction covers.
 const Trim = struct {
     turn: ?u64 = null,
@@ -9064,9 +9064,9 @@ fn compactedData(page: *const sm.Page) ?[]const u8 {
 // ---------------------------------------------------------------------------
 // Encodings (pure)
 
-/// The item types that are messages: what the person sent, what fx answered,
+/// The item types that are messages: what the person sent, what tx answered,
 /// and a steering note. A subagent's report reaches its parent as one of
-/// them, a `user` or a `steering` item. A session's time in `fx -r`, `/resume`, `fx sessions` and ACP
+/// them, a `user` or a `steering` item. A session's time in `tx -r`, `/resume`, `tx sessions` and ACP
 /// `session/list` is its newest one, so tool calls, recovery notes and the
 /// turn a resume sends again move nothing (D110).
 pub const message_item_types = [_][]const u8{ "user", "assistant", "steering" };
@@ -9082,7 +9082,7 @@ fn itemType(kind: PieceKind) ?[]const u8 {
         .turn_completed => "turn_end",
         .interrupted => "interruption",
         .context_checkpoint => null,
-        // An older fx leaves out an item type it does not know (D17, D93, D94,
+        // An older tx leaves out an item type it does not know (D17, D93, D94,
         // D103, D106).
         .context_note => "context_note",
         .runtime_context => "runtime_context",
@@ -9159,7 +9159,7 @@ fn encodePiece(alloc: Allocator, event: Event) ![]u8 {
 }
 
 /// A call record from the log, or null when it can't be parsed or fails its
-/// checks. A newer fx's extra fields are ignored. Retry causes Ctrl+O may
+/// checks. A newer tx's extra fields are ignored. Retry causes Ctrl+O may
 /// not show, as a foreign or damaged file can hold, are left out first, so
 /// the record and its tries still read (`types.withShowableRetryCauses`).
 /// Strings are in `arena`.
@@ -9402,7 +9402,7 @@ const TestHome = struct {
 
     fn init(t: *TestHome) !void {
         // Iterable, so Linux gives a real descriptor that `fsync` accepts
-        // when a test makes `.fx` here (`io_mod.syncVerifiedDir`).
+        // when a test makes `.tx` here (`io_mod.syncVerifiedDir`).
         t.tmp = testing.tmpDir(.{ .iterate = true });
         errdefer t.tmp.cleanup();
         t.home = try io_mod.dirRealpathAlloc(testing.allocator, t.tmp.dir, ".");
@@ -9494,9 +9494,9 @@ const V1Home = struct {
     /// Writes `bytes` to `{folder}/{name}` in v1's folder of `id`, the
     /// folders and the file private as v1 makes them.
     fn put(v1: *V1Home, id: []const u8, folder: ?[]const u8, name: []const u8, bytes: []const u8) !void {
-        var fx = try io_mod.openOrCreateVerifiedPrivateDirFromDir(v1.t.tmp.dir, profile_paths.root_dir_name);
-        defer fx.close();
-        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&fx, profile_paths.sessions_dir_name);
+        var tx = try io_mod.openOrCreateVerifiedPrivateDirFromDir(v1.t.tmp.dir, profile_paths.root_dir_name);
+        defer tx.close();
+        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&tx, profile_paths.sessions_dir_name);
         defer sessions.close();
         var dir = try io_mod.openOrCreateVerifiedPrivateDir(&sessions, id);
         defer dir.close();
@@ -9508,7 +9508,7 @@ const V1Home = struct {
     /// The one file in `folder` of v1's `id`. The arena's.
     fn only(v1: *V1Home, id: []const u8, folder: []const u8) ![]const u8 {
         const a = v1.arena.allocator();
-        var dir = try v1.t.tmp.dir.openDir(io_mod.getIo(), try std.Io.Dir.path.join(a, &.{ ".fx", "sessions", id, folder }), .{ .iterate = true });
+        var dir = try v1.t.tmp.dir.openDir(io_mod.getIo(), try std.Io.Dir.path.join(a, &.{ ".tx", "sessions", id, folder }), .{ .iterate = true });
         defer dir.close(io_mod.getIo());
         var entries = dir.iterate();
         const first = (try entries.next(io_mod.getIo())) orelse return error.FileNotFound;
@@ -9519,7 +9519,7 @@ const V1Home = struct {
     /// The bytes of `{folder}/{name}` in v1's `id`. The arena's.
     fn file(v1: *V1Home, id: []const u8, folder: []const u8, name: []const u8) ![]const u8 {
         const a = v1.arena.allocator();
-        return v1.t.tmp.dir.readFileAlloc(io_mod.getIo(), try std.Io.Dir.path.join(a, &.{ ".fx", "sessions", id, folder, name }), a, .limited(1 << 24));
+        return v1.t.tmp.dir.readFileAlloc(io_mod.getIo(), try std.Io.Dir.path.join(a, &.{ ".tx", "sessions", id, folder, name }), a, .limited(1 << 24));
     }
 
     /// Every file under `folder` of v1's `id`, by its path there, with its
@@ -9527,7 +9527,7 @@ const V1Home = struct {
     fn tree(v1: *V1Home, id: []const u8, folder: []const u8) !collections.StringArrayMap([]const u8) {
         const io = io_mod.getIo();
         const a = v1.arena.allocator();
-        var dir = try v1.t.tmp.dir.openDir(io, try std.Io.Dir.path.join(a, &.{ ".fx", "sessions", id, folder }), .{ .iterate = true });
+        var dir = try v1.t.tmp.dir.openDir(io, try std.Io.Dir.path.join(a, &.{ ".tx", "sessions", id, folder }), .{ .iterate = true });
         defer dir.close(io);
         var files: collections.StringArrayMap([]const u8) = .empty;
         var walker = try dir.walk(a);
@@ -9554,7 +9554,7 @@ const V1Copy = struct {
         var copy: V1Copy = .{};
         errdefer copy.deinit();
         var buffer: [64]u8 = undefined;
-        var dir = try t.tmp.dir.openDir(io, try std.mem.print(&buffer, ".fx/sessions/{s}", .{id}), .{ .iterate = true });
+        var dir = try t.tmp.dir.openDir(io, try std.mem.print(&buffer, ".tx/sessions/{s}", .{id}), .{ .iterate = true });
         defer dir.close(io);
         var it = dir.iterate();
         while (try it.next(io)) |entry| {

@@ -1,8 +1,8 @@
 //! The session's side of the MCP owner (`tests/tla/mcp_host/SharedServers.tla`).
 //!
 //! One client connects lazily, at the first need or call for a shared server.
-//! If no owner answers, it starts one, detached, as `fx --fx-internal-mcp-owner
-//! <fx_home>` with stdout piped (`CLOEXEC`). The owner writes one ready byte to
+//! If no owner answers, it starts one, detached, as `tx --tx-internal-mcp-owner
+//! <tx_home>` with stdout piped (`CLOEXEC`). The owner writes one ready byte to
 //! stdout once its socket is listening and 0600, or exits (giving EOF) if
 //! another owner holds the lock. The client polls that pipe until the ready
 //! byte, EOF, or the deadline, closes it, and connects at once; rounds without
@@ -52,7 +52,7 @@ pub const Wake = struct {
 pub const Client = struct {
     io: std.Io,
     gpa: Allocator,
-    fx_home: []const u8,
+    tx_home: []const u8,
     spawn_owner: bool,
     socket_path: []u8,
     wake: Wake,
@@ -76,13 +76,13 @@ pub const Client = struct {
     spawned: std.ArrayList(std.c.pid_t) = .empty,
     /// The connection's entry in the process door's list, from the reader's
     /// start until `close`. A close's pass shuts the connection down, as
-    /// fx's end would, so the owner drops this process's calls and stops
+    /// tx's end would, so the owner drops this process's calls and stops
     /// each server only it held; a server another session holds runs on
     /// (`process_group.stopEvery`).
     connection_slot: ?process_group.Slot = null,
 
-    pub fn init(io: std.Io, gpa: Allocator, fx_home: []const u8, spawn_owner: bool, wake: Wake) Error!Client {
-        const socket_path = try std.Io.Dir.path.join(gpa, &.{ fx_home, owner.run_dir_name, owner.socket_name });
+    pub fn init(io: std.Io, gpa: Allocator, tx_home: []const u8, spawn_owner: bool, wake: Wake) Error!Client {
+        const socket_path = try std.Io.Dir.path.join(gpa, &.{ tx_home, owner.run_dir_name, owner.socket_name });
         errdefer gpa.free(socket_path);
         // A Unix address holds this many bytes; a longer path means sharing
         // cannot work here, and the session runs every server itself.
@@ -90,7 +90,7 @@ pub const Client = struct {
             debug_trace.logf("mcp-owner", "sharing unavailable reason=socket path over {d} bytes", .{max_socket_path});
             return error.SharingUnavailable;
         }
-        return .{ .io = io, .gpa = gpa, .fx_home = fx_home, .spawn_owner = spawn_owner, .socket_path = socket_path, .wake = wake };
+        return .{ .io = io, .gpa = gpa, .tx_home = tx_home, .spawn_owner = spawn_owner, .socket_path = socket_path, .wake = wake };
     }
 
     pub fn deinit(c: *Client) void {
@@ -251,7 +251,7 @@ pub const Client = struct {
                 net_connect.setCloexec(fds[0]) catch {};
                 // Best effort: the test owner closes its write end once done.
                 net_connect.setCloexec(fds[1]) catch {};
-                if (hook(c.io, c.fx_home, fds[1])) |pid| {
+                if (hook(c.io, c.tx_home, fds[1])) |pid| {
                     c.spawned.append(c.gpa, pid) catch |err| {
                         debug_trace.logf("mcp-owner", "owner pid not kept reason={s} pid={d}", .{ @errorName(err), pid });
                     };
@@ -264,7 +264,7 @@ pub const Client = struct {
             return null;
         };
         defer c.gpa.free(exe);
-        var argv = [_][]const u8{ exe, owner.mode, c.fx_home };
+        var argv = [_][]const u8{ exe, owner.mode, c.tx_home };
         // The owner serves every session on the profile, so it outlives this
         // one; it still starts through the process door, which holds from a
         // close's save.
@@ -313,7 +313,7 @@ pub const Client = struct {
     fn connect(c: *Client, deadline: i64) !void {
         const address = std.Io.net.UnixAddress.init(c.socket_path) catch return error.SharingUnavailable;
         // The door holds a connect from a close's save, as it holds a child's
-        // start, and refuses it once fx's end began; a connection it lists
+        // start, and refuses it once tx's end began; a connection it lists
         // after the save is shut down at once
         // (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose).
         process_group.beginConnection() catch return error.SharingUnavailable;

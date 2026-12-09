@@ -1,4 +1,4 @@
-//! Which part of the conversation fx-compactor compacts. The newest turns
+//! Which part of the conversation tx-compactor compacts. The newest turns
 //! stay unchanged within a share of the room the request aims for right
 //! after compaction; everything older is compacted. The compacted part keeps
 //! every user message and final reply, so a long session may need more than
@@ -37,7 +37,7 @@ pub const Size = struct {
     /// definitions, measured like the request. When unknown, half of the
     /// room after compaction is set aside for it.
     fixed_tokens: ?usize = null,
-    /// How far fx's token estimate ran from the provider's count on a recent
+    /// How far tx's token estimate ran from the provider's count on a recent
     /// request. The compactor measures text with that estimate, so its room
     /// is scaled by the same ratio.
     correction: ?Correction = null,
@@ -49,7 +49,7 @@ pub const Size = struct {
     /// `estimated`.
     pub const Correction = struct { estimated: usize, measured: usize };
 
-    /// `tokens` as the provider counts them, in fx's estimate.
+    /// `tokens` as the provider counts them, in tx's estimate.
     fn estimate(self: Size, tokens: usize) usize {
         const correction = self.correction orelse return tokens;
         if (correction.estimated == 0 or correction.measured == 0 or tokens == std.math.maxInt(usize)) return tokens;

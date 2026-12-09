@@ -1,12 +1,12 @@
 # Third-party notices
 
-fx includes material from the following projects and data sources.
+tx includes material from the following projects and data sources.
 
 ## Agent Client Protocol
 
 `src/protocol/spec/acp/v1/` holds an unchanged copy of the version 1 schema files of the
 [Agent Client Protocol](https://github.com/agentclientprotocol/agent-client-protocol) at commit
-`7ec5185c18ca`. Only tests use the copy, and the fx binary does not include it.
+`7ec5185c18ca`. Only tests use the copy, and the tx binary does not include it.
 
 Copyright 2025 Zed Industries, Inc. and contributors
 
@@ -42,7 +42,7 @@ SOFTWARE.
 
 ## Unicode
 
-The generated Unicode lookup tables in fx use data published by the Unicode
+The generated Unicode lookup tables in tx use data published by the Unicode
 Consortium.
 
 UNICODE LICENSE V3

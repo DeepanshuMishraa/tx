@@ -38,18 +38,18 @@ pub const Deps = struct {
 /// which runs to its end (`orchestrator.zig` `canStopForRestart`).
 const restart_waits_notice = "update ready · restarts when the turn stops · ctrl+g cancel · esc esc stop turn · /quit skip";
 const restart_cancelled_notice = "restart cancelled; Ctrl+G restarts for the update later";
-const restart_releasing_notice = "fx is restarting for the update now";
+const restart_releasing_notice = "tx is restarting for the update now";
 /// What a prompt sent in the moment after the held turns were let go for an
 /// update's restart gets: they stopped for the relaunch, which comes once the
 /// composer is empty (`finishWaitingRestart`).
-const restart_held_submit_notice = "fx restarts for the update once the prompt is empty; clear it, or send it after the restart";
+const restart_held_submit_notice = "tx restarts for the update once the prompt is empty; clear it, or send it after the restart";
 /// What Ctrl+G says when stopping now would lose or cut off work.
 const restart_when_idle_notice = "update ready · restarts when idle · ctrl+g cancel · /quit skip";
 
 /// Quiet time after the last key press before an idle automatic update restart
 /// starts (`collectUpgradeFacts`).
 pub const idle_restart_quiet_ms: i64 = 2000;
-const idle_quiet_env_name = "FX_TEST_UPGRADE_IDLE_QUIET_MS";
+const idle_quiet_env_name = "TX_TEST_UPGRADE_IDLE_QUIET_MS";
 
 fn idleRestartQuietMs() i64 {
     return parseIdleRestartQuietMs(io_mod.getenv(idle_quiet_env_name));
@@ -131,7 +131,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Restarts for the upgrade Ctrl+G asked for, in two ticks: once every
         /// turn holds at its step boundary or has ended, and nothing typed would
-        /// be lost, the held turns are let go; once none runs, fx exits
+        /// be lost, the held turns are let go; once none runs, tx exits
         /// (`tests/tla/recovery/RestartWait.tla` Release, Exit).
         fn finishWaitingRestart(app: *App) void {
             if (comptime !supportsYield(App)) return;
@@ -168,7 +168,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// A prompt sent while the restart waits goes out at once, so a
-        /// pending restart never holds it: fx restarts at the next idle moment
+        /// pending restart never holds it: tx restarts at the next idle moment
         /// (`finishWaitingRestart`) with the relaunch and handoffs Ctrl+G
         /// prepared. The caller queues the prompt first and lets the held turns
         /// go on after it (`cancelTurnYields` for `go_release_held_turns`), so
@@ -230,7 +230,7 @@ pub fn Runtime(comptime App: type) type {
                 return false;
             };
             // A hung-up terminal waits too: the input loop then sees the
-            // hangup and fx ends without the relaunch, rather than starting
+            // hangup and tx ends without the relaunch, rather than starting
             // the new build on a terminal that is gone.
             return state.readable or state.closed();
         }
@@ -400,7 +400,7 @@ pub fn Runtime(comptime App: type) type {
                 return other_screen_draft_notice;
             }
             // The worker holds its queue while it yields, so a sent prompt
-            // that has not started would wait there until fx exits.
+            // that has not started would wait there until tx exits.
             if (submissionPending(app)) return "update is unavailable while a sent prompt waits to go out";
             return null;
         }
@@ -488,7 +488,7 @@ pub fn Runtime(comptime App: type) type {
 
             app.prepareResumeHandoffForUpgrade(agent) catch |err| {
                 const notice = try app.alloc.print(
-                    "update paused because this conversation is not safely resumable: {s}; run `fx doctor` for recovery guidance",
+                    "update paused because this conversation is not safely resumable: {s}; run `tx doctor` for recovery guidance",
                     .{@errorName(err)},
                 );
                 defer app.alloc.free(notice);
@@ -502,7 +502,7 @@ pub fn Runtime(comptime App: type) type {
                 &executable_buf,
             ) catch |err| {
                 const notice = try app.alloc.print(
-                    "update installed, but the executable path could not be resolved: {s}; restart fx manually",
+                    "update installed, but the executable path could not be resolved: {s}; restart tx manually",
                     .{@errorName(err)},
                 );
                 defer app.alloc.free(notice);
@@ -512,7 +512,7 @@ pub fn Runtime(comptime App: type) type {
 
             app.requestUpgradeRelaunch(executable_path) catch |err| {
                 const notice = try app.alloc.print(
-                    "update installed, but relaunch could not be prepared: {s}; restart fx manually",
+                    "update installed, but relaunch could not be prepared: {s}; restart tx manually",
                     .{@errorName(err)},
                 );
                 defer app.alloc.free(notice);
@@ -521,14 +521,14 @@ pub fn Runtime(comptime App: type) type {
             };
             app.requestResumeHandoffForUpgrade(agent);
             // Everything that can fail is done. A running turn stops at its
-            // next step boundary and holds there, saved so the relaunched fx
+            // next step boundary and holds there, saved so the relaunched tx
             // continues it (`tests/tla/recovery/Resume.tla` Upgrade, Hold,
-            // Relaunch), and fx exits once every turn holds or ends
+            // Relaunch), and tx exits once every turn holds or ends
             // (`collectUpgradeFacts`).
             if (comptime supportsYield(App)) {
                 // A draft, a sent prompt, an open question or approval, an
                 // open view, or prompts queued on another agent would be lost
-                // or cut off by stopping now, so the turns go on and fx
+                // or cut off by stopping now, so the turns go on and tx
                 // restarts once none is left (`finishWaitingRestart`).
                 if (restartBlocked(app, agent)) {
                     app.upgrader.restart = .when_idle;
@@ -542,7 +542,7 @@ pub fn Runtime(comptime App: type) type {
                     // to stop can have queued since the check above; the host
                     // refuses every message after the ask. Waiting for the
                     // turns would drop it at the exit, so the ask is taken
-                    // back and fx waits for idle instead
+                    // back and tx waits for idle instead
                     // (`tests/tla/recovery/RestartWait.tla` NoMailLostAtExit).
                     if (restartBlocked(app, agent)) {
                         if (comptime @hasDecl(App, "cancelTurnYields")) app.cancelTurnYields();
@@ -760,9 +760,9 @@ pub fn Runtime(comptime App: type) type {
                 var msg_buf: [192]u8 = undefined;
                 const msg = std.mem.print(
                     &msg_buf,
-                    "automatic restart failed ({s}); press ctrl+g or restart fx manually",
+                    "automatic restart failed ({s}); press ctrl+g or restart tx manually",
                     .{@errorName(err)},
-                ) catch "automatic restart failed; press ctrl+g or restart fx manually";
+                ) catch "automatic restart failed; press ctrl+g or restart tx manually";
                 // Best-effort notice on an already-failing restart path; auto_restart_failed suppresses retries.
                 writeUpgradeNotice(app, .@"error", msg) catch {};
                 if (comptime @hasField(App, "upgrader") and
@@ -1164,7 +1164,7 @@ fn currentExecutablePathForTest(
     const state: *TestDepsState = @ptrCast(@alignCast(ctx.?));
     state.path_count += 1;
     if (state.path_error) |err| return err;
-    const executable_path = "/tmp/fx-upgraded";
+    const executable_path = "/tmp/tx-upgraded";
     if (executable_path.len > executable_buf.len) return error.PathTooLong;
     @memcpy(executable_buf[0..executable_path.len], executable_path);
     return executable_buf[0..executable_path.len];

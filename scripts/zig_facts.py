@@ -7,7 +7,7 @@ variables, std.mem.eql calls, the calls that start a process, top-level
 declarations and the references to their names, and, when asked, every
 call, the file with its comments and strings blanked, and the file with all
 but its strings blanked (see that file for the exact facts). The first use builds the tool
-once, in ReleaseSafe for the baseline CPU, into fx-zig-facts/ in Zig's
+once, in ReleaseSafe for the baseline CPU, into tx-zig-facts/ in Zig's
 global cache, keyed by its source, the Zig version and its build options, so
 every checkout shares the build; later uses run that binary.
 
@@ -177,7 +177,7 @@ def tool() -> Path:
         key = hashlib.sha256(SOURCE.read_bytes() + b"\0" + version.encode("utf-8", "surrogateescape") + b"\0" + options).hexdigest()[:16]
     except OSError as error:
         raise FactsError(f"cannot read {SOURCE}: {error.strerror or error}") from None
-    binary = cache / "fx-zig-facts" / key / "zig_facts"
+    binary = cache / "tx-zig-facts" / key / "zig_facts"
     if not binary.is_file():
         try:
             binary.parent.mkdir(parents=True, exist_ok=True)

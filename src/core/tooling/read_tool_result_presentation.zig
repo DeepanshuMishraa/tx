@@ -124,7 +124,7 @@ fn scanRequestText(request_text: []const u8, handle_buffer: *[max_escaped_handle
     if (json_depth.exceeds(request_text)) return null;
     // The scanner's allocator holds one bit for each level of nesting: 8 bytes
     // for 64 levels, in a list that grows by one cache line (128 bytes on the
-    // targets fx builds for) past what it needs. If a target needed more, the
+    // targets tx builds for) past what it needs. If a target needed more, the
     // scan would find no label, and the 64-level test would fail.
     var nesting: [512]u8 = undefined;
     var nesting_allocator = std.heap.FixedBufferAllocator.init(&nesting);
@@ -499,7 +499,7 @@ fn namedCall(tool: []const u8, args: std.json.ObjectMap) ?types.OpenedRecord {
     return withTarget(naming.kind, tool_args.optionalStringArg(args, naming.field) orelse return null);
 }
 
-/// The argument that names a saved call of `tool`. A web search, fx's own or
+/// The argument that names a saved call of `tool`. A web search, tx's own or
 /// a provider's, such as AI Gateway's `exa_search`, is named by its query, as
 /// the search's own row is (`tool_presentation.isWebSearchName`).
 fn namingArgument(tool: []const u8) ?NamingArgument {

@@ -1,6 +1,6 @@
 //! The monitors a session had running, saved in the profile as
 //! `monitors/<session-id>.json`, so a restart that kills them, Ctrl+G or a
-//! crash, can tell the agent which ones to start again. fx never runs a
+//! crash, can tell the agent which ones to start again. tx never runs a
 //! saved command by itself: starting a command is the agent's action and goes
 //! through the permission rules, so the saved record only builds the note
 //! the agent reads. A normal quit removes the record. A missing or damaged
@@ -168,7 +168,7 @@ fn capped(text: []const u8) []const u8 {
 pub fn note(alloc: Allocator, entries: []const Entry) Allocator.Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
-    out.writer.writeAll("fx restarted, and these monitors ended with it. After a crash a command may still run, so check before you start one again. Start them again with the monitor tool if you still need them:\n") catch return error.OutOfMemory;
+    out.writer.writeAll("tx restarted, and these monitors ended with it. After a crash a command may still run, so check before you start one again. Start them again with the monitor tool if you still need them:\n") catch return error.OutOfMemory;
     for (entries) |entry| {
         out.writer.writeAll("- ") catch return error.OutOfMemory;
         std.json.Stringify.value(.{ .label = entry.label, .command = entry.command }, .{}, &out.writer) catch return error.OutOfMemory;

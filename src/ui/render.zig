@@ -21,31 +21,31 @@ const user_message_card = @import("assistant/user_message_card.zig");
 pub const welcome_message_reserved_rows: u16 = 2;
 
 pub var is_light: bool = false;
-pub var divider_style: []const u8 = shared_theme.fx_dark.divider_style;
-pub var hint_style: []const u8 = shared_theme.fx_dark.hint_style;
-pub var statusline_style: []const u8 = shared_theme.fx_dark.statusline_style;
-pub var tag_style: []const u8 = shared_theme.fx_dark.tag_style;
-pub var subtitle_style: []const u8 = shared_theme.fx_dark.subtitle_style;
-pub var system_notice_label_style: []const u8 = shared_theme.fx_dark.system_notice_label_style;
-pub var system_notice_text_style: []const u8 = shared_theme.fx_dark.system_notice_text_style;
-pub var dim_style: []const u8 = shared_theme.fx_dark.dim_style;
-pub var warning_style: []const u8 = shared_theme.fx_dark.warning_style;
-pub var green_style: []const u8 = shared_theme.fx_dark.green_style;
-pub var red_style: []const u8 = shared_theme.fx_dark.red_style;
+pub var divider_style: []const u8 = shared_theme.tx_dark.divider_style;
+pub var hint_style: []const u8 = shared_theme.tx_dark.hint_style;
+pub var statusline_style: []const u8 = shared_theme.tx_dark.statusline_style;
+pub var tag_style: []const u8 = shared_theme.tx_dark.tag_style;
+pub var subtitle_style: []const u8 = shared_theme.tx_dark.subtitle_style;
+pub var system_notice_label_style: []const u8 = shared_theme.tx_dark.system_notice_label_style;
+pub var system_notice_text_style: []const u8 = shared_theme.tx_dark.system_notice_text_style;
+pub var dim_style: []const u8 = shared_theme.tx_dark.dim_style;
+pub var warning_style: []const u8 = shared_theme.tx_dark.warning_style;
+pub var green_style: []const u8 = shared_theme.tx_dark.green_style;
+pub var red_style: []const u8 = shared_theme.tx_dark.red_style;
 /// A failed tool call's ✗ and the words that say it failed: the red of a
-/// named theme that sets its own, and the diff red under fx's themes.
-pub var failure_style: []const u8 = shared_theme.fx_dark.dim_style;
-pub var diff_added_style: []const u8 = shared_theme.fx_dark.diff_added_style;
-pub var diff_removed_style: []const u8 = shared_theme.fx_dark.diff_removed_style;
+/// named theme that sets its own, and the diff red under tx's themes.
+pub var failure_style: []const u8 = shared_theme.tx_dark.dim_style;
+pub var diff_added_style: []const u8 = shared_theme.tx_dark.diff_added_style;
+pub var diff_removed_style: []const u8 = shared_theme.tx_dark.diff_removed_style;
 pub var diff_added_marker_style: []const u8 = "";
 pub var diff_removed_marker_style: []const u8 = "";
-pub var approval_button_inactive_style: []const u8 = shared_theme.fx_dark.approval_button_inactive_style;
-pub var selected_completion_style: []const u8 = shared_theme.fx_dark.selected_completion_style;
+pub var approval_button_inactive_style: []const u8 = shared_theme.tx_dark.approval_button_inactive_style;
+pub var selected_completion_style: []const u8 = shared_theme.tx_dark.selected_completion_style;
 // Statusbar permissions "auto": a step brighter than the statusline gray.
-pub var permission_auto_style: []const u8 = shared_theme.fx_dark.permission_auto_style;
-pub var accent_style: []const u8 = shared_theme.fx_dark.accent_style;
-pub var diff_added_word_style: []const u8 = shared_theme.fx_dark.diff_added_word_style;
-pub var diff_removed_word_style: []const u8 = shared_theme.fx_dark.diff_removed_word_style;
+pub var permission_auto_style: []const u8 = shared_theme.tx_dark.permission_auto_style;
+pub var accent_style: []const u8 = shared_theme.tx_dark.accent_style;
+pub var diff_added_word_style: []const u8 = shared_theme.tx_dark.diff_added_word_style;
+pub var diff_removed_word_style: []const u8 = shared_theme.tx_dark.diff_removed_word_style;
 var active_terminal_background: ?TerminalRgb = null;
 
 var truecolor_enabled: bool = true;
@@ -54,9 +54,9 @@ pub fn setTruecolorSupport(enabled: bool) void {
     truecolor_enabled = enabled;
 }
 
-/// A light|dark pin locks the variant. Startup records the pin that FX_THEME
+/// A light|dark pin locks the variant. Startup records the pin that TX_THEME
 /// or the settings "theme" key chose, and `/theme` replaces it, so the record
-/// decides, not FX_THEME. Custom themes keep the live monitor so terminal
+/// decides, not TX_THEME. Custom themes keep the live monitor so terminal
 /// mode flips re-resolve the theme pair without a restart.
 pub fn themeInputLocked() bool {
     return shared_theme.variantPinned();
@@ -67,7 +67,7 @@ pub fn truecolorIsEnabled() bool {
 }
 
 /// The failure style under `theme`: its own red when it is a named theme
-/// that sets one, and the diff red otherwise, since fx's themes have no red.
+/// that sets one, and the diff red otherwise, since tx's themes have no red.
 fn failureStyle(theme: shared_theme.Theme, named: bool) []const u8 {
     const base = shared_theme.builtin(theme.light);
     if (named and !std.mem.eql(u8, theme.red_style, base.red_style)) return theme.red_style;
@@ -171,7 +171,7 @@ pub fn messageBackgroundEnabled() bool {
 }
 
 /// The terminal's own light or dark mode, last detected at startup or told
-/// by a terminal theme notification. Null when fx never detected it, as
+/// by a terminal theme notification. Null when tx never detected it, as
 /// when it started with the theme pinned to light or dark. The applied
 /// theme's mode can differ from it, so `/theme` reads this, not `is_light`.
 var terminal_light: ?bool = null;
@@ -180,8 +180,8 @@ pub fn noteTerminalMode(light: bool) void {
     terminal_light = light;
 }
 
-/// The terminal's mode for resolving a theme: the last one fx detected, or
-/// the applied theme's when fx never detected one, as when it started
+/// The terminal's mode for resolving a theme: the last one tx detected, or
+/// the applied theme's when tx never detected one, as when it started
 /// pinned.
 pub fn themeModeLight() bool {
     return terminal_light orelse is_light;
@@ -689,7 +689,7 @@ pub fn buildHintLine(
 
 // OSC 0 sets both icon/tab title and window title (OSC 2 only sets the window
 // title and is ignored by iTerm2 tabs and some tab strips). Terminating with
-// ST (`ESC \`) matches fx's other OSC sequences and avoids emitting stray BEL
+// ST (`ESC \`) matches tx's other OSC sequences and avoids emitting stray BEL
 // (`0x07`) bytes.
 const terminal_title_osc_prefix = "\x1b]0;";
 const terminal_title_osc_suffix = "\x1b\\";
@@ -744,7 +744,7 @@ pub fn terminalTitleSequence(buffer: *TerminalTitleBuffer, label: []const u8) []
 pub fn formatResumeHandoff(buffer: []u8, session_id: []const u8) ![]const u8 {
     return std.mem.print(
         buffer,
-        "{s}Resume this session with:\nfx --resume {s}{s}\n",
+        "{s}Resume this session with:\ntx --resume {s}{s}\n",
         .{ dim_style, session_id, reset_style },
     );
 }

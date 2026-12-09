@@ -10,7 +10,7 @@ pub const ReadyOutcome = enum { ready, eof, timeout };
 
 pub const SpawnHook = *const fn (
     io: std.Io,
-    fx_home: []const u8,
+    tx_home: []const u8,
     ready_write_fd: std.posix.fd_t,
 ) ?std.c.pid_t;
 

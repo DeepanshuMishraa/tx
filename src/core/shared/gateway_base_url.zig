@@ -1,4 +1,4 @@
-//! What `FX_GATEWAY_BASE_URL` means: unset, accepted, or refused with a reason. Every reader of the variable asks
+//! What `TX_GATEWAY_BASE_URL` means: unset, accepted, or refused with a reason. Every reader of the variable asks
 //! `decide`. The startup warning names the value and the reason through `warningText`. Pure: `decide` allocates
 //! nothing, and `warningText` allocates only the text it returns.
 
@@ -10,7 +10,7 @@ const url_reader = @import("url_reader.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const env_name = "FX_GATEWAY_BASE_URL";
+pub const env_name = "TX_GATEWAY_BASE_URL";
 
 /// The most bytes of the value the warning shows before `…`.
 pub const max_shown_bytes = 200;
@@ -84,7 +84,7 @@ pub fn warningText(alloc: Allocator, value: []const u8, refusal: Refusal) error{
     const ellipsis: []const u8 = if (cut < shown.len) "…" else "";
     return fmt_rt.allocPrint(
         alloc,
-        "{s}={s}{s} is ignored: {s}. fx uses the default gateway; this variable takes only a loopback http:// address with a port, such as http://127.0.0.1:8080.",
+        "{s}={s}{s} is ignored: {s}. tx uses the default gateway; this variable takes only a loopback http:// address with a port, such as http://127.0.0.1:8080.",
         .{ env_name, shown[0..cut], ellipsis, refusal.reason() },
     );
 }

@@ -110,7 +110,7 @@ const EmptyText = struct {
 };
 
 fn emptyText(projection: SkillsMenuProjection, buf: []u8) EmptyText {
-    if (projection.items.len == 0) return .{ .message = "no skills.", .hint = "add one to ~/.fx/skills." };
+    if (projection.items.len == 0) return .{ .message = "no skills.", .hint = "add one to ~/.tx/skills." };
     if (projection.query.len > 0) return .{ .message = "no matching skills." };
     if (projection.source_filter == .all) return .{ .message = "no skills." };
     const message = std.mem.print(buf, "no {s} skills.", .{
@@ -121,9 +121,9 @@ fn emptyText(projection: SkillsMenuProjection, buf: []u8) EmptyText {
 
 fn skillSourceScopeLabel(source: skill_runtime.SkillSource) []const u8 {
     return switch (source) {
-        .global_fx => "fx · Global",
-        .workspace_fx => "fx · Workspace",
-        .workspace_shared => "fx · Workspace",
+        .global_tx => "tx · Global",
+        .workspace_tx => "tx · Workspace",
+        .workspace_shared => "tx · Workspace",
         .workspace_opencode => "OpenCode · Workspace",
         .global_opencode => "OpenCode · Global",
         .workspace_codex => "Codex · Workspace",

@@ -1,4 +1,4 @@
-//! Trusted roots for fx's TLS connections. The system store loads first.
+//! Trusted roots for tx's TLS connections. The system store loads first.
 //! SSL_CERT_FILE adds its certificates to it, or stands in for it when the
 //! system store cannot load, such as a sandbox that blocks the macOS keychain.
 //! Every client that verifies a server takes its roots from here, so model
@@ -167,7 +167,7 @@ fn addPemCertificates(gpa: std.mem.Allocator, bundle: *Bundle, file_reader: *std
 
 /// A cancel and a lack of memory stay what they are, so a cancelled request
 /// is not taken for a bad file. Any other failure means SSL_CERT_FILE cannot
-/// give fx its roots.
+/// give tx its roots.
 fn fileError(err: anyerror) LoadError {
     return switch (err) {
         error.Canceled => error.Canceled,

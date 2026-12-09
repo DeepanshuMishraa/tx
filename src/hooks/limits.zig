@@ -1,4 +1,4 @@
-//! Limits that keep one hook from slowing down or flooding fx.
+//! Limits that keep one hook from slowing down or flooding tx.
 
 const std = @import("std");
 
@@ -13,15 +13,15 @@ pub const text_chars: usize = 10_000;
 pub const stop_continuations_per_turn: u8 = 3;
 /// How many times SubagentStop may keep one subagent going.
 pub const subagent_stop_continuations: u8 = 3;
-/// The most stdout bytes fx reads from one hook.
+/// The most stdout bytes tx reads from one hook.
 pub const stdout_bytes: usize = 1024 * 1024;
-/// The most stderr bytes fx reads from one hook.
+/// The most stderr bytes tx reads from one hook.
 pub const stderr_bytes: usize = 64 * 1024;
 /// The most bytes in a hook id.
 pub const hook_id_bytes: usize = 128;
 /// The most bytes in a hook matcher.
 pub const matcher_bytes: usize = 1024;
-/// The most hooks fx reads from one file.
+/// The most hooks tx reads from one file.
 pub const hooks_per_file: usize = 256;
 
 /// Text after a cut, and whether the cut took anything away.

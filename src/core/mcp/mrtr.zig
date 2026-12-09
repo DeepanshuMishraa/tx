@@ -28,11 +28,11 @@ pub const Error = error{
     InvalidInputRequired,
     InvalidInputResponses,
     UnsupportedInputRequest,
-    /// A question whose mode fx cannot take, such as the URL question of a 2025-03-26 or 2025-06-18 server. It stays its
+    /// A question whose mode tx cannot take, such as the URL question of a 2025-03-26 or 2025-06-18 server. It stays its
     /// own error, so the user hears `elicitation_interaction.declinedText`'s words for it, and not a form's.
     UnsupportedMode,
     MetadataLimitExceeded,
-    /// A URL question whose URL fx cannot read, or will not open (`elicitation.classifyUrl`): the user hears which.
+    /// A URL question whose URL tx cannot read, or will not open (`elicitation.classifyUrl`): the user hears which.
     InvalidUrl,
     InsecureUrl,
 } || Allocator.Error || std.Io.Writer.Error;

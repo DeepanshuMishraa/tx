@@ -1,5 +1,5 @@
 //! Carries out one `plan.Step` for the Rex resume rule: the edits to Rex's
-//! init.lua and fx.lua, fx's own state file, and every call to Rex. Rex is
+//! init.lua and tx.lua, tx's own state file, and every call to Rex. Rex is
 //! reached only through `Rex`, so tests run with a fake and no process.
 
 const std = @import("std");
@@ -26,9 +26,9 @@ pub const Rex = struct {
 
 pub const Paths = struct {
     config_dir: []const u8, // Rex's config folder, absolute (holds init.lua)
-    state_dir: []const u8, // fx's own folder for this feature: <fx home>/rex, absolute
-    sessions_dir: []const u8, // real path of fx's sessions/v2 folder
-    exe_path: ?[]const u8, // fx's own absolute path, or null
+    state_dir: []const u8, // tx's own folder for this feature: <tx home>/rex, absolute
+    sessions_dir: []const u8, // real path of tx's sessions/v2 folder
+    exe_path: ?[]const u8, // tx's own absolute path, or null
 };
 
 const record_wait_attempts: usize = 10;
@@ -38,7 +38,7 @@ const max_backup_suffix: usize = 100;
 
 const trace_scope = "rex_rule";
 const init_name = "init.lua";
-const fx_lua_name = "fx.lua";
+const tx_lua_name = "tx.lua";
 const lock_name = "lock";
 const state_name = "state.json";
 const backup_name_prefix = "init.lua.backup-";
@@ -88,8 +88,8 @@ fn runInArena(a: std.mem.Allocator, rex: Rex, paths: Paths, pid: u32, setting_on
         .record = record,
         .init = observed.init.state,
         .line = observed.init.line,
-        .mentions_fx_rule = observed.init.mentions_fx_rule,
-        .fx_lua = observed.fx_lua,
+        .mentions_tx_rule = observed.init.mentions_tx_rule,
+        .tx_lua = observed.tx_lua,
         .check_ok = observed.check_ok,
     });
     return switch (step) {
@@ -99,11 +99,11 @@ fn runInArena(a: std.mem.Allocator, rex: Rex, paths: Paths, pid: u32, setting_on
     };
 }
 
-/// The file paths fx touches, all absolute and owned by the run's arena.
+/// The file paths tx touches, all absolute and owned by the run's arena.
 const Files = struct {
     config_dir: []const u8,
     init_path: []const u8,
-    fx_lua_path: []const u8,
+    tx_lua_path: []const u8,
     state_dir: []const u8,
     lock_path: []const u8,
     state_path: []const u8,
@@ -112,7 +112,7 @@ const Files = struct {
         return .{
             .config_dir = paths.config_dir,
             .init_path = try std.Io.Dir.path.join(a, &.{ paths.config_dir, init_name }),
-            .fx_lua_path = try std.Io.Dir.path.join(a, &.{ paths.config_dir, fx_lua_name }),
+            .tx_lua_path = try std.Io.Dir.path.join(a, &.{ paths.config_dir, tx_lua_name }),
             .state_dir = paths.state_dir,
             .lock_path = try std.Io.Dir.path.join(a, &.{ paths.state_dir, lock_name }),
             .state_path = try std.Io.Dir.path.join(a, &.{ paths.state_dir, state_name }),
@@ -123,7 +123,7 @@ const Files = struct {
 const State = struct {
     added: []const []const u8 = &.{},
     gave_up: []const []const u8 = &.{},
-    /// Config folders whose init.lua fx created, so removing the rule may delete it.
+    /// Config folders whose init.lua tx created, so removing the rule may delete it.
     created_init: []const []const u8 = &.{},
 };
 
@@ -240,12 +240,12 @@ const InitView = struct {
     /// init.lua's bytes when it is plain; null otherwise.
     bytes: ?[]const u8 = null,
     line: plan.LineState = .absent,
-    mentions_fx_rule: bool = false,
+    mentions_tx_rule: bool = false,
 };
 
 const Observed = struct {
     init: InitView,
-    fx_lua: plan.FxLuaState,
+    tx_lua: plan.TxLuaState,
     check_ok: bool,
 };
 
@@ -253,7 +253,7 @@ fn observe(a: std.mem.Allocator, rex: Rex, files: Files) !Observed {
     const init = try observeInit(a, files);
     return .{
         .init = init,
-        .fx_lua = try observeFxLua(a, files.fx_lua_path),
+        .tx_lua = try observeTxLua(a, files.tx_lua_path),
         .check_ok = init.state != .plain or rex.check(rex.ctx, files.init_path),
     };
 }
@@ -281,26 +281,26 @@ fn plainInit(config_dir: []const u8, permissions: std.Io.File.Permissions, bytes
         .state = .plain,
         .bytes = bytes,
         .line = plan.scanLine(bytes),
-        .mentions_fx_rule = plan.mentionsFxRule(bytes),
+        .mentions_tx_rule = plan.mentionsTxRule(bytes),
     };
 }
 
-fn observeFxLua(a: std.mem.Allocator, path: []const u8) !plan.FxLuaState {
-    return (try readFxLuaNow(a, path)).state;
+fn observeTxLua(a: std.mem.Allocator, path: []const u8) !plan.TxLuaState {
+    return (try readTxLuaNow(a, path)).state;
 }
 
-const FxLuaNow = struct {
-    state: plan.FxLuaState,
-    /// fx.lua's text when fx owns it, so an undo can put it back.
+const TxLuaNow = struct {
+    state: plan.TxLuaState,
+    /// tx.lua's text when tx owns it, so an undo can put it back.
     own_bytes: ?[]const u8 = null,
 };
 
-fn readFxLuaNow(a: std.mem.Allocator, path: []const u8) !FxLuaNow {
+fn readTxLuaNow(a: std.mem.Allocator, path: []const u8) !TxLuaNow {
     return switch (try readPlain(a, path, max_small_file_bytes)) {
         .missing => .{ .state = .missing },
         .not_plain => .{ .state = .not_plain },
         .too_big => .{ .state = .foreign },
-        .file => |file| if (plan.isOurFxLua(file.bytes))
+        .file => |file| if (plan.isOurTxLua(file.bytes))
             .{ .state = .ours, .own_bytes = file.bytes }
         else
             .{ .state = .foreign },
@@ -375,13 +375,13 @@ const Edit = struct {
     alloc: std.mem.Allocator,
     rex: Rex,
     files: Files,
-    /// init.lua's bytes before fx touched it; null when the file was missing.
+    /// init.lua's bytes before tx touched it; null when the file was missing.
     original: ?[]const u8,
-    fx_lua_created: bool = false,
-    /// fx replaced its own fx.lua: `fx_lua_prior` is the text it held, `fx_lua_text` what fx wrote.
-    fx_lua_replaced: bool = false,
-    fx_lua_prior: []const u8 = &.{},
-    fx_lua_text: []const u8 = &.{},
+    tx_lua_created: bool = false,
+    /// tx replaced its own tx.lua: `tx_lua_prior` is the text it held, `tx_lua_text` what tx wrote.
+    tx_lua_replaced: bool = false,
+    tx_lua_prior: []const u8 = &.{},
+    tx_lua_text: []const u8 = &.{},
     init_written: bool = false,
     /// This attempt's backup of init.lua, if it made one.
     backup_path: ?[]const u8 = null,
@@ -398,7 +398,7 @@ fn addRule(
 ) Outcome {
     var edit: Edit = .{ .alloc = a, .rex = rex, .files = files, .original = observed.init.bytes };
     return addRuleEdits(&edit, paths, pid, observed, state) catch |err| {
-        if (!edit.fx_lua_created and !edit.fx_lua_replaced and !edit.init_written) return traced(.skipped, @errorName(err));
+        if (!edit.tx_lua_created and !edit.tx_lua_replaced and !edit.init_written) return traced(.skipped, @errorName(err));
         rollback(&edit);
         return traced(.rolled_back, @errorName(err));
     };
@@ -408,29 +408,29 @@ fn addRuleEdits(edit: *Edit, paths: Paths, pid: u32, observed: Observed, state: 
     const a = edit.alloc;
     const files = edit.files;
     try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), files.config_dir);
-    // The person may have made their own fx.lua since fx looked, so look again before
-    // writing: fx never writes over a file it does not own. fx's own old text is kept,
+    // The person may have made their own tx.lua since tx looked, so look again before
+    // writing: tx never writes over a file it does not own. tx's own old text is kept,
     // so an undo can put it back.
-    const fx_lua_now = try readFxLuaNow(a, files.fx_lua_path);
-    if (fx_lua_now.state != observed.fx_lua) {
-        return traced(.skipped, "fx.lua changed while fx worked");
+    const tx_lua_now = try readTxLuaNow(a, files.tx_lua_path);
+    if (tx_lua_now.state != observed.tx_lua) {
+        return traced(.skipped, "tx.lua changed while tx worked");
     }
-    const text = try writeFxLua(a, files, paths);
-    edit.fx_lua_created = observed.fx_lua == .missing;
-    if (fx_lua_now.own_bytes) |prior| {
-        edit.fx_lua_replaced = true;
-        edit.fx_lua_prior = prior;
-        edit.fx_lua_text = text;
+    const text = try writeTxLua(a, files, paths);
+    edit.tx_lua_created = observed.tx_lua == .missing;
+    if (tx_lua_now.own_bytes) |prior| {
+        edit.tx_lua_replaced = true;
+        edit.tx_lua_prior = prior;
+        edit.tx_lua_text = text;
     }
     if (edit.original) |bytes| edit.backup_path = try writeBackup(a, files.state_dir, bytes);
 
     const unchanged = try initUnchanged(a, files.init_path, edit.original);
     if (!unchanged) {
-        if (edit.fx_lua_created) _ = deleteOwnFxLua(a, files.fx_lua_path, "undo fx.lua");
-        _ = restoreFxLua(edit);
-        // fx did not write init.lua, so this attempt's backup is not needed.
+        if (edit.tx_lua_created) _ = deleteOwnTxLua(a, files.tx_lua_path, "undo tx.lua");
+        _ = restoreTxLua(edit);
+        // tx did not write init.lua, so this attempt's backup is not needed.
         if (edit.backup_path) |path| deleteIfPresent(path) catch |err| traceStep("delete backup", err);
-        return traced(.skipped, "init.lua changed while fx worked");
+        return traced(.skipped, "init.lua changed while tx worked");
     }
 
     const next = try withRuleLine(a, edit.original);
@@ -466,7 +466,7 @@ fn addRuleEdits(edit: *Edit, paths: Paths, pid: u32, observed: Observed, state: 
         },
         .none => {
             rollback(edit);
-            return traced(.rolled_back, "Rex gave no answer for fx after reload");
+            return traced(.rolled_back, "Rex gave no answer for tx after reload");
         },
         .no_rule, .other => {
             rollback(edit);
@@ -476,7 +476,7 @@ fn addRuleEdits(edit: *Edit, paths: Paths, pid: u32, observed: Observed, state: 
     }
 }
 
-/// Records that Rex did not trust fx's rule, so later starts skip this config folder.
+/// Records that Rex did not trust tx's rule, so later starts skip this config folder.
 fn markGaveUp(a: std.mem.Allocator, files: Files, state: State) !void {
     var next_state = state;
     next_state.gave_up = try withEntry(a, state.gave_up, files.config_dir);
@@ -485,32 +485,32 @@ fn markGaveUp(a: std.mem.Allocator, files: Files, state: State) !void {
 
 /// Undoes the add path's changes. Each step is best effort: the run has already failed.
 /// init.lua is not restored from the backup, because the person may have edited it
-/// during the attempt. Only fx's line is taken out of the text that is there now.
+/// during the attempt. Only tx's line is taken out of the text that is there now.
 /// When the file steps all work, the attempt's backup goes too. A failed reload is
 /// only logged, so it does not keep the backup.
 fn rollback(edit: *Edit) void {
     var files_restored = true;
     if (edit.init_written) {
-        const fx_created_init = edit.original == null;
-        removeOwnLine(edit.alloc, edit.files.init_path, fx_created_init) catch |err| {
+        const tx_created_init = edit.original == null;
+        removeOwnLine(edit.alloc, edit.files.init_path, tx_created_init) catch |err| {
             traceStep("remove our line", err);
             files_restored = false;
         };
     }
-    if (edit.fx_lua_created and !deleteOwnFxLua(edit.alloc, edit.files.fx_lua_path, "delete fx.lua")) {
+    if (edit.tx_lua_created and !deleteOwnTxLua(edit.alloc, edit.files.tx_lua_path, "delete tx.lua")) {
         files_restored = false;
     }
-    if (!restoreFxLua(edit)) files_restored = false;
+    if (!restoreTxLua(edit)) files_restored = false;
     _ = reloadRex(edit.rex, "rollback");
     if (files_restored) {
         if (edit.backup_path) |path| deleteIfPresent(path) catch |err| traceStep("delete backup", err);
     }
 }
 
-/// Takes fx's line out of init.lua as it is now. Leaves the file alone when the
+/// Takes tx's line out of init.lua as it is now. Leaves the file alone when the
 /// line is gone or the file is no longer plain text. An emptied file is deleted
-/// only when fx created it; the person's own empty file stays.
-fn removeOwnLine(a: std.mem.Allocator, init_path: []const u8, fx_created_init: bool) !void {
+/// only when tx created it; the person's own empty file stays.
+fn removeOwnLine(a: std.mem.Allocator, init_path: []const u8, tx_created_init: bool) !void {
     const bytes = switch (try readPlain(a, init_path, plan.max_init_bytes)) {
         .file => |file| file.bytes,
         else => {
@@ -519,51 +519,51 @@ fn removeOwnLine(a: std.mem.Allocator, init_path: []const u8, fx_created_init: b
         },
     };
     if (plan.scanLine(bytes) != .ours) {
-        debug_trace.logf(trace_scope, "rollback left init.lua alone: fx's line is not there", .{});
+        debug_trace.logf(trace_scope, "rollback left init.lua alone: tx's line is not there", .{});
         return;
     }
     const buf = try a.alloc(u8, bytes.len);
     const next = plan.removeLine(bytes, buf);
-    if (next.len == 0 and fx_created_init) return deleteIfPresent(init_path);
+    if (next.len == 0 and tx_created_init) return deleteIfPresent(init_path);
     try io_mod.writeFileAtomic(a, init_path, next);
 }
 
 fn removeRule(a: std.mem.Allocator, rex: Rex, files: Files, observed: Observed, state: State) Outcome {
     const original = observed.init.bytes orelse return traced(.skipped, "init.lua is not plain");
-    return removeRuleEdits(a, rex, files, original, observed.fx_lua, state) catch |err| {
+    return removeRuleEdits(a, rex, files, original, observed.tx_lua, state) catch |err| {
         return traced(.skipped, @errorName(err));
     };
 }
 
-/// An error before the write leaves init.lua as it was. After the write, fx's line
+/// An error before the write leaves init.lua as it was. After the write, tx's line
 /// stays removed, so nothing is put back.
 fn removeRuleEdits(
     a: std.mem.Allocator,
     rex: Rex,
     files: Files,
     original: []const u8,
-    fx_lua: plan.FxLuaState,
+    tx_lua: plan.TxLuaState,
     state: State,
 ) !Outcome {
     // The removal keeps its backup: only a rollback deletes one.
     _ = try writeBackup(a, files.state_dir, original);
     const unchanged = try initUnchanged(a, files.init_path, original);
-    if (!unchanged) return traced(.skipped, "init.lua changed while fx worked");
+    if (!unchanged) return traced(.skipped, "init.lua changed while tx worked");
 
     const buf = try a.alloc(u8, original.len);
     const removed = plan.removeLine(original, buf);
     if (removed.len == 0 and contains(state.created_init, files.config_dir)) {
-        // fx created the file and our line was all of it, so the file goes back to
+        // tx created the file and our line was all of it, so the file goes back to
         // missing. There is no file left to check.
         try deleteIfPresent(files.init_path);
     } else {
         try io_mod.writeFileAtomic(a, files.init_path, removed);
         if (!rex.check(rex.ctx, files.init_path)) {
-            debug_trace.logf(trace_scope, "rex config check failed after the removal, fx's line stays removed", .{});
+            debug_trace.logf(trace_scope, "rex config check failed after the removal, tx's line stays removed", .{});
         }
     }
 
-    if (fx_lua == .ours) _ = deleteOwnFxLua(a, files.fx_lua_path, "delete fx.lua");
+    if (tx_lua == .ours) _ = deleteOwnTxLua(a, files.tx_lua_path, "delete tx.lua");
     _ = reloadRex(rex, "after the removal");
     var next_state = state;
     next_state.added = try withoutEntry(a, state.added, files.config_dir);
@@ -579,38 +579,38 @@ fn withRuleLine(a: std.mem.Allocator, original: ?[]const u8) ![]const u8 {
     return plan.addLine(text, buf);
 }
 
-/// Writes fx.lua and returns the text it wrote.
-fn writeFxLua(a: std.mem.Allocator, files: Files, paths: Paths) ![]const u8 {
+/// Writes tx.lua and returns the text it wrote.
+fn writeTxLua(a: std.mem.Allocator, files: Files, paths: Paths) ![]const u8 {
     const buf = try a.alloc(u8, max_small_file_bytes);
-    const text = plan.fxLua(buf, paths.exe_path, paths.sessions_dir) orelse return error.FxLuaTooLarge;
-    try io_mod.writeFileAtomic(a, files.fx_lua_path, text);
+    const text = plan.txLua(buf, paths.exe_path, paths.sessions_dir) orelse return error.TxLuaTooLarge;
+    try io_mod.writeFileAtomic(a, files.tx_lua_path, text);
     return text;
 }
 
-/// Puts back the fx.lua text that fx replaced, but only while the file still holds
+/// Puts back the tx.lua text that tx replaced, but only while the file still holds
 /// the text this attempt wrote. Any other change since then stays. Returns false
 /// only when the restore write fails.
-fn restoreFxLua(edit: *Edit) bool {
-    if (!edit.fx_lua_replaced) return true;
-    const path = edit.files.fx_lua_path;
+fn restoreTxLua(edit: *Edit) bool {
+    if (!edit.tx_lua_replaced) return true;
+    const path = edit.files.tx_lua_path;
     const now = readPlain(edit.alloc, path, max_small_file_bytes) catch |err| {
-        traceStep("read fx.lua for restore", err);
+        traceStep("read tx.lua for restore", err);
         return true;
     };
     const holds_our_text = switch (now) {
-        .file => |file| std.mem.eql(u8, file.bytes, edit.fx_lua_text),
+        .file => |file| std.mem.eql(u8, file.bytes, edit.tx_lua_text),
         else => false,
     };
     if (!holds_our_text) {
-        debug_trace.logf(trace_scope, "kept fx.lua: changed since fx wrote it", .{});
+        debug_trace.logf(trace_scope, "kept tx.lua: changed since tx wrote it", .{});
         return true;
     }
-    // The same writer as writeFxLua, so fx.lua keeps the mode it had.
-    io_mod.writeFileAtomic(edit.alloc, path, edit.fx_lua_prior) catch |err| {
-        traceStep("restore fx.lua", err);
+    // The same writer as writeTxLua, so tx.lua keeps the mode it had.
+    io_mod.writeFileAtomic(edit.alloc, path, edit.tx_lua_prior) catch |err| {
+        traceStep("restore tx.lua", err);
         return false;
     };
-    edit.fx_lua_replaced = false;
+    edit.tx_lua_replaced = false;
     return true;
 }
 
@@ -642,7 +642,7 @@ fn writeBackupAt(a: std.mem.Allocator, state_dir: []const u8, bytes: []const u8,
     return error.TooManyBackups;
 }
 
-/// Replaces a file that fx owns and keeps private. A missing file is first created
+/// Replaces a file that tx owns and keeps private. A missing file is first created
 /// with mode 0o600, because the atomic write copies an existing file's mode. The
 /// open never waits, and it never follows a link: a dangling link would otherwise
 /// create a file at its target before the rename replaces the link. A FIFO or other
@@ -652,12 +652,12 @@ fn writeReplacingPrivate(a: std.mem.Allocator, path: []const u8, bytes: []const 
     try io_mod.writeFileAtomic(a, path, bytes);
 }
 
-/// Deletes fx.lua only while it is still fx's own. The person may have written
-/// their own file over it since fx wrote or last read it. False when the delete failed.
-fn deleteOwnFxLua(a: std.mem.Allocator, path: []const u8, step: []const u8) bool {
-    const still_ours = (observeFxLua(a, path) catch .foreign) == .ours;
+/// Deletes tx.lua only while it is still tx's own. The person may have written
+/// their own file over it since tx wrote or last read it. False when the delete failed.
+fn deleteOwnTxLua(a: std.mem.Allocator, path: []const u8, step: []const u8) bool {
+    const still_ours = (observeTxLua(a, path) catch .foreign) == .ours;
     if (!still_ours) {
-        debug_trace.logf(trace_scope, "kept fx.lua: it is no longer fx's own step={s}", .{step});
+        debug_trace.logf(trace_scope, "kept tx.lua: it is no longer tx's own step={s}", .{step});
         return true;
     }
     deleteIfPresent(path) catch |err| {
@@ -692,21 +692,21 @@ fn traced(outcome: Outcome, reason: []const u8) Outcome {
 
 const testing = std.testing;
 const user_line = "-- added by the user\n";
-const foreign_fx_lua_text = "-- the person's own fx.lua\n";
+const foreign_tx_lua_text = "-- the person's own tx.lua\n";
 
 const FakeRex = struct {
     pid: u32,
-    /// Rex's answer about fx's record before and after a successful reload.
+    /// Rex's answer about tx's record before and after a successful reload.
     before: plan.RecordState,
     after: plan.RecordState,
     check_mode: CheckMode = .always_ok,
-    /// A user edit the next check makes to init.lua once it has read fx's line,
-    /// or, for `append_line_before_edit`, while fx's line is not there yet.
+    /// A user edit the next check makes to init.lua once it has read tx's line,
+    /// or, for `append_line_before_edit`, while tx's line is not there yet.
     user_edit: UserEdit = .none,
-    /// A path where the next check writes the person's own fx.lua, once.
-    foreign_fx_lua_at: ?[]const u8 = null,
+    /// A path where the next check writes the person's own tx.lua, once.
+    foreign_tx_lua_at: ?[]const u8 = null,
     /// The check call from which the person's file is written: the first one by default.
-    foreign_fx_lua_on_check: usize = 1,
+    foreign_tx_lua_on_check: usize = 1,
     null_answers: NullAnswers = .never,
     reload_ok: bool = true,
     /// Makes each pause after a successful reload report a cancel.
@@ -759,18 +759,18 @@ const FakeRex = struct {
             .pass_first_check => self.check_calls == 1,
         };
         self.editDuringCheck(init_path, text);
-        if (self.foreign_fx_lua_at) |path| {
-            if (self.check_calls >= self.foreign_fx_lua_on_check) {
-                writeTestFile(path, foreign_fx_lua_text) catch @panic("foreign fx.lua failed to write");
-                self.foreign_fx_lua_at = null;
+        if (self.foreign_tx_lua_at) |path| {
+            if (self.check_calls >= self.foreign_tx_lua_on_check) {
+                writeTestFile(path, foreign_tx_lua_text) catch @panic("foreign tx.lua failed to write");
+                self.foreign_tx_lua_at = null;
             }
         }
         return verdict;
     }
 
     /// Plays the user edit once, while the check runs. Most edits wait for a check
-    /// that has read fx's line, so the verdict is about fx's text;
-    /// `append_line_before_edit` plays in observe's check, before fx's edit.
+    /// that has read tx's line, so the verdict is about tx's text;
+    /// `append_line_before_edit` plays in observe's check, before tx's edit.
     fn editDuringCheck(self: *FakeRex, init_path: []const u8, text: []const u8) void {
         if (self.user_edit == .none) return;
         const has_our_line = std.mem.find(u8, text, plan.require_line) != null;

@@ -37,7 +37,7 @@ pub const Event = union(enum) {
     /// An answer attempt starts. It waits for earlier text to show, so the
     /// host knows where the attempt's output begins.
     attempt_start,
-    /// The text before it is a line fx wrote between steps, such as the
+    /// The text before it is a line tx wrote between steps, such as the
     /// empty-reply nudge, not the model's. It waits for that text to show,
     /// so the host can mark the entry that holds it.
     operational_text_shown,
@@ -286,7 +286,7 @@ pub const MarkdownProcessor = struct {
             // buffer cap and join them.
             if (preview.in_pipe_block and !table_row) try preview.finalizePipeBlock(alloc, &out, completions.table);
             // The open line shows only what later bytes cannot change, so no
-            // shown word changes its style or kind (FXC-2779). Table rows keep
+            // shown word changes its style or kind. Table rows keep
             // their own preview.
             if (!table_row) {
                 preview.line_buf.shrinkRetainingCapacity(try inline_render.decidedOpenLength(alloc, preview.line_buf.items));

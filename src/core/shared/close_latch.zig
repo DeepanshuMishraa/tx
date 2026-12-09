@@ -1,17 +1,17 @@
 //! The latch a close sets once it saved the turns: from then on nothing that
-//! acts for a turn may start. Every request fx sends holds at the one place
+//! acts for a turn may start. Every request tx sends holds at the one place
 //! it opens (`net_proxy.open`), every hook holds at the one place the hooks
 //! host runs them (`hooks_host` `Runtime.dispatchOn`), and every tool holds
 //! at its start, so the records the close saved stay the last true state
 //! (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose). The closer ends
 //! the process after its save, so outside tests a hold lasts until then.
 //!
-//! A tool that returns once the close began to stop fx's processes holds
+//! A tool that returns once the close began to stop tx's processes holds
 //! too (`holdToolEnd`), so a stopped command's or server's end is not saved.
 //!
 //! Only `RequestRecovery.closeActive` sets the latch. The thread that runs
 //! the close (`closer.saveAndStop`) must never hold: it would wait for its
-//! own end, and fx would never end.
+//! own end, and tx would never end.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -20,7 +20,7 @@ const debug_trace = @import("debug_trace.zig");
 
 var closing: std.atomic.Value(bool) = .init(false);
 var marking: std.atomic.Value(bool) = .init(false);
-/// The close began to stop every process fx started, after its save.
+/// The close began to stop every process tx started, after its save.
 var processes_stopped: std.atomic.Value(bool) = .init(false);
 
 /// Set on the thread that runs the close: the closer thread, or the thread
@@ -31,12 +31,12 @@ const hold_poll_ms: u64 = 50;
 var held_for_test: std.atomic.Value(u32) = .init(0);
 
 /// Marks the calling thread as the one that runs the close, before it sets
-/// the latch, saves, and ends fx.
+/// the latch, saves, and ends tx.
 pub fn enterClose() void {
     runs_close = true;
 }
 
-/// Sets the latch. The caller saves the turns next and then ends fx.
+/// Sets the latch. The caller saves the turns next and then ends tx.
 pub fn close() void {
     closing.store(true, .seq_cst);
 }
@@ -66,13 +66,13 @@ pub fn marksBegan() bool {
     return marking.load(.seq_cst);
 }
 
-/// Set by the closer, after its save, as it begins to stop every process fx
+/// Set by the closer, after its save, as it begins to stop every process tx
 /// started.
 pub fn stopProcesses() void {
     processes_stopped.store(true, .seq_cst);
 }
 
-/// Holds a tool that returns once the close began to stop fx's processes:
+/// Holds a tool that returns once the close began to stop tx's processes:
 /// the process it waited on, a command or a server, may be one the stop
 /// ended, so its end is not saved, and the log keeps the call running for
 /// the next launch to report (`tests/tla/recovery/HeadlessClose.tla`
@@ -82,16 +82,16 @@ pub fn holdToolEnd() void {
 }
 
 /// Holds the calling thread once a close set the latch, until the closer
-/// ends fx. `what` names the step that holds, for the trace.
+/// ends tx. `what` names the step that holds, for the trace.
 pub fn holdWhileClosing(what: []const u8) void {
     if (!closing.load(.seq_cst)) return;
-    // The thread that runs the close would wait for its own end, and fx
+    // The thread that runs the close would wait for its own end, and tx
     // would never end. The safe builds that the close drills run stop here.
     std.debug.assert(!runs_close);
     debug_trace.logf("app", "event=close_hold step={s}", .{what});
     if (builtin.is_test) _ = held_for_test.fetchAdd(1, .seq_cst);
     // Outside tests nothing clears the latch, so this waits until the closer
-    // ends fx. It polls only so a test's reset can end it.
+    // ends tx. It polls only so a test's reset can end it.
     while (closing.load(.seq_cst)) io_mod.sleep(hold_poll_ms * std.time.ns_per_ms);
 }
 

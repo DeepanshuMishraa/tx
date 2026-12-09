@@ -1,4 +1,4 @@
-//! Rewrites text that fx already drew in one theme into another theme's
+//! Rewrites text that tx already drew in one theme into another theme's
 //! colors, by escape bytes. A loaded theme gives each slot that its file sets
 //! its own escape, within the padding limits of `theme.parse`, so each of those
 //! slots maps to its own new color. Slots left to the builtin variant, and
@@ -27,7 +27,7 @@ const dark_to_light_builtin = [_]Token{
     .{ .from = "\x1b[38;5;252m", .to = "\x1b[38;5;238m" },
     .{ .from = "\x1b[38;5;250m", .to = "\x1b[38;5;241m" },
     .{ .from = "\x1b[38;5;245m", .to = "\x1b[38;5;247m" },
-    .{ .from = shared_theme.fx_dark.link_style, .to = shared_theme.fx_light.link_style },
+    .{ .from = shared_theme.tx_dark.link_style, .to = shared_theme.tx_light.link_style },
 };
 
 const light_to_dark_builtin = [_]Token{
@@ -37,7 +37,7 @@ const light_to_dark_builtin = [_]Token{
     .{ .from = "\x1b[38;5;238m", .to = "\x1b[38;5;252m" },
     .{ .from = "\x1b[38;5;241m", .to = "\x1b[38;5;250m" },
     .{ .from = "\x1b[38;5;247m", .to = "\x1b[38;5;245m" },
-    .{ .from = shared_theme.fx_light.link_style, .to = shared_theme.fx_dark.link_style },
+    .{ .from = shared_theme.tx_light.link_style, .to = shared_theme.tx_dark.link_style },
 };
 
 /// True only for a builtin variant itself: its name and every escape slot

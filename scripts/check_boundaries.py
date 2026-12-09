@@ -174,8 +174,8 @@ def opens_socket(call: zig_facts.Call) -> bool:
     client, ...)`); HostName's connect and lookup, on the type or as methods,
     called on a value with an Io first; a raw connect(2) through posix,
     system, linux, or std.c; getaddrinfo and getnameinfo; and a DNS lookup of
-    fx's own. A local socket, such as an
-    IpAddress.connect to fx's own listener or a Unix socket to a local
+    tx's own. A local socket, such as an
+    IpAddress.connect to tx's own listener or a Unix socket to a local
     helper, sends nothing off the machine and is not one. The check reads
     names, not types, so a call it cannot tell from its callee and
     arguments, such as `client.request(method, target, .{})`, passes it."""
@@ -236,10 +236,10 @@ class StartDoor:
 
 # The ticket that moves the raw thread starts from before the thread-start
 # check to owned std.Io tasks.
-THREAD_START_NEXT = "FXC-3245"
+THREAD_START_NEXT = "TXC-3245"
 
 # The functions whose raw thread start, or detach, predates the thread-start
-# check; FXC-3245 moves each to an owned std.Io task and off this list. The
+# check; TXC-3245 moves each to an owned std.Io task and off this list. The
 # closer's thread is kept apart: it ends the process, so nothing waits for it.
 THREAD_STARTS_BEFORE: tuple[tuple[str, str], ...] = (
     ("src/core/agent/runtime/closer.zig", "start"),
@@ -353,8 +353,8 @@ RULES: dict[str, tuple[FrontDoor | OwnImports | NoReach | Scan | CallScan | Name
             "Only GatewayRouting in src/core/config/model_capabilities.zig decides the AI Gateway routing a request "
             "sends (RULES.md R1.8): take the session's routing for the request's own provider with GatewayRouting.on, "
             "and give it to the request with GatewayRouting.apply, not by hand:",
-            # Code after a file's first test too: the hand copies in fx ask,
-            # fx acp, and the subagent adapter sat below tests.
+            # Code after a file's first test too: the hand copies in tx ask,
+            # tx acp, and the subagent adapter sat below tests.
             until_test=False,
             allowed=("src/core/config/model_capabilities.zig",),
         ),
@@ -416,7 +416,7 @@ RULES: dict[str, tuple[FrontDoor | OwnImports | NoReach | Scan | CallScan | Name
     "process-door": (
         StartDoor(
             "src",
-            "Every child fx starts goes through the process door, src/core/shared/process_group.zig (spawn, runChild, "
+            "Every child tx starts goes through the process door, src/core/shared/process_group.zig (spawn, runChild, "
             "run, spawnOutliving): from a close's save no child starts, and a close stops every child the door lists "
             "(tests/tla/recovery/HeadlessClose.tla CloseStop, NoStepAfterClose). Start the child there, not with "
             "std.process or a raw spawn, exec, or fork:",
@@ -426,11 +426,11 @@ RULES: dict[str, tuple[FrontDoor | OwnImports | NoReach | Scan | CallScan | Name
                 "src/core/shared/darwin_process_spawn.zig",
             ),
             exceptions=(
-                ("src/core/app/app_entry_runtime.zig", "replaceProcessDefault", "an exec of fx itself, which starts no child"),
-                ("src/core/execution/command_runner.zig", "runForegroundSessionBootstrap", "runs in the foreground supervisor's own process, not fx's"),
-                ("src/core/terminal/native_session.zig", "runLauncher", "runs in the terminal launcher's own process, not fx's"),
-                ("src/mcp/io/process.zig", "directSpawn", "the MCP engine's default for its own lab; fx hands in the door"),
-                ("src/mcp/io/process.zig", "directOutliving", "the MCP engine's default for its own lab; fx hands in the door"),
+                ("src/core/app/app_entry_runtime.zig", "replaceProcessDefault", "an exec of tx itself, which starts no child"),
+                ("src/core/execution/command_runner.zig", "runForegroundSessionBootstrap", "runs in the foreground supervisor's own process, not tx's"),
+                ("src/core/terminal/native_session.zig", "runLauncher", "runs in the terminal launcher's own process, not tx's"),
+                ("src/mcp/io/process.zig", "directSpawn", "the MCP engine's default for its own lab; tx hands in the door"),
+                ("src/mcp/io/process.zig", "directOutliving", "the MCP engine's default for its own lab; tx hands in the door"),
             ),
         ),
     ),
@@ -443,21 +443,21 @@ RULES: dict[str, tuple[FrontDoor | OwnImports | NoReach | Scan | CallScan | Name
         CallScan(
             "src",
             opens_socket,
-            "Every request fx sends opens through net_proxy.open, and web_fetch's own lookups and connects go through "
+            "Every request tx sends opens through net_proxy.open, and web_fetch's own lookups and connects go through "
             "src/tools/web/http_fetch.zig; both hold once a close saved the turns "
             "(tests/tla/recovery/HeadlessClose.tla NoStepAfterClose). Open requests and connections there, not with "
             "std.http.Client or a raw connect(2):",
             allowed=(
                 "src/core/shared/net_proxy.zig",
                 "src/core/shared/ipv6_loopback.zig",
-                # fx's connect for the process std.Io, which std.http's
+                # tx's connect for the process std.Io, which std.http's
                 # connects reach only under net_proxy.open.
                 "src/core/shared/net_connect.zig",
                 # web_fetch's pinned client, which holds before each lookup
                 # and each connect.
                 "src/tools/web/http_fetch.zig",
                 # The MCP engine imports only std. Its host hands in how a
-                # request opens, and fx's hands in net_proxy.open; this is
+                # request opens, and tx's hands in net_proxy.open; this is
                 # the default for the engine's own lab, and the one place the
                 # engine opens a socket.
                 "src/mcp/host.zig",
@@ -479,7 +479,7 @@ RULES: dict[str, tuple[FrontDoor | OwnImports | NoReach | Scan | CallScan | Name
         CallScan(
             "src",
             starts_thread,
-            "Every thread fx starts has one owner that stops it and waits for it (RULES.md R3.9): run new background "
+            "Every thread tx starts has one owner that stops it and waits for it (RULES.md R3.9): run new background "
             "work as a std.Io task (io.concurrent or std.Io.Group) that its owner awaits or cancels, not with "
             f"std.Thread.spawn or .detach(). The sites in the rule's list predate this check, and {THREAD_START_NEXT} "
             "moves them:",

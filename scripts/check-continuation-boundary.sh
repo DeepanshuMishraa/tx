@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fx's continuation module in src/core/continuation decides how a turn that fx
+# tx's continuation module in src/core/continuation decides how a turn that tx
 # stopped goes on: the answer for each tool call the stop left running, and
 # whether the model reads a resume notice. It never acts: its callers carry out
 # its answers. Code outside imports only the front door, continuation.zig.

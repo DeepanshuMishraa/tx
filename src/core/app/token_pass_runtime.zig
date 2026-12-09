@@ -185,7 +185,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Records what AI Gateway said about the team: the check's answer, a
         /// `/credits` reply, a response Token Pass served, or a Token Pass
-        /// denial. fx saves each new answer for the team.
+        /// denial. tx saves each new answer for the team.
         pub fn record(app: *App, answer: token_pass.Answer, source: []const u8) void {
             app.model_cache.observeTokenPassAnswer(answer, source);
             if (comptime !@hasField(App, "token_pass_check")) return;
@@ -274,10 +274,10 @@ pub fn Runtime(comptime App: type) type {
             // Token Pass credit pays only for standard speed; the built-in
             // default goes back to the speed the profile chose.
             try session_commands.Commands(App).adoptStartModel(app, agent, target, if (has_pass) false else seed.fast_mode);
-            state.fx_moved_to_default = has_pass;
+            state.tx_moved_to_default = has_pass;
             if (!has_pass and state.default_noted) {
                 // The transcript said Token Pass is active; say what changed.
-                const body = try app.alloc.print("Token Pass is not active, so fx uses {s}. Change it with /model.", .{target});
+                const body = try app.alloc.print("Token Pass is not active, so tx uses {s}. Change it with /model.", .{target});
                 defer app.alloc.free(body);
                 try pushFirstInstanceNotice(app, body);
                 state.default_noted = false;
@@ -303,7 +303,7 @@ pub fn Runtime(comptime App: type) type {
             const state = &app.token_pass_check;
             if (!app_agents_runtime.Runtime(App).firstOpen(app)) {
                 // A closed first instance has no transcript for the note. Its
-                // model is still the one fx moved it to, since nothing can
+                // model is still the one tx moved it to, since nothing can
                 // change it any more.
                 if (state.shouldNoteDefault(state.lookup.task != null, app.model_cache.tokenPassStatus() == .active, true)) {
                     debug_trace.logf("token_pass", "start model note dropped reason=first_instance_closed", .{});

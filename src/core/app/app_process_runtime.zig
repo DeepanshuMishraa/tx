@@ -41,13 +41,13 @@ fn settleCompactionWorkFailure(worker: *worker_runtime.WorkerRuntime, work: work
 const yielded_notice: types.SemanticNotice = .{
     .topic = "update",
     .tone = .neutral,
-    .body = "stopped between steps for the update; this turn goes on after fx restarts",
+    .body = "stopped between steps for the update; this turn goes on after tx restarts",
 };
 
 /// What the transcript says when a turn held for an upgrade's restart could
 /// not save its next request again after the restart was cancelled
 /// (`RequestRecovery.reopenAfterYield`).
-const reopen_failed_text = "The turn stopped because fx could not save its next request after the update restart was cancelled. Send a prompt to go on.";
+const reopen_failed_text = "The turn stopped because tx could not save its next request after the update restart was cancelled. Send a prompt to go on.";
 
 /// Whether `App` runs its agent on the main loop, without worker threads.
 pub fn cooperativeHost(comptime App: type) bool {
@@ -215,7 +215,7 @@ pub fn Runtime(comptime App: type) type {
 
         fn runWorkerLoop(app: *App, agent: *AppAgent) void {
             workerLoop(app, agent) catch |err| {
-                const body = formatErrorBody(std.heap.c_allocator, "fx hit an internal error", err) catch return;
+                const body = formatErrorBody(std.heap.c_allocator, "tx hit an internal error", err) catch return;
                 defer std.heap.c_allocator.free(body);
                 agent.worker.pushEvent(std.heap.c_allocator, .{ .error_text = .{
                     .topic = "",

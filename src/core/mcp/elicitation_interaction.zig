@@ -77,46 +77,46 @@ const Speaker = struct {
         return .{ .kind = origin.kind, .server_name = origin.server_name };
     }
 
-    /// The subject a prompt names: `MCP server {name}`, or `fx`.
+    /// The subject a prompt names: `MCP server {name}`, or `tx`.
     fn subject(self: Speaker, alloc: Allocator, name: []const u8) Allocator.Error![]u8 {
         return switch (self.kind) {
             .mcp_server => fmt_rt.allocPrint(alloc, "MCP server {s}", .{name}),
-            .host => alloc.dupe(u8, "fx"),
+            .host => alloc.dupe(u8, "tx"),
         };
     }
 
-    /// The opening of a request: `MCP server {name} requests`, or `fx asks`.
+    /// The opening of a request: `MCP server {name} requests`, or `tx asks`.
     fn request(self: Speaker, alloc: Allocator, name: []const u8) Allocator.Error![]u8 {
         return switch (self.kind) {
             .mcp_server => fmt_rt.allocPrint(alloc, "MCP server {s} requests", .{name}),
-            .host => alloc.dupe(u8, "fx asks"),
+            .host => alloc.dupe(u8, "tx asks"),
         };
     }
 };
 
-/// What the user hears when fx declines a server's question because it could not take it: fx's reason only,
+/// What the user hears when tx declines a server's question because it could not take it: tx's reason only,
 /// never the form's fields or values. The server's name is made safe for a terminal, so every surface may
 /// print the text as it is. Null when the user ended the question, which is no refusal. Owned by `alloc`.
 pub fn declinedText(alloc: Allocator, server: []const u8, err: anyerror) Allocator.Error!?[]u8 {
     const reason: []const u8 = switch (err) {
         // The terminal is gone, so there is nobody to tell.
         error.Cancelled, error.TerminalHungUp => return null,
-        error.LimitExceeded, error.MetadataLimitExceeded, error.PresentationLimitExceeded => "the form is larger than fx can show",
+        error.LimitExceeded, error.MetadataLimitExceeded, error.PresentationLimitExceeded => "the form is larger than tx can show",
         error.RetryLimitExceeded => "the answers did not fit the form after several tries",
-        error.SecretField => "the form asks for a secret, which fx never takes in a form",
+        error.SecretField => "the form asks for a secret, which tx never takes in a form",
         // A form that does not parse is one error to the caller, so the words name each way it can fail.
-        error.InvalidInputRequired, error.InvalidRequest, error.InvalidSchema, error.UnsupportedSchema => "fx can't show the form: it is invalid, has a field type fx doesn't support, or asks for a secret",
+        error.InvalidInputRequired, error.InvalidRequest, error.InvalidSchema, error.UnsupportedSchema => "tx can't show the form: it is invalid, has a field type tx doesn't support, or asks for a secret",
         error.InvalidInputResponses, error.InvalidResponse, error.InvalidAnswer => "the answers did not fit the form",
         error.InvalidUrl, error.InsecureUrl => "the link in it is not a safe web address",
-        error.UnsupportedMode, error.UnsupportedAction, error.UnsupportedInputRequest, error.McpInputRequired => "it asks for input that fx can't take here",
+        error.UnsupportedMode, error.UnsupportedAction, error.UnsupportedInputRequest, error.McpInputRequired => "it asks for input that tx can't take here",
         error.McpInputTimedOut, error.Timeout, error.McpOperationTimedOut => "no answer came in time",
-        error.BrowserOpenFailed => "fx couldn't open the browser",
-        error.QuestionFailed => "fx couldn't show the question",
-        error.OutOfMemory => "fx ran out of memory",
+        error.BrowserOpenFailed => "tx couldn't open the browser",
+        error.QuestionFailed => "tx couldn't show the question",
+        error.OutOfMemory => "tx ran out of memory",
         else => "something went wrong",
     };
     const name = (try text_utils.encodeTerminalSafeInline(alloc, server, 160)).bytes;
-    return try fmt_rt.allocPrint(alloc, "MCP server '{s}' asked for input, and fx declined it: {s}.", .{ name, reason });
+    return try fmt_rt.allocPrint(alloc, "MCP server '{s}' asked for input, and tx declined it: {s}.", .{ name, reason });
 }
 
 pub fn respond(
@@ -277,7 +277,7 @@ const SingleAnswer = union(enum) {
 const compact_max_choices: usize = 3;
 
 /// A form is compact when it is one single-select field with at most `compact_max_choices` choices.
-/// A host form is always compact, so fx's own question has no review on any surface. An MCP
+/// A host form is always compact, so tx's own question has no review on any surface. An MCP
 /// server's form is compact only when the responder asks for it.
 fn formIsCompact(speaker: Speaker, compact_forms: bool, form: elicitation.FormSchema) bool {
     if (form.fields.len != 1) return false;
@@ -1225,7 +1225,7 @@ fn answerUrl(
         .non_ascii => "\nWarning: This host contains non-ASCII characters and may be visually ambiguous.",
     };
     const question = try alloc.print(
-        "{s} an external browser action. Target host: {s}\nComplete URL: {s}{s}\nOpen it? fx will not fetch this URL or see browser contents.",
+        "{s} an external browser action. Target host: {s}\nComplete URL: {s}{s}\nOpen it? tx will not fetch this URL or see browser contents.",
         .{ opening, display_host, display_url, warning },
     );
     defer alloc.free(question);
@@ -1256,7 +1256,7 @@ fn answerUrl(
     }
 
     const failure_question = try alloc.print(
-        "fx could not open the browser for {s}. The URL was not fetched. Continue manually, retry the browser, or cancel?",
+        "tx could not open the browser for {s}. The URL was not fetched. Continue manually, retry the browser, or cancel?",
         .{display_host},
     );
     defer alloc.free(failure_question);
@@ -1321,7 +1321,7 @@ fn answerLegacyUrlCompletion(
     const who = try speaker.subject(alloc, display_name);
     defer alloc.free(who);
     const question = try alloc.print(
-        "Complete the browser flow requested by {s}. fx will continue automatically if the server confirms every URL request. Otherwise choose I completed it / Retry, or Cancel.",
+        "Complete the browser flow requested by {s}. tx will continue automatically if the server confirms every URL request. Otherwise choose I completed it / Retry, or Cancel.",
         .{who},
     );
     defer alloc.free(question);

@@ -1,7 +1,7 @@
 //! Plain http to the IPv6 loopback address for `std.http.Client`, in core and the gateway. Zig 0.17.1's client reads a
 //! URL's host only as a host name, letters, digits, dots and hyphens (`std.Io.net.HostName.fromUri`), so a request
 //! to `http://[::1]:<port>` fails with `error.InvalidHostName` before it connects. A custom connection's `base_url`,
-//! `FX_GATEWAY_BASE_URL` and the OAuth loopback overrides all take that address, so their requests open here. The
+//! `TX_GATEWAY_BASE_URL` and the OAuth loopback overrides all take that address, so their requests open here. The
 //! connection goes to `::1`, which std's lookup reads as an address, and std's pool keeps it under that name. The MCP
 //! engine imports only `std`, so `src/mcp/io/http.zig` keeps its own copy of this rule.
 
@@ -44,7 +44,7 @@ pub fn poolCriteria(uri: std.Uri, buffer: *[HostName.max_len]u8) ?Client.Connect
 }
 
 /// Whether `uri` is plain http to `[::1]` with no user name or password, its host as written, never percent-decoded.
-/// That is the only IPv6 literal fx connects to itself: https to one, or any other, fails as it did. The scheme is
+/// That is the only IPv6 literal tx connects to itself: https to one, or any other, fails as it did. The scheme is
 /// std's own spelling, since `client.request` speaks no other.
 fn isIpv6Loopback(uri: std.Uri) bool {
     if (!std.mem.eql(u8, uri.scheme, "http")) return false;

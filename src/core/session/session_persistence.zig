@@ -777,7 +777,7 @@ pub const SessionPickerOpen = struct {
             if (self.cancelled()) return error.Cancelled;
             const id = self.request.session_id;
             const workspace = self.request.workspace_root;
-            // A session open in another fx shows as busy at once (D38). A
+            // A session open in another tx shows as busy at once (D38). A
             // conversion tells this task, never the store's hook, which
             // writes to the screen the UI thread draws.
             const notice: session_adapter.Store.Notice = .{ .context = self, .emit = keepNotice };
@@ -1833,8 +1833,8 @@ pub const Persistence = struct {
     /// The noted request's turn stopped between steps for an upgrade's
     /// restart: `startPendingResume` continues it as the same turn.
     pending_resume_yielded: bool = false,
-    /// Plain `fx` checks, once its first frame is on screen, whether the
-    /// session `fx -c` opens left a turn unfinished.
+    /// Plain `tx` checks, once its first frame is on screen, whether the
+    /// session `tx -c` opens left a turn unfinished.
     interrupted_turn_hint_pending: bool = false,
     shutdown_failure: ?anyerror = null,
     /// Why the sessions store did not open at startup, when the session was

@@ -170,7 +170,7 @@ fn validate_history(alloc: Allocator, messages: []const types.ChatMessage) Error
         if (pending.count() != 0) return error.InvalidToolHistory;
         if (message.tool_calls.len > max_selected_tools) return error.TooManyTools;
         for (message.tool_calls) |call| {
-            if (call.provenance != .fx_local or call.provider_result != null) return error.UnsupportedToolProvenance;
+            if (call.provenance != .tx_local or call.provider_result != null) return error.UnsupportedToolProvenance;
             if (call.id.len == 0 or call.final_identity != .valid) return error.InvalidToolCallId;
             try function_tools.validate_name(call.name);
             if (call.arguments_json.len > max_history_arguments_bytes) return error.ArgumentsTooLarge;
@@ -484,7 +484,7 @@ fn write_request(writer: *std.Io.Writer, alloc: Allocator, request: stream_provi
         try text_utils.writeJsonCompact(format.schema, writer);
         try writer.writeAll("}}");
     }
-    // Last, so every field above is fx's own: the settings cannot name one.
+    // Last, so every field above is tx's own: the settings cannot name one.
     const effort_fields = if (request.provider_options.reasoning != null) options.effort_fields orelse request_fragment.Fragment{} else request_fragment.Fragment{};
     try request_fragment.write(writer, options.request_fields, effort_fields);
     try writer.writeByte('}');
@@ -593,7 +593,7 @@ pub const Reducer = struct {
         try check_json_depth(data);
         var parsed = std.json.parseFromSlice(std.json.Value, self.alloc, data, .{ .duplicate_field_behavior = .@"error", .parse_numbers = false }) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            // Valid JSON that fx refuses ends the turn. Text that is not JSON
+            // Valid JSON that tx refuses ends the turn. Text that is not JSON
             // at all was damaged on the way, so the request is resent.
             error.DuplicateField => return error.InvalidChunk,
             else => return error.MalformedChatCompletionsChunk,
@@ -752,7 +752,7 @@ pub const Reducer = struct {
     }
 
     /// A call's id may come in any delta, but stays the same. An empty or
-    /// oversized one is no id: the call gets an fx id when the reply ends.
+    /// oversized one is no id: the call gets a tx id when the reply ends.
     fn accept_tool_id(self: *Reducer, tool: *Tool, value: ?std.json.Value) Error!void {
         const text = try string(value orelse return);
         if (text.len == 0 or text.len > self.limits.identity_bytes) return;
@@ -761,7 +761,7 @@ pub const Reducer = struct {
         } else tool.id = try self.alloc.dupe(u8, text);
     }
 
-    /// Gives every call the id it keeps in fx (`tool_call_ids.ReplyIds`).
+    /// Gives every call the id it keeps in tx (`tool_call_ids.ReplyIds`).
     fn assign_tool_ids(self: *Reducer) Error!void {
         for (self.tools.items) |*tool| {
             if (try self.call_ids.sameCallAgain(tool.id, tool.name.items, tool.arguments.items)) continue;

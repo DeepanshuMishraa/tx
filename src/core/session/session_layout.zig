@@ -32,13 +32,13 @@ pub fn validateSessionId(session_id: []const u8) !void {
     }
 }
 
-/// The chat of the outer fx, when a command of another fx started this fx:
-/// the `FX_SESSION_ID` that `environment` holds, if it is a session id.
-/// `environment` is the one a program starts from; null means fx's own, the
-/// environment this fx started with. Null for an fx that no other fx
-/// started. Every program and hook of this fx gets it as
-/// `FX_PARENT_SESSION_ID` (`child_env.Identity.parent_session_id`).
-/// Borrows from `environment`, or from fx's own.
+/// The chat of the outer tx, when a command of another tx started this tx:
+/// the `TX_SESSION_ID` that `environment` holds, if it is a session id.
+/// `environment` is the one a program starts from; null means tx's own, the
+/// environment this tx started with. Null for a tx that no other tx
+/// started. Every program and hook of this tx gets it as
+/// `TX_PARENT_SESSION_ID` (`child_env.Identity.parent_session_id`).
+/// Borrows from `environment`, or from tx's own.
 pub fn outerChat(environment: ?*const std.process.Environ.Map) ?[]const u8 {
     const inherited = if (environment) |map| map.get(child_env.session_id_name) else io_mod.getenv(child_env.session_id_name);
     const id = inherited orelse return null;
@@ -66,7 +66,7 @@ fn mapRealpathError(err: anyerror) error{ NotSessionFolder, OutOfMemory } {
 }
 
 /// A fresh id: 9 random bytes as base64url. It never starts with `-`, so no
-/// command reads it as a flag, as `fx session` reads an id that starts with
+/// command reads it as a flag, as `tx session` reads an id that starts with
 /// `--`. The caller owns the id.
 pub fn generateSessionId(alloc: Allocator) ![]u8 {
     var random_bytes: [session_id_random_bytes]u8 = undefined;

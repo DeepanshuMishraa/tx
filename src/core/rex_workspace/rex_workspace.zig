@@ -53,7 +53,7 @@ pub const Command = union(enum) {
 /// thread without disk access.
 pub const Env = struct {
     rex: gate.Env,
-    /// `FX_T3_URL`, passed on to the Tx processes Rex starts.
+    /// `TX_T3_URL`, passed on to the Tx processes Rex starts.
     t3_url: ?[]const u8,
 };
 
@@ -263,9 +263,9 @@ pub const Workspace = struct {
         }
         // Rex starts commands with the login shell's environment, not Tx's.
         argv.add(&.{"/usr/bin/env"});
-        if (self.t3_url) |url| argv.add(&.{try std.fmt.allocPrint(arena, "FX_T3_URL={s}", .{url})});
-        if (thread_id.len != 0) argv.add(&.{try std.fmt.allocPrint(arena, "FX_T3_THREAD={s}", .{thread_id})});
-        if (watch) argv.add(&.{"FX_T3_WATCH=1"});
+        if (self.t3_url) |url| argv.add(&.{try std.fmt.allocPrint(arena, "TX_T3_URL={s}", .{url})});
+        if (thread_id.len != 0) argv.add(&.{try std.fmt.allocPrint(arena, "TX_T3_THREAD={s}", .{thread_id})});
+        if (watch) argv.add(&.{"TX_T3_WATCH=1"});
         argv.add(&.{self.exe_buf[0..self.exe_len]});
     }
 };

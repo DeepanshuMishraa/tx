@@ -465,15 +465,15 @@ noinline fn approvalScreenNeedsClear(
         prior.cols != layout.cols;
 }
 
-/// What the person reads when the approval screen fails and fx denies the
+/// What the person reads when the approval screen fails and tx denies the
 /// request instead.
-const approval_screen_failure_notice = "The approval screen could not open, so fx denied this request.";
+const approval_screen_failure_notice = "The approval screen could not open, so tx denied this request.";
 
-/// `FX_TEST_APPROVAL_SCREEN_FAIL` makes the next approval screen fail, so a
+/// `TX_TEST_APPROVAL_SCREEN_FAIL` makes the next approval screen fail, so a
 /// test can prove the deny reaches the request's owner
 /// (`tests/e2e/tui-host-switch.test.ts`). Like every test switch, only an on
 /// value such as `1` turns it on, so `0` opens the screen as usual.
-const approval_screen_fail_env = "FX_TEST_APPROVAL_SCREEN_FAIL";
+const approval_screen_fail_env = "TX_TEST_APPROVAL_SCREEN_FAIL";
 var approval_screen_fail_used = false;
 
 fn approvalScreenFailureForced(raw: ?[]const u8) bool {
@@ -543,10 +543,10 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Applies a `theme` setting value now, as `/theme` does: `light` or
-        /// `dark` pins fx's own theme, `off` pins the terminal's own colors,
-        /// a name loads that theme for the terminal's mode, and `fx` or null
+        /// `dark` pins tx's own theme, `off` pins the terminal's own colors,
+        /// a name loads that theme for the terminal's mode, and `tx` or null
         /// follows the terminal. Returns whether a named theme took effect;
-        /// false for a name means it does not fit the terminal's mode, so fx
+        /// false for a name means it does not fit the terminal's mode, so tx
         /// shows its own theme, as it would at startup.
         pub fn applyThemeSetting(app: *App, value: ?[]const u8) !bool {
             const rgb = ui_render.activeTerminalBackground();
@@ -554,7 +554,7 @@ pub fn Runtime(comptime App: type) type {
             // A switch whose redraw fails keeps the theme on screen, so the
             // recorded source goes back with it.
             const prior_source = shared_theme.currentSource();
-            switch (if (value) |text| themes.parseValue(text) orelse .fx else .fx) {
+            switch (if (value) |text| themes.parseValue(text) orelse .tx else .tx) {
                 inline .light, .dark => |_, tag| {
                     shared_theme.setSource(null, if (tag == .light) .light else .dark);
                     _ = try redrawInThemeFrom(app, tag == .light, rgb, prior_source, true);
@@ -570,7 +570,7 @@ pub fn Runtime(comptime App: type) type {
                     if (was_pinned) watchTerminalMode(app);
                     return redrawInThemeFrom(app, terminalLight(), rgb, prior_source, true);
                 },
-                .fx => {
+                .tx => {
                     shared_theme.setSource(null, .none);
                     if (was_pinned) watchTerminalMode(app);
                     _ = try redrawInThemeFrom(app, terminalLight(), rgb, prior_source, true);
@@ -580,7 +580,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// The terminal's mode for resolving a theme: the last detected one,
-        /// or the applied theme's when fx never detected it (it started
+        /// or the applied theme's when tx never detected it (it started
         /// pinned); `watchTerminalMode` then corrects it from the terminal.
         fn terminalLight() bool {
             return ui_render.themeModeLight();
@@ -600,7 +600,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Frees the themes the session kept. The theme on screen can point
         /// into them, a named theme or one a failed switch put back, and the
-        /// resume line printed after shutdown reads its dim style, so fx's
+        /// resume line printed after shutdown reads its dim style, so tx's
         /// own theme for the same mode, whose text is static, takes its
         /// place first.
         pub fn releaseAppliedThemes(app: *App) void {
@@ -614,7 +614,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// Resolves the configured theme for a `light` or dark terminal and
         /// redraws the transcript in it. Returns whether a named theme took
-        /// effect; false means fx's own theme for that mode is showing.
+        /// effect; false means tx's own theme for that mode is showing.
         pub fn redrawInTheme(app: *App, light: bool, rgb: ?ui_render.TerminalRgb) !bool {
             return redrawInThemeFrom(app, light, rgb, shared_theme.currentSource(), false);
         }
@@ -639,9 +639,9 @@ pub fn Runtime(comptime App: type) type {
             // escapes into the new theme's, custom pairs included.
             const prior_theme = shared_theme.current();
             var resolved_target: ?shared_theme.Theme = null;
-            // The recorded source is the choice: startup records FX_THEME's,
-            // and `/theme` replaces it, so `/theme fx` shows fx's own theme
-            // even when FX_THEME names one.
+            // The recorded source is the choice: startup records TX_THEME's,
+            // and `/theme` replaces it, so `/theme tx` shows tx's own theme
+            // even when TX_THEME names one.
             if (shared_theme.sourceName()) |name| {
                 // Custom themes re-resolve on live flips: sibling swap or
                 // builtin fallback, same rule as startup, keeping the mod pin

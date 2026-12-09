@@ -98,7 +98,7 @@ fn encodeRecord(gpa: std.mem.Allocator, out: *std.ArrayList(u8), record: Record)
             try payload.append(gpa, ']');
             // The log the entry was made from, and the rules its time and
             // turn count follow. An entry without them, such as one an
-            // older fx wrote, is repaired by the next list (D107, D110,
+            // older tx wrote, is repaired by the next list (D107, D110,
             // D111).
             try payload.print(gpa, ",\"log\":{d},\"log_mtime\":{d},\"updated_key\":\"{s}\",\"turns_key\":\"{s}\"", .{ p.log.len, p.log.mtime_ms, updated_key, turns_key });
         },
@@ -157,11 +157,11 @@ pub fn decodeRecord(arena: std.mem.Allocator, line: []const u8) error{OutOfMemor
         const log_len: ?u64 = f.opt(u64, "log") catch |err| return unreadable(err);
         const log_mtime: ?u64 = f.opt(u64, "log_mtime") catch |err| return unreadable(err);
         if ((log_len == null) != (log_mtime == null)) return null;
-        // An entry an older fx wrote holds the time of its newest activity
+        // An entry an older tx wrote holds the time of its newest activity
         // line, not of its newest message, so its stamp proves nothing
         // about its time: the next list repairs it, once (D110).
         const key = f.opt([]const u8, "updated_key") catch |err| return unreadable(err);
-        // An entry an older fx wrote may count a continued turn twice, so it
+        // An entry an older tx wrote may count a continued turn twice, so it
         // is re-read once too (D111).
         const turns_rule = f.opt([]const u8, "turns_key") catch |err| return unreadable(err);
         const current_key = (if (key) |name| std.mem.eql(u8, name, updated_key) else false) and
@@ -413,7 +413,7 @@ pub const Catalog = struct {
     /// (D107).
     pub fn list(cat: Catalog, gpa: std.mem.Allocator, filter: Filter, cursor: ?Cursor, limit: usize) Error!Page {
         // One refusal to write means the store will not take writes now, such
-        // as when another fx holds the index lock or the profile is read-only.
+        // as when another tx holds the index lock or the profile is read-only.
         // Each attempt can wait out the lock's deadline, so this pass tries
         // once and keeps the rest of its repairs in memory (R2.3, D107).
         var write_allowed = true;
@@ -677,7 +677,7 @@ pub const Catalog = struct {
     /// matches it, and writes the entry again from that log. One stat per
     /// entry, and the log is read only when it changed, so a listing stays
     /// cheap while no entry can keep a time or a turn count the log dropped
-    /// (D107). An entry an older fx wrote carries no stamp, so it is re-read
+    /// (D107). An entry an older tx wrote carries no stamp, so it is re-read
     /// once and then matches.
     fn refreshStale(cat: Catalog, arena: std.mem.Allocator, index: *Index, write_allowed: *bool) error{OutOfMemory}!void {
         var stale: std.ArrayList([]const u8) = .empty;
@@ -707,7 +707,7 @@ pub const Catalog = struct {
             try index.apply(.{ .put = fixed });
             // The listing already holds the repaired entry, so a store that
             // will not take the write, such as one whose index lock another
-            // fx holds or one that is read-only, records a stale index and
+            // tx holds or one that is read-only, records a stale index and
             // returns the right answer anyway (R2.1, D107).
             if (!write_allowed.*) {
                 diag.report(cat.env.diagnostics, .{ .kind = .index_stale, .session_id = id });

@@ -17,9 +17,9 @@ const vercel_model_policy = @import("vercel_model_policy.zig");
 
 const Allocator = std.mem.Allocator;
 const endpoint = "https://cli-chat-proxy.grok.com/v1/responses";
-// The proxy gates this as Grok wire compatibility; fx identifies itself separately below.
+// The proxy gates this as Grok wire compatibility; tx identifies itself separately below.
 const versions = @import("../core/gateway/provider_versions.zig");
-const e2e_endpoint_env = "FX_TEST_XAI_GROK_RESPONSES_URL";
+const e2e_endpoint_env = "TX_TEST_XAI_GROK_RESPONSES_URL";
 const max_error_body_bytes: usize = 256 * 1024;
 const max_sse_line_bytes: usize = 1024 * 1024;
 const max_sse_aggregate_bytes: usize = 64 * 1024 * 1024;
@@ -36,7 +36,7 @@ pub const agent_stream_provider = stream_provider.Provider{
     .build_request_fn = buildRequestForProvider,
     .project_replay_fn = responses_protocol.selectReplayParts,
     // Grok's own replies bind nothing, but a session can keep Claude's or
-    // GPT's from before a switch, and fx's own summary here keeps none of them.
+    // GPT's from before a switch, and tx's own summary here keeps none of them.
     .binds_reasoning_fn = vercel_model_policy.bindsReasoningAnyForm,
     .from_openai_or_anthropic_fn = vercel_model_policy.fromOpenAIOrAnthropic,
 };
@@ -229,7 +229,7 @@ pub fn extraHeaders(buf: *[max_extra_headers]std.http.Header, options: HeaderOpt
         buf[count] = .{ .name = "x-grok-client-version", .value = version };
         count += 1;
     }
-    buf[count] = .{ .name = "x-grok-client-identifier", .value = "fx" };
+    buf[count] = .{ .name = "x-grok-client-identifier", .value = "tx" };
     count += 1;
     buf[count] = .{ .name = "x-grok-model-override", .value = options.model };
     count += 1;

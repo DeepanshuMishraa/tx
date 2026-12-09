@@ -64,14 +64,14 @@ const Config = struct {
     watch: bool = false,
 
     fn fromEnvironment() ?Config {
-        const origin = io_mod.getenv("FX_T3_URL");
+        const origin = io_mod.getenv("TX_T3_URL");
         if (!enabled(origin)) return null;
-        const thread_id = io_mod.getenv("FX_T3_THREAD") orelse "";
+        const thread_id = io_mod.getenv("TX_T3_THREAD") orelse "";
         return .{
             .origin = origin orelse "",
             .thread_id = thread_id,
-            .token_file = io_mod.getenv("FX_T3_TOKEN_FILE") orelse "",
-            .watch = thread_id.len != 0 and equal(io_mod.getenv("FX_T3_WATCH") orelse "", "1"),
+            .token_file = io_mod.getenv("TX_T3_TOKEN_FILE") orelse "",
+            .watch = thread_id.len != 0 and equal(io_mod.getenv("TX_T3_WATCH") orelse "", "1"),
         };
     }
 };
@@ -333,7 +333,7 @@ pub const State = struct {
         return self.config != null;
     }
 
-    /// Tells the terminal (OSC 7577) that `FX_T3_THREAD=<id> tx` resumes this
+    /// Tells the terminal (OSC 7577) that `TX_T3_THREAD=<id> tx` resumes this
     /// tab. Rex then brings the thread back after a restart, and the Rex
     /// "Tx: Threads…" picker finds the tab by that argument. A fresh
     /// composer withdraws the record; a subagent watcher reports nothing.
@@ -360,10 +360,10 @@ pub const State = struct {
         var count: usize = 0;
         argv[count] = "/usr/bin/env";
         count += 1;
-        argv[count] = std.fmt.bufPrint(&thread_buf, "FX_T3_THREAD={s}", .{thread_id}) catch return;
+        argv[count] = std.fmt.bufPrint(&thread_buf, "TX_T3_THREAD={s}", .{thread_id}) catch return;
         count += 1;
-        if (io_mod.getenv("FX_T3_URL")) |url| {
-            argv[count] = std.fmt.bufPrint(&url_buf, "FX_T3_URL={s}", .{url}) catch return;
+        if (io_mod.getenv("TX_T3_URL")) |url| {
+            argv[count] = std.fmt.bufPrint(&url_buf, "TX_T3_URL={s}", .{url}) catch return;
             count += 1;
         }
         argv[count] = exe;
@@ -486,7 +486,7 @@ pub const State = struct {
                     .rex_block = io_mod.getenv("REX_BLOCK"),
                     .rex_server = io_mod.getenv("REX_SERVER"),
                 },
-                .t3_url = io_mod.getenv("FX_T3_URL"),
+                .t3_url = io_mod.getenv("TX_T3_URL"),
             }, app.workspace_root);
             // Once per launch; a watcher pane shares its parent's session.
             const label = rex_workspace.sessionLabel(app.workspace_root);
@@ -494,7 +494,7 @@ pub const State = struct {
             // Rex's "Tx: Threads…" sets this for the tab it opens. The app
             // may not know the tab yet when the palette's action ends, so
             // the Tx running in it asks the app to show it.
-            if (equal(io_mod.getenv("FX_T3_SHOW_TAB") orelse "", "1")) _ = self.rex.send(.show_tab);
+            if (equal(io_mod.getenv("TX_T3_SHOW_TAB") orelse "", "1")) _ = self.rex.send(.show_tab);
         }
         if (self.config.?.thread_id.len == 0 and !self.discovery_started) {
             self.discovery = try io.concurrent(discoverThreads, .{ self, app.alloc, io, self.config.? });

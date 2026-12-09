@@ -55,7 +55,7 @@ const Installation = struct {
 // The caller supplies an arena; the returned snapshot borrows its allocations.
 pub fn run(alloc: Allocator, action: Action, transport: transport_mod.Provider, opener: host.UrlOpener) !output.SlackSnapshot {
     if (comptime builtin.target.os.tag == .windows or builtin.target.os.tag == .wasi) return error.SlackInstallationUnsupported;
-    const origin = io.getenv("FX_TEST_SLACK_ORIGIN") orelse "https://fx.sh";
+    const origin = io.getenv("TX_TEST_SLACK_ORIGIN") orelse "https://fx.sh";
     if (!std.mem.eql(u8, origin, "https://fx.sh") and !test_origin(origin)) return error.InvalidSlackTestOrigin;
     const home = io.homeDir() orelse return error.HomeNotSet;
     var home_dir = io.VerifiedDir{ .dir = try std.Io.Dir.openDirAbsolute(io.getIo(), profile_paths.rootParent(home), .{ .iterate = true }) };
@@ -110,8 +110,8 @@ pub fn run(alloc: Allocator, action: Action, transport: transport_mod.Provider, 
         const start_url = try fmt_rt.allocPrint(alloc, "{s}/api/slack/install?state={s}&challenge={s}&port={d}", .{ origin, state, challenge, listener.socket.address.getPort() });
         // Checked before the message, so a hung-up terminal ends quietly with no output and no browser.
         try failIfTerminalsHungUp();
-        try writeProgress("Authorize the workspace installation in your browser. Keep fx running.\n");
-        if (io.getenv("FX_NO_OPEN_BROWSER") != null or !try opener.open(alloc, start_url)) {
+        try writeProgress("Authorize the workspace installation in your browser. Keep tx running.\n");
+        if (io.getenv("TX_NO_OPEN_BROWSER") != null or !try opener.open(alloc, start_url)) {
             try writeProgress(try fmt_rt.allocPrint(alloc, "Open on this computer: {s}\n", .{start_url}));
         }
         var context = oauth.FormCallbackContext{
@@ -315,10 +315,10 @@ fn load(alloc: Allocator, dir: *io.VerifiedDir) !?Installation {
     return try decode(alloc, bytes);
 }
 
-/// The installation a saved `installation.json` holds, when fx could have
-/// written it. Every text fx saves here is visible ASCII (`string`,
+/// The installation a saved `installation.json` holds, when tx could have
+/// written it. Every text tx saves here is visible ASCII (`string`,
 /// `validate_config`), written as a JSON string, so one saved as an array of
-/// numbers is not fx's. The result belongs to `alloc`, an arena.
+/// numbers is not tx's. The result belongs to `alloc`, an arena.
 fn decode(alloc: Allocator, bytes: []const u8) !Installation {
     const record = (try json_decode.text_only.parseFromSlice(Installation, alloc, bytes, .{ .allocate = .alloc_always })).value;
     if (record.version != 1 or !valid_id(record.app_id, "A") or !valid_id(record.team_id, "T") or !valid_id(record.bot_user_id, "UW") or !valid_id(record.bot_id, "B") or !valid_id(record.installed_by, "UW") or !std.mem.eql(u8, record.scope, bot_scope) or record.access_token.len == 0 or

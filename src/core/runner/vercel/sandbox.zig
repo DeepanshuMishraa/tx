@@ -1,6 +1,6 @@
 //! The sandbox lifecycle of the built-in runner (spec V3, V4, L5): the state file
 //! `{S}/sandbox.json`, the create, resume and size calls, first-use setup, and
-//! the generation marker `R/.git/fx-generation` with its manifest. Outside code
+//! the generation marker `R/.git/tx-generation` with its manifest. Outside code
 //! imports `vercel.zig`, not this file.
 
 const std = @import("std");
@@ -43,7 +43,7 @@ pub const max_generation_bytes: usize = 128;
 const state_file = "sandbox.json";
 const manifest_file = "manifest.json";
 const pending_dir = "pending";
-const marker_suffix = "/.git/fx-generation";
+const marker_suffix = "/.git/tx-generation";
 const no_detail = "no detail";
 
 pub const Error = std.mem.Allocator.Error || error{Refused};
@@ -105,7 +105,7 @@ pub const Context = struct {
     trace: credentials.Trace,
     team_id: []const u8,
     project_id: []const u8,
-    /// The sandbox name, `fx-{repo_key}` (L5).
+    /// The sandbox name, `tx-{repo_key}` (L5).
     name: []const u8,
     /// R: the repository root, which is also its path in the sandbox.
     repo_root: []const u8,
@@ -275,7 +275,7 @@ fn ensureRoot(ctx: *Context, session: *Session) Error!void {
     const setup = try runCommandInner(ctx, session, .{
         .step = "setup",
         .command = "bash",
-        .args = &.{ "-c", "mkdir -p \"$1\" && chown \"$2\" \"$1\"", "fx", ctx.repo_root, user },
+        .args = &.{ "-c", "mkdir -p \"$1\" && chown \"$2\" \"$1\"", "tx", ctx.repo_root, user },
         .sudo = true,
     }, .setup);
     if (setup.exit_code != 0) return refuse(ctx, "setup", 0, "the sandbox folder could not be set up");
@@ -289,7 +289,7 @@ pub fn prepareIsolatedRoot(ctx: *Context, session: *Session) Error!void {
     const init = try runCommandInner(ctx, session, .{
         .step = "setup",
         .command = "bash",
-        .args = &.{ "-c", "cd \"$1\" && git init -q", "fx", ctx.repo_root },
+        .args = &.{ "-c", "cd \"$1\" && git init -q", "tx", ctx.repo_root },
     }, .setup);
     if (init.exit_code != 0) return refuse(ctx, "setup", 0, "the repository could not be set up");
 }
@@ -302,7 +302,7 @@ fn startGeneration(ctx: *Context, session: *Session) Error![]const u8 {
     const write = try runCommandInner(ctx, session, .{
         .step = "generation",
         .command = "bash",
-        .args = &.{ "-c", "cd \"$1\" && git init -q && printf %s \"$2\" > .git/fx-generation", "fx", ctx.repo_root, generation },
+        .args = &.{ "-c", "cd \"$1\" && git init -q && printf %s \"$2\" > .git/tx-generation", "tx", ctx.repo_root, generation },
     }, .generation);
     if (write.exit_code != 0) return refuse(ctx, "generation", 0, "the marker could not be written");
     const fresh = emptyManifestFor(generation);
@@ -505,7 +505,7 @@ const ExtendBody = struct {
     duration: i64,
 };
 
-/// `POST …/extend-timeout` (V12). Returns the status; a caller reports a failure as one `fx:` line.
+/// `POST …/extend-timeout` (V12). Returns the status; a caller reports a failure as one `tx:` line.
 /// An ordinary call: its deadline is the buffered call's (V11).
 pub fn extendTime(alloc: Allocator, cancel: *std.atomic.Value(bool), base: transport.BaseUrl, token: credentials.Token, trace: credentials.Trace, team_id: []const u8, session_id: []const u8) (stream.StreamError || api.PathError)!u16 {
     const path = try sessionPath(alloc, team_id, session_id, "extend-timeout", "");
@@ -726,7 +726,7 @@ fn detailFallback(err: reply.ParseError) Allocator.Error![]const u8 {
     };
 }
 
-/// A sandbox answer, read in the order fx needs its fields. A field that fails is recorded in
+/// A sandbox answer, read in the order tx needs its fields. A field that fails is recorded in
 /// `problem` by its path, so the N1 line can name it (V3).
 fn parseSandbox(arena: Allocator, bytes: []const u8, problem: *reply.Problem) reply.ParseError!Answer {
     const root = try reply.rootOf(arena, bytes, problem);
@@ -971,9 +971,9 @@ pub const Manifest = struct {
     brought: FileMap,
     /// `size mtime` of each file over the size limit that N8 already counted (V9).
     skipped: []const []const u8,
-    /// The SHA-256 (hex) of the bring-back roots last written to `.git/fx-bring-back` (V9).
+    /// The SHA-256 (hex) of the bring-back roots last written to `.git/tx-bring-back` (V9).
     bring_back_roots: ?[]const u8,
-    /// The SHA-256 (hex) of the pending names last written to `.git/fx-pending-back` (V9).
+    /// The SHA-256 (hex) of the pending names last written to `.git/tx-pending-back` (V9).
     pending_sha: ?[]const u8 = null,
     /// The stamps the last committed bring-back covered, its own included, as spent (V9). The next
     /// bring-back script deletes them before it walks, and this list is replaced when that bring-back commits.
@@ -1295,8 +1295,8 @@ fn writeRecords(w: *std.Io.Writer, files: *const FileMap) !void {
     try w.writeAll("}");
 }
 
-/// The prefix of a run's stamp file in `R/.git` (V6): `fx-stamp-` and the run id.
-pub const stamp_prefix = "fx-stamp-";
+/// The prefix of a run's stamp file in `R/.git` (V6): `tx-stamp-` and the run id.
+pub const stamp_prefix = "tx-stamp-";
 const run_id_hex_bytes: usize = 16;
 const max_pending_bytes: usize = 4 * 1024 * 1024;
 
@@ -1310,7 +1310,7 @@ pub fn validRunIdHex(run_id: []const u8) bool {
     return true;
 }
 
-/// The stamp name for a run id: `fx-stamp-` and the id.
+/// The stamp name for a run id: `tx-stamp-` and the id.
 pub fn stampName(alloc: Allocator, run_id: []const u8) Allocator.Error![]const u8 {
     return fmt_rt.allocPrint(alloc, "{s}{s}", .{ stamp_prefix, run_id });
 }

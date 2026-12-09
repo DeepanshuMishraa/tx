@@ -6,7 +6,7 @@ const Allocator = std.mem.Allocator;
 
 /// The notice of a shell run's result JSON, such as the reason line and the
 /// host's timeout line, joined by newlines. The shell snapshot warning is left
-/// out, since the TUI and `fx ask` already show it through their own notice.
+/// out, since the TUI and `tx ask` already show it through their own notice.
 /// The caller owns the text. Null when the result has no such line, or is not
 /// a JSON object with a string `notice`.
 pub fn visibleNotice(alloc: Allocator, result_json: []const u8) Allocator.Error!?[]u8 {

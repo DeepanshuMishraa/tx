@@ -1,30 +1,30 @@
-//! The decisions for fx's Rex resume rule.
+//! The decisions for tx's Rex resume rule.
 //!
-//! fx adds one `require("fx")` line to Rex's init.lua and writes fx.lua, which
-//! names fx's resume command. `decide` turns what fx observed into one `Step`,
+//! tx adds one `require("tx")` line to Rex's init.lua and writes tx.lua, which
+//! names tx's resume command. `decide` turns what tx observed into one `Step`,
 //! and the caller carries it out. This file performs no I/O, reads no clock,
-//! and never allocates: the edits and the fx.lua text go into buffers that the
+//! and never allocates: the edits and the tx.lua text go into buffers that the
 //! caller passes in. It imports only `std`.
 
 const std = @import("std");
 
 pub const max_init_bytes: usize = 1024 * 1024;
-pub const require_line = "require(\"fx\") -- fx resume rule; turn it off with the rex_resume_rule setting";
-pub const fx_lua_first_line = "-- Written by fx. fx owns this file and its Rex resume rule.";
+pub const require_line = "require(\"tx\") -- tx resume rule; turn it off with the rex_resume_rule setting";
+pub const tx_lua_first_line = "-- Written by tx. tx owns this file and its Rex resume rule.";
 
 pub const InitState = enum { missing, plain, not_plain, read_only, too_big, not_text };
-pub const FxLuaState = enum { missing, ours, foreign, not_plain };
+pub const TxLuaState = enum { missing, ours, foreign, not_plain };
 pub const RecordState = enum { none, trusted, no_rule, other };
 pub const LineState = enum { absent, ours, foreign };
 
 pub const Observation = struct {
     setting_on: bool,
-    added_before: bool, // fx's state file says fx added the rule for this config file before
-    record: RecordState, // Rex's answer about fx's own record
+    added_before: bool, // tx's state file says tx added the rule for this config file before
+    record: RecordState, // Rex's answer about tx's own record
     init: InitState,
     line: LineState, // .absent when init is .missing
-    mentions_fx_rule: bool, // init.lua text contains "resume.trust.fx"
-    fx_lua: FxLuaState,
+    mentions_tx_rule: bool, // init.lua text contains "resume.trust.tx"
+    tx_lua: TxLuaState,
     check_ok: bool, // `rex config check` passed before any change
 };
 
@@ -39,27 +39,27 @@ pub const Skip = enum {
     config_broken,
     user_rule,
     foreign_line,
-    foreign_fx_lua,
+    foreign_tx_lua,
     user_removed,
 };
 
 pub const Step = union(enum) { skip: Skip, add, remove };
 
-const fx_rule_key = "resume.trust.fx";
-const fx_path_rule_key = "resume.trust.fx_path";
-const fx_program = "fx";
-const fx_lua_second_line = "-- Turn it off with the rex_resume_rule setting in fx's settings.json.\n";
+const tx_rule_key = "resume.trust.tx";
+const tx_path_rule_key = "resume.trust.tx_path";
+const tx_program = "tx";
+const tx_lua_second_line = "-- Turn it off with the rex_resume_rule setting in tx's settings.json.\n";
 const newline_lf = "\n";
 const newline_crlf = "\r\n";
 
-/// Each prefix that starts a Lua require of the fx module, not counting ours.
+/// Each prefix that starts a Lua require of the tx module, not counting ours.
 const foreign_prefixes = [_][]const u8{
-    "require(\"fx\")",
-    "require('fx')",
-    "require \"fx\"",
-    "require 'fx'",
-    "require\"fx\"",
-    "require'fx'",
+    "require(\"tx\")",
+    "require('tx')",
+    "require \"tx\"",
+    "require 'tx'",
+    "require\"tx\"",
+    "require'tx'",
 };
 
 pub fn decide(obs: Observation) Step {
@@ -71,9 +71,9 @@ pub fn decide(obs: Observation) Step {
     if (obs.record != .no_rule) return .{ .skip = .record_not_no_rule };
     if (initSkip(obs.init)) |skip| return .{ .skip = skip };
     if (!obs.check_ok) return .{ .skip = .config_broken };
-    if (obs.mentions_fx_rule) return .{ .skip = .user_rule };
+    if (obs.mentions_tx_rule) return .{ .skip = .user_rule };
     if (obs.line == .foreign) return .{ .skip = .foreign_line };
-    if (obs.fx_lua == .foreign or obs.fx_lua == .not_plain) return .{ .skip = .foreign_fx_lua };
+    if (obs.tx_lua == .foreign or obs.tx_lua == .not_plain) return .{ .skip = .foreign_tx_lua };
     if (obs.added_before and obs.line == .absent) return .{ .skip = .user_removed };
     return .add;
 }
@@ -102,8 +102,8 @@ pub fn scanLine(text: []const u8) LineState {
     return if (foreign) .foreign else .absent;
 }
 
-pub fn mentionsFxRule(text: []const u8) bool {
-    return std.mem.find(u8, text, fx_rule_key) != null;
+pub fn mentionsTxRule(text: []const u8) bool {
+    return std.mem.find(u8, text, tx_rule_key) != null;
 }
 
 pub fn isText(text: []const u8) bool {
@@ -147,14 +147,14 @@ pub fn removeLine(text: []const u8, out: []u8) []const u8 {
     return out[0..at];
 }
 
-pub fn isOurFxLua(text: []const u8) bool {
-    return std.mem.eql(u8, withoutCr(text[0..lineEnd(text, 0)]), fx_lua_first_line);
+pub fn isOurTxLua(text: []const u8) bool {
+    return std.mem.eql(u8, withoutCr(text[0..lineEnd(text, 0)]), tx_lua_first_line);
 }
 
-/// Writes fx.lua into `out`, or returns null when `out` is too small.
-pub fn fxLua(out: []u8, exe_path: ?[]const u8, sessions_dir: []const u8) ?[]const u8 {
+/// Writes tx.lua into `out`, or returns null when `out` is too small.
+pub fn txLua(out: []u8, exe_path: ?[]const u8, sessions_dir: []const u8) ?[]const u8 {
     var sink: Sink = .{ .out = out };
-    writeFxLua(&sink, exe_path, sessions_dir) catch return null;
+    writeTxLua(&sink, exe_path, sessions_dir) catch return null;
     return out[0..sink.len];
 }
 
@@ -172,13 +172,13 @@ const Sink = struct {
     }
 };
 
-fn writeFxLua(sink: *Sink, exe_path: ?[]const u8, sessions_dir: []const u8) SinkError!void {
-    try sink.bytes(fx_lua_first_line ++ "\n");
-    try sink.bytes(fx_lua_second_line);
-    try writeResumeRule(sink, fx_rule_key, fx_program, sessions_dir);
+fn writeTxLua(sink: *Sink, exe_path: ?[]const u8, sessions_dir: []const u8) SinkError!void {
+    try sink.bytes(tx_lua_first_line ++ "\n");
+    try sink.bytes(tx_lua_second_line);
+    try writeResumeRule(sink, tx_rule_key, tx_program, sessions_dir);
     const exe = exe_path orelse return;
-    if (std.mem.eql(u8, exe, fx_program)) return;
-    try writeResumeRule(sink, fx_path_rule_key, exe, sessions_dir);
+    if (std.mem.eql(u8, exe, tx_program)) return;
+    try writeResumeRule(sink, tx_path_rule_key, exe, sessions_dir);
 }
 
 fn writeResumeRule(sink: *Sink, key: []const u8, program: []const u8, sessions_dir: []const u8) SinkError!void {

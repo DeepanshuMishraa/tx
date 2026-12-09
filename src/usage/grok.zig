@@ -37,7 +37,7 @@ pub const Settings = struct {
     plan: ?[]const u8 = null,
     /// Whether pay-as-you-go is on.
     on_demand_enabled: ?bool = null,
-    /// Where a team manages its usage instead of fx showing it.
+    /// Where a team manages its usage instead of tx showing it.
     usage_url: ?[]const u8 = null,
 };
 

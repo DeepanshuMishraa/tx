@@ -178,16 +178,16 @@ const gateway_transfer_buffer_bytes: usize = 256 * 1024;
 const provider_failure_detail_max_bytes: usize = 600;
 // Covers a 4 MiB string at worst-case JSON escaping plus SSE framing.
 const max_sse_event_line_bytes: usize = 32 * 1024 * 1024;
-const e2e_gateway_chat_url_env = "FX_TEST_GATEWAY_CHAT_URL";
-const e2e_gateway_models_url_env = "FX_TEST_GATEWAY_MODELS_URL";
-const e2e_gateway_credits_url_env = "FX_TEST_GATEWAY_CREDITS_URL";
+const e2e_gateway_chat_url_env = "TX_TEST_GATEWAY_CHAT_URL";
+const e2e_gateway_models_url_env = "TX_TEST_GATEWAY_MODELS_URL";
+const e2e_gateway_credits_url_env = "TX_TEST_GATEWAY_CREDITS_URL";
 const default_gateway_base_url = "https://ai-gateway.vercel.sh";
 pub const vercel_ai_gateway_team_header = "x-vercel-ai-gateway-team";
 pub const vercel_gateway_extended_time_header = "x-vercel-gateway-extended-time";
 pub const vercel_gateway_extended_time_value = "true";
-/// Identifies fx on every AI Gateway request; the zig std.http default
+/// Identifies tx on every AI Gateway request; the zig std.http default
 /// (`zig/<version> (std.http)`) is never sent to the gateway.
-pub const user_agent = "fx/" ++ build_options.app_version;
+pub const user_agent = "tx/" ++ build_options.app_version;
 var resolved_model_trace_emitted = std.atomic.Value(bool).init(false);
 var test_cancel_watcher_spawn_error: ?anyerror = null;
 var test_cancel_watcher_poll_ms: ?i64 = null;
@@ -264,7 +264,7 @@ pub fn fetchUsageGet(
 }
 
 /// The same GET as `fetchUsageGet`, through a host transport instead of
-/// fx's own HTTP client: the JS host in WebAssembly, which cannot open
+/// tx's own HTTP client: the JS host in WebAssembly, which cannot open
 /// sockets. Pulses `cooperative_pulse` while the host has nothing ready.
 /// Redirects are the host's: `fetch` follows them and drops `authorization`
 /// when one leaves the origin.
@@ -310,15 +310,15 @@ fn usageExtraHeaders(buf: *[4]std.http.Header, gateway_team: ?[]const u8, accoun
         .none => {},
         .chatgpt => |id| {
             buf[count] = .{ .name = "chatgpt-account-id", .value = id };
-            buf[count + 1] = .{ .name = "originator", .value = "fx" };
+            buf[count + 1] = .{ .name = "originator", .value = "tx" };
             count += 2;
         },
         // The proxy reads a subscription token only with the Grok CLI's
-        // token-auth marker, the same one fx's Grok requests send.
+        // token-auth marker, the same one tx's Grok requests send.
         .grok => |id| {
             buf[count] = .{ .name = "X-XAI-Token-Auth", .value = "xai-grok-cli" };
             buf[count + 1] = .{ .name = "x-userid", .value = id };
-            buf[count + 2] = .{ .name = "x-grok-client-identifier", .value = "fx" };
+            buf[count + 2] = .{ .name = "x-grok-client-identifier", .value = "tx" };
             count += 3;
         },
     }
@@ -792,7 +792,7 @@ const StaleConnectionEvidence = struct {
 };
 
 /// A pooled connection that the server closed while it sat idle fails as
-/// soon as fx writes the request or reads the response head, before any
+/// soon as tx writes the request or reads the response head, before any
 /// response byte arrives, and the socket says the peer closed it. Servers
 /// close idle connections without reading what arrives next, so the request
 /// goes out once more on a fresh connection and the failure is never
@@ -2105,9 +2105,9 @@ fn gatewayExtraHeaders(
 ) []const std.http.Header {
     std.debug.assert(buf.len >= gateway_extra_headers_max);
     var len: usize = 0;
-    buf[len] = .{ .name = "HTTP-Referer", .value = "https://github.com/vercel-labs/fx" };
+    buf[len] = .{ .name = "HTTP-Referer", .value = "https://github.com/DeepanshuMishraa/tx" };
     len += 1;
-    buf[len] = .{ .name = "X-Title", .value = "fx" };
+    buf[len] = .{ .name = "X-Title", .value = "tx" };
     len += 1;
     buf[len] = .{ .name = vercel_gateway_extended_time_header, .value = vercel_gateway_extended_time_value };
     len += 1;
@@ -2140,7 +2140,7 @@ fn gatewayExtraHeaders(
 pub const agent_trace_headers_max = 3;
 
 /// AI Gateway's agent trace headers for one request, written into `buf`. The
-/// native client and the libfx host transport both send these.
+/// native client and the libtx host transport both send these.
 pub fn agentTraceHeaders(
     buf: *[agent_trace_headers_max]std.http.Header,
     session_id: ?[]const u8,
@@ -3424,7 +3424,7 @@ const SseStreamedToolInput = struct {
     }
 };
 
-/// Gives each call of one AI Gateway reply the id fx keeps for it
+/// Gives each call of one AI Gateway reply the id tx keeps for it
 /// (`tool_call_ids.ReplyIds`). It rewrites the reply's tool events before the
 /// parser or the replay builder reads them, so a call, its streamed input, and
 /// its replay part all carry that id. A call the provider ran keeps its own
@@ -3440,7 +3440,7 @@ const SseCallIds = struct {
 
     reply: tool_call_ids.ReplyIds,
     streams: std.ArrayList(Stream) = .empty,
-    /// The id each call's events named, by the other id fx gave the call.
+    /// The id each call's events named, by the other id tx gave the call.
     /// Keys are owned by `reply` or by a stream's source; values are owned.
     renamed: collections.StringArrayMap([]u8) = .empty,
 
@@ -3459,11 +3459,11 @@ const SseCallIds = struct {
 
     /// Gives a call that repeats a call from an earlier reply, the same id,
     /// tool, and arguments, that id back (`tool_call_ids.ReplyIds.sameCallAgain`).
-    /// The id fx gave it as it arrived stays its provisional id, so its live
+    /// The id tx gave it as it arrived stays its provisional id, so its live
     /// start and its replay part still find it.
     fn restoreCallsSentAgain(self: *SseCallIds, alloc: std.mem.Allocator, calls: []SseToolCallAccumulator) !void {
         for (calls) |*call| {
-            if (call.provenance != .fx_local or call.final_identity != .valid) continue;
+            if (call.provenance != .tx_local or call.final_identity != .valid) continue;
             // Its streamed input already names another id.
             if (call.provisional_id.items.len != 0) continue;
             const source = self.renamed.get(call.id.items) orelse continue;
@@ -3483,7 +3483,7 @@ const SseCallIds = struct {
         };
     }
 
-    /// Sets the call id of one tool event to the id fx keeps. `event_alloc`
+    /// Sets the call id of one tool event to the id tx keeps. `event_alloc`
     /// owns `root`; the id it writes stays valid until deinit.
     fn rewrite(
         self: *SseCallIds,
@@ -3586,7 +3586,7 @@ const SseToolCallAccumulator = struct {
     provider_result: ?[]u8 = null,
     provider_result_state: ProviderResultState = .none,
     final_identity: types.FinalToolIdentity = .valid,
-    provenance: types.ToolExecutionProvenance = .fx_local,
+    provenance: types.ToolExecutionProvenance = .tx_local,
 
     fn deinit(self: *SseToolCallAccumulator, alloc: std.mem.Allocator) void {
         self.id.deinit(alloc);
@@ -3979,7 +3979,7 @@ const error_type_names = [_][]const u8{
     "AI_APICallError",
 };
 
-/// What an SSE `error` event says about the request: fx classifies what has a
+/// What an SSE `error` event says about the request: tx classifies what has a
 /// code and resends what is unclear. This differs from the Responses protocol
 /// (`responses_protocol.zig` `accept_failure`), which ends the turn for
 /// `provider_error` and for a missing code. The AI Gateway names a provider
@@ -3989,7 +3989,7 @@ const error_type_names = [_][]const u8{
 /// are resent until Esc: a coded one as a server error, an uncoded one the
 /// same way.
 const ErrorEventClass = enum {
-    /// Neither a code nor a usable HTTP status, so fx cannot tell whether a
+    /// Neither a code nor a usable HTTP status, so tx cannot tell whether a
     /// resend can succeed.
     uncoded,
     /// A server error or overload, which a resend can outlive.
@@ -3997,7 +3997,7 @@ const ErrorEventClass = enum {
     /// The gateway ended a stream that ran too long.
     stream_timeout,
     rate_limited,
-    /// A code a resend cannot fix, or a code fx does not recognize and no
+    /// A code a resend cannot fix, or a code tx does not recognize and no
     /// status to say more: a resend repeats the same request.
     non_retryable,
     /// The provider's output content filter blocked the answer, sent as an
@@ -4027,7 +4027,7 @@ fn errorEventClass(root: std.json.Value) ErrorEventClass {
     if (isContentFilterBlock(root)) return .content_filter;
     const status_class = if (providerErrorEventStatus(root)) |status| httpStatusClass(status) else null;
     const code = providerErrorEventCode(root) orelse return status_class orelse .uncoded;
-    // A code fx recognizes decides. One it does not, such as an upstream
+    // A code tx recognizes decides. One it does not, such as an upstream
     // provider's own `upstream_error`, says less than the status that came
     // with it.
     return recognizedCodeClass(code) orelse status_class orelse .non_retryable;
@@ -4141,7 +4141,7 @@ fn httpStatusClass(status: u16) ?ErrorEventClass {
 /// an error or missing and an error event carried a classified code, which
 /// beats it. Error events decide an error finish or a missing one; any other
 /// normal finish decides on its own. A provider error with nothing to
-/// classify it is unclear, and fx resends it.
+/// classify it is unclear, and tx resends it.
 fn streamFailureCause(
     class: ?ErrorEventClass,
     finish: ?types.ProviderFinishReason,
@@ -4381,7 +4381,7 @@ fn captureProviderFailureDetail(alloc: std.mem.Allocator, current: *?[]u8, root:
 
 /// The deepest provider value a notice detail renders as JSON. No real error
 /// body nests anywhere near this, and `std.json.Stringify` aborts past 256
-/// levels in safe builds, so a provider's value can never take fx down.
+/// levels in safe builds, so a provider's value can never take tx down.
 const max_rendered_detail_depth = 32;
 
 /// Renders a provider error value in which nothing named the failure, or the
@@ -4829,7 +4829,7 @@ fn consumeSseStreamTraced(
         data_event_count += 1;
 
         defer _ = scope.event_arena.reset(.retain_capacity);
-        // fx serializes parts of an event, such as a tool input or provider
+        // tx serializes parts of an event, such as a tool input or provider
         // metadata, and std.json.Stringify aborts past 256 levels.
         if (json_depth.exceeds(json_text)) {
             debug_trace.logf("sse", "event type=too_deep bytes={d} max_depth={d}", .{ json_text.len, json_depth.max_depth });
@@ -4837,7 +4837,7 @@ fn consumeSseStreamTraced(
         }
         var root = std.json.parseFromSliceLeaky(std.json.Value, scope.event_arena.allocator(), json_text, .{}) catch |err| {
             if (err == error.OutOfMemory) return err;
-            // A duplicate key is valid JSON that fx refuses, so resending
+            // A duplicate key is valid JSON that tx refuses, so resending
             // would get the same event back.
             if (err == error.DuplicateField) {
                 debug_trace.logf("sse", "event type=duplicate_key bytes={d}", .{json_text.len});
@@ -5206,7 +5206,7 @@ fn consumeSseStreamTraced(
         } else if (std.mem.eql(u8, event_type, "finish")) {
             finish_timeout = providerFailureCause(root) == .gateway_stream_timeout;
             const finish_event = parseSseFinishEvent(alloc, root, &scope.provider_failure_detail) catch |err| switch (err) {
-                // A finish fx cannot read ends the stream as one without a
+                // A finish tx cannot read ends the stream as one without a
                 // finish, so the turn resends it like any stream that ended
                 // early.
                 error.InvalidProviderFinishReason, error.UnknownProviderFinishReason => {
@@ -5240,7 +5240,7 @@ fn consumeSseStreamTraced(
     if (finish_reason_holder == .stop or finish_reason_holder == .tool_calls or compaction_finish) {
         completion.provider_state_json = try scope.replay.finish(completion.content orelse "", completion.tool_calls);
     } else if (finish_reason_holder == .length) {
-        // fx runs the calls a cut reply finished, and the next request must
+        // tx runs the calls a cut reply finished, and the next request must
         // carry their provider state, such as Gemini's thought signatures.
         // A part the cut left open, or state over the size cap, cannot be
         // replayed; the next request then goes without provider state, as a

@@ -275,7 +275,7 @@ fn terminateTracked(
 }
 
 /// A tracker that answers as the test scripted it, so `terminateTracked` runs
-/// without a process that fx may not read or signal.
+/// without a process that tx may not read or signal.
 const ScriptedTracker = struct {
     scan_incomplete: bool = false,
     refresh_error: ?anyerror = null,

@@ -1,5 +1,5 @@
-//! fx's side of the hooks engine: the host it runs on, and later the loaded
-//! hook files and the calls from each fx event. Outside code imports only this file.
+//! tx's side of the hooks engine: the host it runs on, and later the loaded
+//! hook files and the calls from each tx event. Outside code imports only this file.
 
 pub const trust = @import("trust.zig");
 pub const loader = @import("loader.zig");

@@ -1,5 +1,5 @@
 //! Per-repository consent record for copying a repository to a Vercel destination
-//! (`{fx_home}/sandbox/state/{repo_key}/consent.json`). Strict decoder with fuzz
+//! (`{tx_home}/sandbox/state/{repo_key}/consent.json`). Strict decoder with fuzz
 //! target (R3.2, R3.5); written atomically only after an explicit yes (R3.4).
 
 const std = @import("std");
@@ -95,13 +95,13 @@ pub fn matchesDestination(record: Record, team_id: []const u8, project_id: []con
 
 pub fn hasForDestination(
     arena: Allocator,
-    fx_home: []const u8,
+    tx_home: []const u8,
     key: []const u8,
     team_id: []const u8,
     project_id: []const u8,
 ) Allocator.Error!bool {
     const zio = io_mod.getIo();
-    var home_dir = io_mod.openDirAbsoluteNoFollow(fx_home, .{ .iterate = true }) catch |err| {
+    var home_dir = io_mod.openDirAbsoluteNoFollow(tx_home, .{ .iterate = true }) catch |err| {
         if (err != error.FileNotFound) debug_trace.logf("remote setup", "consent check skipped: {s}", .{@errorName(err)});
         return false;
     };
@@ -147,7 +147,7 @@ pub fn hasForDestination(
 
 pub fn write(
     arena: Allocator,
-    fx_home: []const u8,
+    tx_home: []const u8,
     key: []const u8,
     team_id: []const u8,
     project_id: []const u8,
@@ -160,7 +160,7 @@ pub fn write(
         .confirmed_at = confirmed_at,
     });
     const zio = io_mod.getIo();
-    var home_dir = io_mod.openDirAbsoluteNoFollow(fx_home, .{ .iterate = true }) catch return error.WriteFailed;
+    var home_dir = io_mod.openDirAbsoluteNoFollow(tx_home, .{ .iterate = true }) catch return error.WriteFailed;
     defer home_dir.close(zio);
     var sandbox_dir = io_mod.openOrCreateVerifiedPrivateDirFromDir(home_dir, "sandbox") catch return error.WriteFailed;
     defer sandbox_dir.close();

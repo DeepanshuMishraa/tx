@@ -79,9 +79,9 @@ pub const Config = struct {
     user_hooks: ?*runtime_lifecycle.UserHooksRuntime = null,
     /// Whether only hooks a person trusted may run here. Always true in production; the default is the safe value.
     hooks_trust_required: bool = true,
-    /// Set by a libfx host that adds provider credentials at its fetch edge
+    /// Set by a libtx host that adds provider credentials at its fetch edge
     /// (`provider_auth_mode == .host_managed`): a child on a route the host
-    /// manages sends no credential of fx's, as the main agent does.
+    /// manages sends no credential of tx's, as the main agent does.
     host_manages_provider_routes: bool = false,
 };
 
@@ -96,9 +96,9 @@ const Context = struct {
     turn_outcome: ?types.TurnPresentationOutcome = null,
     refreshed_credential: ?credentials.Credential = null,
     /// Guards the sign-in in `config.tool_context`, which a refresh on the
-    /// run's thread replaces while a command's `fx mcp call` reads it.
+    /// run's thread replaces while a command's `tx mcp call` reads it.
     credential_mutex: std.Io.Mutex = .init,
-    /// This run as the agent its commands' `fx mcp call` acts for, or 0
+    /// This run as the agent its commands' `tx mcp call` acts for, or 0
     /// where no bridge exists (`McpCallRun`).
     mcp_call: McpCallRun = .{},
 
@@ -159,7 +159,7 @@ const Context = struct {
 };
 
 /// A subagent's run outside the terminal app, as the agent its commands'
-/// `fx mcp call` acts for. The child is checked by its parent only inside a
+/// `tx mcp call` acts for. The child is checked by its parent only inside a
 /// run, whose context lives as long as the run, so each run is an agent of
 /// its own: during it, a command's call is checked as the child's own direct
 /// call then, and asks the parent as such a call does; when it ends, the
@@ -183,7 +183,7 @@ const McpCallRun = struct {
         if (self.id == 0) return;
         self.ended.store(true, .seq_cst);
         if (self.asking.load(.seq_cst) > 0) {
-            debug_trace.logf("mcp-call", "subagent run ended while a command's fx mcp call asked its parent; the question is dropped dropped=bridge_approval", .{});
+            debug_trace.logf("mcp-call", "subagent run ended while a command's tx mcp call asked its parent; the question is dropped dropped=bridge_approval", .{});
             // The run's own work is done, and the run's worker ends with it.
             // A hosted run's worker is the app's child agent's, which the
             // app's own end of the agent stops.
@@ -307,7 +307,7 @@ pub fn run(
             admission.effort.label(),
         },
     );
-    if (!routed_config.tool_context.provider_capabilities.fx_search) {
+    if (!routed_config.tool_context.provider_capabilities.tx_search) {
         routed_config.tool_context.web_search_backend = null;
         routed_config.tool_context.web_search_runtime_ready = false;
     }
@@ -326,7 +326,7 @@ pub fn run(
         .cancel = cancel,
         .subagent_id = trace_context.subagent_id,
     };
-    // The parent's runtime outlives this frame, as the one `fx acp` holds does, so a command this run
+    // The parent's runtime outlives this frame, as the one `tx acp` holds does, so a command this run
     // yielded must not call back into `context` after return.
     defer if (context.refreshed_credential) |*credential| credential.deinit(turn.alloc);
     // Declared after the deinit above, so it runs first: no field of `context` changes before it is detached.
@@ -753,7 +753,7 @@ fn refreshGatewayCredential(
 
     const worker_token = try alloc.dupe(u8, refreshed.token);
     errdefer secret.zeroAndFree(alloc, worker_token);
-    // A command's `fx mcp call` copies the sign-in under this lock.
+    // A command's `tx mcp call` copies the sign-in under this lock.
     context.credential_mutex.lockUncancelable(io_mod.getIo());
     defer context.credential_mutex.unlock(io_mod.getIo());
     if (context.refreshed_credential) |*current| current.deinit(context.turn.alloc);

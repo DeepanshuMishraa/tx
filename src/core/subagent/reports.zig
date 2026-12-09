@@ -64,13 +64,13 @@ pub const Pending = struct {
 
 /// Folds a parent's report lines, oldest first, into the reports it is
 /// still owed. A finish owes one when its
-/// line says so, or when crash repair closed a work this fx started as
-/// interrupted or lost: repair writes no fx data, and `Repair` always
-/// reports. A finish older fx wrote owes nothing, so an upgrade wakes no
+/// line says so, or when crash repair closed a work this tx started as
+/// interrupted or lost: repair writes no tx data, and `Repair` always
+/// reports. A finish older tx wrote owes nothing, so an upgrade wakes no
 /// parent. The parent's `child_report` takes a report. Reports stay in the
 /// order they became owed, the order resume posts them (`Resumed`).
 pub const PendingFold = struct {
-    /// Works this fx started that have not finished.
+    /// Works this tx started that have not finished.
     started: std.ArrayList(Key) = .empty,
     pending: std.ArrayList(Pending) = .empty,
 
@@ -100,7 +100,7 @@ pub const PendingFold = struct {
                 if (owed.owed and self.findPending(finished.child, finished.work_id) == null) try self.pending.append(alloc, .{
                     .child_id = finished.child,
                     .work_id = finished.work_id,
-                    .outcome = child_state.fxOutcome(finished.outcome),
+                    .outcome = child_state.txOutcome(finished.outcome),
                     .end = owed.end,
                     .failure = child_state.finishFailure(finished.data),
                 });
@@ -128,7 +128,7 @@ pub const PendingFold = struct {
         }
     }
 
-    /// Who started the work this fx opened, forgotten once taken; null for
+    /// Who started the work this tx opened, forgotten once taken; null for
     /// one it didn't open.
     fn takeStarted(self: *PendingFold, child_id: []const u8, work_id: []const u8) ?StartedBy {
         for (self.started.items, 0..) |key, index| {
@@ -172,7 +172,7 @@ pub const Report = struct {
     /// How many of the parent's messages waiting for the child the user's
     /// stop dropped. A cancelled report with no `work_id` is the notice of
     /// that drop when the stopped work owed no report. A failed report with
-    /// no `work_id` tells of messages fx lost and cannot name.
+    /// no `work_id` tells of messages tx lost and cannot name.
     dropped: usize = 0,
     /// Who started the work and why it was cancelled, or that the user
     /// closed a completed work, so the parent needn't guess.
@@ -195,7 +195,7 @@ pub const Message = struct {
     agent: []const u8,
     child_id: []const u8,
     text: []const u8,
-    /// What the user typed in the turn that sent it, newest last, which fx
+    /// What the user typed in the turn that sent it, newest last, which tx
     /// adds and the sender can't write (`WorkerRuntime.typedThisTurn`).
     user_typed: []const []const u8 = &.{},
 };
@@ -203,7 +203,7 @@ pub const Message = struct {
 /// The text the parent receives for a subagent's message, framed as a
 /// report is. `started_by` is who started the sender's turn that sent it,
 /// when the host knows, and `user_typed` what the user typed in that turn, which
-/// fx writes in its own field, so the sender's text can't add one. Caller
+/// tx writes in its own field, so the sender's text can't add one. Caller
 /// owns the result.
 pub fn messageText(alloc: Allocator, agent: []const u8, child_id: []const u8, text: []const u8, max_output_bytes: usize, started_by: ?StartedBy, user_typed: []const []const u8) error{OutOfMemory}![]u8 {
     var scratch = std.heap.ArenaAllocator.init(alloc);
@@ -322,9 +322,9 @@ pub fn row(alloc: Allocator, user: types.UserTurn) error{OutOfMemory}!?Row {
     defer scratch_state.deinit();
     const scratch = scratch_state.allocator();
     const Fields = struct { agent: []const u8 = "", outcome: []const u8 = "", output: []const u8 = "", message: []const u8 = "" };
-    // fx writes each as a JSON string (`message`, `messageText`, and
+    // tx writes each as a JSON string (`message`, `messageText`, and
     // `monitor/event.zig`'s `frame`), so a frame with one as an array of
-    // numbers is not fx's, and draws as no row.
+    // numbers is not tx's, and draws as no row.
     const fields = json_decode.text_only.parseFromSliceLeaky(Fields, scratch, json_line, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return null,

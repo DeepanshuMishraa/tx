@@ -6,7 +6,7 @@ const profile_paths = @import("profile_paths.zig");
 const Allocator = std.mem.Allocator;
 
 /// Without it every entry point below does nothing, as in a build whose
-/// environment holds no `FX_TRACE*`, and the log's formatting is not built.
+/// environment holds no `TX_TRACE*`, and the log's formatting is not built.
 const trace_compiled_in = build_options.trace_log;
 
 const State = struct {
@@ -1060,10 +1060,10 @@ fn appendLineToFile(zio: std.Io, path: []const u8, line: []const u8) void {
 }
 
 fn loadOptionsFromEnv(alloc: Allocator, workspace_root: []const u8) !Options {
-    const trace_log = loadOptionalEnv("FX_TRACE_LOG");
-    const trace_flag = loadOptionalEnv("FX_TRACE");
-    const trace_stderr = loadOptionalEnv("FX_TRACE_STDERR");
-    const trace_scopes = loadOptionalEnv("FX_TRACE_SCOPES");
+    const trace_log = loadOptionalEnv("TX_TRACE_LOG");
+    const trace_flag = loadOptionalEnv("TX_TRACE");
+    const trace_stderr = loadOptionalEnv("TX_TRACE_STDERR");
+    const trace_scopes = loadOptionalEnv("TX_TRACE_SCOPES");
     const stderr_enabled = isTruthy(trace_stderr);
 
     if (trace_log) |raw_path| {
@@ -1129,7 +1129,7 @@ fn defaultLogPathForHome(alloc: Allocator, home: []const u8) ![]u8 {
 }
 
 fn fallbackLogPathForMillis(alloc: Allocator, millis: i64) ![]u8 {
-    return alloc.print("/tmp/fx-trace-{d}.log", .{millis});
+    return alloc.print("/tmp/tx-trace-{d}.log", .{millis});
 }
 
 fn ensureParentDir(path: []const u8) !void {

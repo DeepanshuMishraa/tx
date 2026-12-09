@@ -1,5 +1,5 @@
-# Review changes to the README, the contributor guide, and the libfx npm
-# README. Feature docs belong in --help and fx.sh/docs; see Documentation
+# Review changes to the README, the contributor guide, and the libtx npm
+# README. Feature docs belong in --help; see Documentation
 # in AGENTS.md.
 /README.md @fazxes
 /CONTRIBUTING.md @fazxes

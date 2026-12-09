@@ -37,7 +37,7 @@ pub const Unreadable = enum {
     /// It does not start with `http://` or `https://`, in any case.
     no_http_scheme,
     space_in_authority,
-    /// WHATWG ends the authority at a `\`, and fx does not.
+    /// WHATWG ends the authority at a `\`, and tx does not.
     backslash_in_authority,
     /// No host after the scheme or the user info, or `[]`.
     empty_host,

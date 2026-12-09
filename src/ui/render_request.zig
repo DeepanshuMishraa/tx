@@ -83,7 +83,7 @@ comptime {
     );
 }
 
-/// Whether fx's working marker, the `•` of `• Thinking`, shows at animation
+/// Whether tx's working marker, the `•` of `• Thinking`, shows at animation
 /// phase `phase`: a steady on/off blink with no fade. Folding in the padding
 /// keeps the phase non-negative so the blink wraps seamlessly across the cycle.
 pub fn markerBlinkVisible(phase: i16) bool {

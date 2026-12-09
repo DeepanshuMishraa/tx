@@ -196,7 +196,7 @@ pub fn Runtime(comptime App: type) type {
                     // subscription provider or an API key is doing the actual
                     // inference; that remembered team earns no marker then.
                     const oauth_inference_active = active_provider == .gateway and
-                        app.auth.credentialSource() == .fx_login;
+                        app.auth.credentialSource() == .tx_login;
                     const current = if (oauth_inference_active) selection.currentTeam() else null;
                     for (selection.teams.items) |team| {
                         if (count >= provider_picker_catalog.max_team_options) break;
@@ -205,7 +205,7 @@ pub fn Runtime(comptime App: type) type {
                             std.mem.eql(u8, slug, team.slug) or std.mem.eql(u8, slug, team.id)
                         else
                             false;
-                        // A team fx cannot use as it is shows why; that
+                        // A team tx cannot use as it is shows why; that
                         // mark wins over `current`.
                         const mark = team_readiness.rowMark(team.state);
                         column.annotations[count] = if (mark.len > 0) mark else if (is_current) "current" else "";
@@ -608,7 +608,7 @@ pub fn Runtime(comptime App: type) type {
 
         /// An ambient OIDC token satisfies the oauth method without a browser
         /// round trip. It is the only source worth switching to here: a stored
-        /// fx login session that reached this point was already judged dead by
+        /// tx login session that reached this point was already judged dead by
         /// the team load, so offering it back would switch to a corpse.
         /// Resumes the Vercel account choice once its team list loads, if the
         /// picker still shows that provider's methods.
@@ -668,7 +668,7 @@ pub fn Runtime(comptime App: type) type {
                 // last column the choice has: the login is still the
                 // credential the user asked for, teams or not.
                 .unavailable => {
-                    try commitSource(app, agents.screenAgentOf(app), .fx_login, provider);
+                    try commitSource(app, agents.screenAgentOf(app), .tx_login, provider);
                     return;
                 },
             }
@@ -817,7 +817,7 @@ pub fn Runtime(comptime App: type) type {
             // cursor never wraps past the column (`columnOptions`).
             const shown = selection.teams.items[0..@min(selection.teams.items.len, provider_picker_catalog.max_team_options)];
             const saved = if (savedTeamIndex(selection)) |found| (if (found < shown.len) found else null) else null;
-            // The saved team when fx can use it, else the first team it can
+            // The saved team when tx can use it, else the first team it can
             // use (`tests/tla/team_readiness/TeamPick.tla` NeverDefaultKnownRefused).
             const index = team_readiness.defaultIndex(shown, saved);
             if (index >= shown.len) return;

@@ -230,13 +230,13 @@ pub fn observe(
 pub const SyncOutcome = enum {
     /// The requested terminal is indexed, or this owner has no such terminal.
     indexed,
-    /// The requested terminal ended with the fx process that started it.
+    /// The requested terminal ended with the tx process that started it.
     ended_with_owner,
 };
 
 /// Indexes this owner's terminals that the managed runtime does not know yet,
 /// which happens after resume. Listing reconciles them first, so a terminal
-/// whose owning fx process is gone reads as lost. Such terminals are never
+/// whose owning tx process is gone reads as lost. Such terminals are never
 /// reattached or indexed; `requested_session_id` reports whether it is one.
 pub fn syncOwned(ctx: Context, requested_session_id: []const u8) !SyncOutcome {
     var catalog_authority = try reloadOwnerCatalogAuthority(ctx);
@@ -260,7 +260,7 @@ pub fn syncOwned(ctx: Context, requested_session_id: []const u8) !SyncOutcome {
             continue;
         }
         // This process starts and indexes its own terminals, so an unknown
-        // lost terminal belonged to an fx process instance that has exited.
+        // lost terminal belonged to a tx process instance that has exited.
         if (facts.lifecycle == .lost) {
             if (std.mem.eql(u8, facts.session_id, requested_session_id)) {
                 outcome = .ended_with_owner;

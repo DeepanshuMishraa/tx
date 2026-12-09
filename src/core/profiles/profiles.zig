@@ -1,11 +1,11 @@
 //! Agent profiles: named, saved settings for what an agent may do. Main runs
-//! in one profile, `main` unless `fx --profile` names another, and each
+//! in one profile, `main` unless `tx --profile` names another, and each
 //! subagent starts in the profile main names for it, `main` by default.
 //!
 //! A profile is a folder, `<name>/profile.json` with an optional
-//! `<name>/prompt.md`. A name resolves from the user's `~/.fx/agents/` first,
-//! then enabled mods in name order, then the repository's `.fx/agents/`, then
-//! fx's own `main` and `agent`. A mod's or repository's profile never sets the
+//! `<name>/prompt.md`. A name resolves from the user's `~/.tx/agents/` first,
+//! then enabled mods in name order, then the repository's `.tx/agents/`, then
+//! tx's own `main` and `agent`. A mod's or repository's profile never sets the
 //! permission mode, so it cannot grant itself access, and its files never
 //! resolve outside its own folder or repository.
 
@@ -21,7 +21,7 @@ const io_mod = @import("../shared/io.zig");
 const pathing = @import("../workspace/pathing.zig");
 const profile_paths = @import("../shared/profile_paths.zig");
 const sort_utils = @import("../shared/sort_utils.zig");
-const mods_mod = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const mods_mod = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -48,7 +48,7 @@ pub const IgnoredReason = enum {
     mod_cannot_set_permissions,
 };
 
-/// A key a profile set that fx did not apply.
+/// A key a profile set that tx did not apply.
 pub const Ignored = struct {
     key: []const u8,
     reason: IgnoredReason,
@@ -65,7 +65,7 @@ pub const Profile = struct {
     effort: ?types.ReasoningEffort = null,
     /// Null means the agent runs under its parent's mode.
     permission_mode: ?types.PermissionMode = null,
-    /// Tool names. `*` means every tool fx has and `!name` removes one.
+    /// Tool names. `*` means every tool tx has and `!name` removes one.
     /// Set, it decides the agent's tools, even ones its parent lacks;
     /// null, the agent has its parent's.
     tools: ?[]const []const u8 = null,
@@ -84,7 +84,7 @@ pub const Entry = struct {
     source: Source,
     /// Set when `source == .mod`: the name of the mod that defines it.
     mod_name: ?[]const u8 = null,
-    /// The profile's own model, effort, and tools; null keeps the ones fx
+    /// The profile's own model, effort, and tools; null keeps the ones tx
     /// runs with.
     model: ?[]const u8 = null,
     effort: ?types.ReasoningEffort = null,
@@ -115,25 +115,25 @@ pub const ModClash = struct {
 
 /// Where profiles are saved. Any may be absent.
 pub const Roots = struct {
-    /// `~/.fx/agents`.
+    /// `~/.tx/agents`.
     home: ?[]const u8 = null,
-    /// `~/.fx/mods` (or `$FX_HOME/mods`). When set and `mod_roots` is null,
+    /// `~/.tx/mods` (or `$TX_HOME/mods`). When set and `mod_roots` is null,
     /// readers pin enabled mods around each scan or load.
     mods_dir: ?[]const u8 = null,
     /// Explicit mod agent roots (for tests or a caller that already holds pins).
     mod_roots: ?[]const ModRoot = null,
-    /// `<workspace>/.fx/agents`.
+    /// `<workspace>/.tx/agents`.
     project: ?[]const u8 = null,
     /// The workspace itself, which a repository's profile files must stay
     /// inside. Without it they must stay inside `project`.
     repository: ?[]const u8 = null,
 
-    /// Builds roots from the fx home and the workspace. Caller owns the
+    /// Builds roots from the tx home and the workspace. Caller owns the
     /// result through `arena`.
     pub fn init(arena: Allocator, home: ?[]const u8, workspace_root: ?[]const u8) !Roots {
         return .{
             .home = if (home) |path| try profile_paths.agentsDir(arena, path) else null,
-            .mods_dir = if (comptime build_options.libfx)
+            .mods_dir = if (comptime build_options.libtx)
                 null
             else if (!experiments.on(.mods))
                 null
@@ -162,12 +162,12 @@ pub const Roots = struct {
 };
 
 /// The profile an agent runs in, with the memory it was loaded into. Starts as
-/// fx's `main`.
+/// tx's `main`.
 pub const Held = struct {
     arena: ?std.heap.ArenaAllocator = null,
     profile: Profile = builtin(main_name).?,
     /// The system prompt with the profile's prompt applied, or null to use
-    /// fx's own.
+    /// tx's own.
     system_prompt: ?[]const u8 = null,
 
     /// Replaces the current profile with `name` from `roots`, applying its
@@ -217,13 +217,13 @@ pub fn validName(name: []const u8) bool {
     return true;
 }
 
-/// fx's own profiles: `main` and `agent`. Neither sets tools, MCP servers,
+/// tx's own profiles: `main` and `agent`. Neither sets tools, MCP servers,
 /// or a mode, so an agent in either is a copy of the one that started it,
-/// and an instance in `main` has every tool fx has.
+/// and an instance in `main` has every tool tx has.
 pub fn builtin(name: []const u8) ?Profile {
     if (std.mem.eql(u8, name, main_name)) return .{
         .name = main_name,
-        .description = "fx itself, with every tool",
+        .description = "tx itself, with every tool",
         .source = .builtin,
     };
     if (std.mem.eql(u8, name, agent_name)) return .{
@@ -365,7 +365,7 @@ pub fn systemPrompt(arena: Allocator, profile: *const Profile, base: []const u8)
 }
 
 /// Loads the profile named `name`: the user's own, then enabled mods in name
-/// order, then the repository's, then fx's. `main` is always fx's own. On
+/// order, then the repository's, then tx's. `main` is always tx's own. On
 /// failure, `failure` holds a message for the user. The result belongs to
 /// `arena`.
 pub fn load(arena: Allocator, roots: Roots, name: []const u8, failure: *?[]const u8) LoadError!Profile {
@@ -393,7 +393,7 @@ pub fn loadFromMod(
     name: []const u8,
     failure: *?[]const u8,
 ) LoadError!Profile {
-    if (comptime build_options.libfx) return error.ProfileNotFound;
+    if (comptime build_options.libtx) return error.ProfileNotFound;
     if (!validName(name)) return fail(arena, failure, "profile name '{s}' must use lowercase letters, digits, '-', or '_'", .{name});
     if (std.mem.eql(u8, name, main_name)) return builtin(main_name).?;
     const root_path = mods_dir orelse return error.ProfileNotFound;
@@ -435,7 +435,7 @@ pub fn loadFromMod(
 }
 
 fn loadFromConfiguredMods(arena: Allocator, roots: Roots, owned_name: []const u8, failure: *?[]const u8) LoadError!?Profile {
-    if (comptime build_options.libfx) return null;
+    if (comptime build_options.libtx) return null;
     if (roots.mod_roots) |mod_roots| {
         return loadFromModRoots(arena, mod_roots, owned_name, failure);
     }
@@ -505,7 +505,7 @@ fn loadFromModRoots(arena: Allocator, mod_roots: []const ModRoot, owned_name: []
 
 fn hasProfileSettings(arena: Allocator, dir_path: []const u8, name: []const u8) Allocator.Error!bool {
     const settings_path = try std.Io.Dir.path.join(arena, &.{ dir_path, name, settings_file_name });
-    // A stat never opens the file, so a FIFO here cannot block fx.
+    // A stat never opens the file, so a FIFO here cannot block tx.
     _ = std.Io.Dir.cwd().statFile(io_mod.getIo(), settings_path, .{}) catch |err| switch (err) {
         error.FileNotFound, error.NotDir => return false,
         else => return true,
@@ -575,7 +575,7 @@ const ListScanner = struct {
     }
 
     noinline fn scanMods(self: *ListScanner, roots: Roots) Allocator.Error!void {
-        if (comptime build_options.libfx) return;
+        if (comptime build_options.libtx) return;
         if (roots.mod_roots) |mod_roots| {
             try self.scanModRoots(mod_roots);
             return;
@@ -737,7 +737,7 @@ const ListScanner = struct {
 };
 
 /// Every profile main can pick, by name, with the user's own over enabled
-/// mods over the repository's over fx's. A profile that fails to load, or a
+/// mods over the repository's over tx's. A profile that fails to load, or a
 /// name defined by two or more enabled mods, is left out. The result belongs to
 /// `arena` and is sorted by name.
 pub fn list(arena: Allocator, roots: Roots) ![]Entry {
@@ -810,7 +810,7 @@ pub const CompletionList = struct {
 /// Like `list`, but bounded for completion: it reads at most
 /// `max_completion_dir_entries` folder entries and
 /// `max_completion_settings_bytes` of settings, and never reads `prompt.md`.
-/// The user's own still win over enabled mods over the repository's, fx's
+/// The user's own still win over enabled mods over the repository's, tx's
 /// `main` and `agent` are always there (unless shadowed by a mod clash), and
 /// the entries are sorted by name. Every slice of the result belongs to
 /// `alloc`.
@@ -950,10 +950,10 @@ fn freeEntries(alloc: Allocator, entries: []const Entry) void {
 }
 
 /// Returns every profile name defined by two or more enabled mods (when not
-/// shadowed by `~/.fx/agents/`), for `fx doctor`. Caller frees each element
+/// shadowed by `~/.tx/agents/`), for `tx doctor`. Caller frees each element
 /// via `ModClash.deinit` and the outer slice.
 pub fn findModClashes(alloc: Allocator, home: ?[]const u8) ![]ModClash {
-    if (comptime build_options.libfx) return &.{};
+    if (comptime build_options.libtx) return &.{};
     if (!experiments.on(.mods)) return &.{};
     const root_path = if (home) |h| try profile_paths.modsDir(alloc, h) else return &.{};
     defer alloc.free(root_path);
@@ -963,7 +963,7 @@ pub fn findModClashes(alloc: Allocator, home: ?[]const u8) ![]ModClash {
 }
 
 pub fn findModClashesIn(alloc: Allocator, home_agents: ?[]const u8, mods_dir: []const u8) ![]ModClash {
-    if (comptime build_options.libfx) return &.{};
+    if (comptime build_options.libtx) return &.{};
 
     const Ctx = struct {
         alloc: Allocator,
@@ -1094,7 +1094,7 @@ fn readFailure(arena: Allocator, err: anyerror, max_bytes: usize, source: Source
             "it is larger than the 256 KiB a profile file may hold"
         else
             "it is larger than the 64 KiB a profile file may hold",
-        error.AccessDenied, error.PermissionDenied => "fx isn't allowed to read it",
+        error.AccessDenied, error.PermissionDenied => "tx isn't allowed to read it",
         error.IsDir => "it is a folder, not a file",
         error.NotRegularFile => "it isn't a regular file",
         error.OutsideRepository => if (source == .mod)
@@ -1107,7 +1107,7 @@ fn readFailure(arena: Allocator, err: anyerror, max_bytes: usize, source: Source
 
 /// Reads the profile file at `path`, up to `max_bytes`, into `arena`. It
 /// reads only a regular file, so a link to a terminal, a pipe, or a device
-/// can neither hang fx nor feed it. With `within`, the file's real path must
+/// can neither hang tx nor feed it. With `within`, the file's real path must
 /// lie inside that folder, so a link can't hand a repository's or a mod's
 /// profile a file from elsewhere on the machine.
 fn readFile(arena: Allocator, path: []const u8, max_bytes: usize, within: ?[]const u8) ![]u8 {

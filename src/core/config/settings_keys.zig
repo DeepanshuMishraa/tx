@@ -1,6 +1,6 @@
-//! The settings fx knows, like the kernel's sysctl table: every key it reads
+//! The settings tx knows, like the kernel's sysctl table: every key it reads
 //! from the profile `settings.json`, a workspace override inside it, or a
-//! project `.fx.json`. Startup ignores keys missing from this list; `fx doctor`
+//! project `.tx.json`. Startup ignores keys missing from this list; `tx doctor`
 //! reports them.
 
 const std = @import("std");
@@ -13,13 +13,13 @@ pub const sandbox_project_key = "sandbox_project";
 
 pub const Where = enum {
     /// Profile `settings.json` and its workspace overrides. A project
-    /// `.fx.json` that sets it is ignored with a warning.
+    /// `.tx.json` that sets it is ignored with a warning.
     profile,
-    /// Also a repo-safe default in a project `.fx.json`.
+    /// Also a repo-safe default in a project `.tx.json`.
     project_safe,
     /// No longer used. Read only so it is ignored without being reported.
     retired,
-    /// Known in every settings file and never read by fx: `$schema`, which
+    /// Known in every settings file and never read by tx: `$schema`, which
     /// editors use to check the file.
     editor,
 };
@@ -54,9 +54,9 @@ pub fn fitsText(rule: Text, value: []const u8) bool {
     }
 }
 
-/// The JSON value fx accepts for a key, as `fx config schema` describes it.
+/// The JSON value tx accepts for a key, as `tx config schema` describes it.
 pub const Kind = enum {
-    /// Anything. Only retired keys, which fx ignores, use it.
+    /// Anything. Only retired keys, which tx ignores, use it.
     any,
     boolean,
     integer,
@@ -69,13 +69,13 @@ pub const Kind = enum {
     string_map,
     /// An object of switches, named by `children`.
     switches,
-    /// An object that fx checks with its own rules, such as `permission`.
+    /// An object that tx checks with its own rules, such as `permission`.
     object,
     /// The `workspaces` map from a workspace path to its overrides.
     workspaces,
     /// The `shortcuts` object: each key is a chord, each value a command or a preset.
     shortcuts,
-    /// A key fx refuses to load, so a file that has it fails.
+    /// A key tx refuses to load, so a file that has it fails.
     refused,
 };
 
@@ -86,10 +86,10 @@ const Extra = struct {
     children: []const []const u8 = &.{},
     /// What each of `children` does, in the same order.
     child_descriptions: []const []const u8 = &.{},
-    /// Child keys fx reads but no list, schema, or completion shows: the
+    /// Child keys tx reads but no list, schema, or completion shows: the
     /// features that ship dark in `experiments.zig`.
     secret_children: []const []const u8 = &.{},
-    /// The strings fx accepts for a string key, or for each value of a string
+    /// The strings tx accepts for a string key, or for each value of a string
     /// map, with a fixed set.
     values: []const []const u8 = &.{},
     /// Inclusive bounds of an integer key.
@@ -97,7 +97,7 @@ const Extra = struct {
     maximum: ?i64 = null,
     /// The most items a `strings` key may hold.
     max_items: ?usize = null,
-    /// The key that replaced an older form fx still reads but no longer writes.
+    /// The key that replaced an older form tx still reads but no longer writes.
     superseded_by: ?[]const u8 = null,
 };
 
@@ -167,7 +167,7 @@ pub const Key = struct {
 
 const sound_children = [_][]const u8{ "attention_required", "max", "tools", "turn_end" };
 const sound_child_descriptions = [_][]const u8{
-    "Play a sound when fx needs your attention",
+    "Play a sound when tx needs your attention",
     "Play extra interaction sounds when sound is on",
     "Play a cue as each tool call starts and ends",
     "Play a sound when a turn finishes",
@@ -180,16 +180,16 @@ const status_line_child_descriptions = [_][]const u8{
 };
 const experimental_children = [_][]const u8{ "hooks", "monitor", "sandbox_execution", "workspace_capture" };
 const experimental_child_descriptions = [_][]const u8{
-    "Run hooks from hook files; fx runs only hooks you trust",
+    "Run hooks from hook files; tx runs only hooks you trust",
     "Offer the monitor tool: the agent starts a command and its output arrives as messages",
-    "Run shell commands in a Vercel Sandbox as rules in ~/.fx/sandbox/config.json say",
+    "Run shell commands in a Vercel Sandbox as rules in ~/.tx/sandbox/config.json say",
     "Record the repository's state at each turn's start and end in the session, for evals",
 };
-const retired_description = "No longer used; fx ignores it";
+const retired_description = "No longer used; tx ignores it";
 
 pub const keys = [_]Key{
     .{ .name = "$schema", .where = .editor, .kind = .string, .top_level_only = true, .description = "The JSON Schema editors use to check this file" },
-    .{ .name = "additional_directories", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Directories added to this workspace; manage them with fx workspace" },
+    .{ .name = "additional_directories", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Directories added to this workspace; manage them with tx workspace" },
     .{ .name = "auto_compact_percent", .where = .profile, .kind = .integer, .extra = &.{ .minimum = 10, .maximum = 80 }, .description = "Start automatic compaction at this percentage of usable input capacity" },
     .{ .name = "auto_upgrade", .where = .profile, .kind = .boolean, .description = "Download and install updates in the background" },
     .{ .name = "cache_warming", .where = .profile, .kind = .boolean, .description = "Keep a waiting Claude conversation's prompt cache alive for up to 30 minutes" },
@@ -197,14 +197,14 @@ pub const keys = [_]Key{
     .{ .name = "collapse_tool_calls", .where = .profile, .kind = .boolean, .description = "Show a summary for each group of tool calls" },
     .{ .name = "context", .where = .project_safe, .kind = .boolean, .description = "Load project instructions such as AGENTS.md" },
     .{ .name = "context_limits", .where = .profile, .kind = .object, .map = true, .description = "Context limits by name, in bytes or off, as --context-limit takes them" },
-    .{ .name = "credential_source", .where = .profile, .kind = .string, .extra = &.{ .values = &.{ "vercel_oidc_token", "ai_gateway_api_key", "fx_login", "stored_key", "chatgpt_subscription", "grok_subscription", "gemini_api_key", "google_subscription" } }, .description = "The saved credential fx uses; fx login sets it" },
-    .{ .name = "disabledMcpjsonServers", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Project MCP servers rejected in this workspace; manage them with fx mcp approve and reject" },
+    .{ .name = "credential_source", .where = .profile, .kind = .string, .extra = &.{ .values = &.{ "vercel_oidc_token", "ai_gateway_api_key", "tx_login", "stored_key", "chatgpt_subscription", "grok_subscription", "gemini_api_key", "google_subscription" } }, .description = "The saved credential tx uses; tx login sets it" },
+    .{ .name = "disabledMcpjsonServers", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Project MCP servers rejected in this workspace; manage them with tx mcp approve and reject" },
     .{ .name = "effort", .where = .profile, .kind = .string_or_null, .description = "Reasoning effort: auto or a name the model supports; null means auto" },
-    .{ .name = "enableAllProjectMcpServers", .where = .profile, .kind = .boolean, .workspace_only = true, .description = "Approve every server in this workspace's .mcp.json, also ones added later; set it with /trust, and keep one server off with fx mcp reject" },
-    .{ .name = "enabledMcpjsonServers", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Project MCP servers approved in this workspace; manage them with fx mcp approve and reject" },
+    .{ .name = "enableAllProjectMcpServers", .where = .profile, .kind = .boolean, .workspace_only = true, .description = "Approve every server in this workspace's .mcp.json, also ones added later; set it with /trust, and keep one server off with tx mcp reject" },
+    .{ .name = "enabledMcpjsonServers", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Project MCP servers approved in this workspace; manage them with tx mcp approve and reject" },
     .{ .name = "experimental", .where = .profile, .kind = .switches, .extra = &.{ .children = &experimental_children, .child_descriptions = &experimental_child_descriptions, .secret_children = &.{ "google", "mods" } }, .description = "Unfinished features, off by default" },
     .{ .name = "fast_mode", .where = .profile, .kind = .boolean, .description = "Use faster inference when the model supports it" },
-    .{ .name = "fast_mode_model_bound", .where = .profile, .kind = .boolean, .description = "Managed by fx alongside fast_mode" },
+    .{ .name = "fast_mode_model_bound", .where = .profile, .kind = .boolean, .description = "Managed by tx alongside fast_mode" },
     .{ .name = "first_call_tool_choice", .where = .profile, .kind = .string, .extra = &.{ .values = &.{ "auto", "none" } }, .description = "Tool choice for the first request of a turn" },
     .{ .name = "grok_model", .where = .profile, .kind = .string, .extra = &.{ .superseded_by = "models.grok" }, .description = "Older form of models.grok" },
     .{ .name = "input_appearance", .where = .retired, .kind = .any, .description = retired_description },
@@ -215,35 +215,35 @@ pub const keys = [_]Key{
     .{ .name = "model", .where = .profile, .kind = .string, .extra = &.{ .superseded_by = "models.gateway" }, .description = "Older form of models.gateway" },
     .{ .name = "models", .where = .profile, .kind = .string_map, .map = true, .description = "The saved model for each provider or connection, such as {\"gateway\": \"<model id>\"}" },
     .{ .name = "permission", .where = .profile, .kind = .object, .map = true, .description = "Permission rules; manage them with /permissions" },
-    .{ .name = "permission_mode", .where = .profile, .kind = .string, .extra = &.{ .values = &.{ "ask", "auto", "full-access", "yolo" } }, .description = "How fx handles tool calls that need permission; yolo is an older name for full-access" },
+    .{ .name = "permission_mode", .where = .profile, .kind = .string, .extra = &.{ .values = &.{ "ask", "auto", "full-access", "yolo" } }, .description = "How tx handles tool calls that need permission; yolo is an older name for full-access" },
     .{ .name = "prompt_history", .where = .profile, .kind = .switches, .extra = &.{ .children = &.{"enabled"}, .child_descriptions = &.{"Save prompts and slash commands for input history"} }, .description = "Input history" },
     .{ .name = "provider", .where = .profile, .kind = .string, .description = "The service for model requests: gateway, google, codex, grok, or a name under providers" },
     .{ .name = "provider_order", .where = .project_safe, .kind = .strings, .extra = &.{ .max_items = provider_order.max_entries }, .description = "Preferred AI Gateway providers, in order" },
     .{ .name = "provider_strict", .where = .project_safe, .kind = .boolean, .description = "Send AI Gateway model requests only to the providers in provider_order; web search backends are search engines, not providers, so it does not limit them" },
     .{ .name = "providers", .where = .profile, .kind = .object, .map = true, .top_level_only = true, .description = "Named custom model connections" },
     .{ .name = "review_model", .where = .profile, .kind = .string, .description = "The AI Gateway model that reviews actions in auto mode" },
-    .{ .name = "rex_resume_rule", .where = .profile, .kind = .boolean, .description = "Add fx's resume command to Rex's config, so Rex reopens sessions after a restart" },
+    .{ .name = "rex_resume_rule", .where = .profile, .kind = .boolean, .description = "Add tx's resume command to Rex's config, so Rex reopens sessions after a restart" },
     .{ .name = "rex_session_rename", .where = .profile, .kind = .boolean, .description = "In a Rex tab, name the Rex session after the chat's title when Rex lets agents rename sessions" },
     .{ .name = "sandbox", .where = .retired, .kind = .any, .description = retired_description },
-    .{ .name = "sandbox_project", .where = .profile, .kind = .string, .text = .resource_name, .description = "Vercel project name the remote runner copies the repository into; unset uses fx-sandbox" },
+    .{ .name = "sandbox_project", .where = .profile, .kind = .string, .text = .resource_name, .description = "Vercel project name the remote runner copies the repository into; unset uses tx-sandbox" },
     .{ .name = "sandbox_team", .where = .profile, .kind = .string, .text = .resource_name, .description = "Vercel team slug the remote runner copies the repository into; unset uses the Vercel CLI's current team" },
     .{ .name = "session_titles", .where = .profile, .kind = .boolean, .description = "Name each session from its first prompt" },
-    .{ .name = "shortcuts", .where = .profile, .kind = .shortcuts, .map = true, .top_level_only = true, .description = "Personal key shortcuts: a key chord such as ctrl+1 or alt+m runs one fx command line, such as \"/fast\", or a saved model preset" },
-    // Retired, but still read so that fx can explain the migration.
-    .{ .name = "skill_match_fuzzy", .where = .profile, .kind = .refused, .description = "No longer supported; fx refuses a file that sets it, so remove it" },
+    .{ .name = "shortcuts", .where = .profile, .kind = .shortcuts, .map = true, .top_level_only = true, .description = "Personal key shortcuts: a key chord such as ctrl+1 or alt+m runs one tx command line, such as \"/fast\", or a saved model preset" },
+    // Retired, but still read so that tx can explain the migration.
+    .{ .name = "skill_match_fuzzy", .where = .profile, .kind = .refused, .description = "No longer supported; tx refuses a file that sets it, so remove it" },
     .{ .name = "skill_symlink_authorities", .where = .profile, .kind = .strings, .description = "Absolute directories that symlinked skills may resolve into" },
     .{ .name = "slash_menu_categories", .where = .profile, .kind = .boolean, .description = "Show command categories and skill sources in slash menu results" },
     .{ .name = "sound", .where = .profile, .kind = .switches, .extra = &.{ .children = &sound_children, .child_descriptions = &sound_child_descriptions }, .description = "Sounds" },
     .{ .name = "startup_scrollback", .where = .retired, .kind = .any, .description = retired_description },
     .{ .name = "status_line", .where = .profile, .kind = .switches, .extra = &.{ .children = &status_line_children, .child_descriptions = &status_line_child_descriptions }, .description = "What the footer shows" },
-    .{ .name = "theme", .where = .profile, .kind = .string, .description = "off for the terminal's own colors, fx for fx's own (the default), light, dark, a theme fx ships (see /theme), or the name of a theme file in ~/.fx/themes or an enabled mod" },
+    .{ .name = "theme", .where = .profile, .kind = .string, .description = "off for the terminal's own colors, tx for tx's own (the default), light, dark, a theme tx ships (see /theme), or the name of a theme file in ~/.tx/themes or an enabled mod" },
     .{ .name = "tool_placement", .where = .profile, .kind = .string_map, .map = true, .extra = &.{ .values = &.{ "direct", "toolbox" } }, .description = "Where each built-in tool is offered: \"direct\" sends it with the tools, \"toolbox\" lists it in the toolbox menu" },
     .{ .name = "trusted", .where = .retired, .kind = .any, .description = retired_description },
     .{ .name = "ultrafast_mode", .where = .profile, .kind = .boolean, .description = "Request the higher-priced Ultrafast tier for an eligible AI Gateway model" },
     .{ .name = "update_channel", .where = .profile, .kind = .string, .extra = &.{ .values = &.{ "stable", "dev" } }, .description = "Release channel for updates" },
     .{ .name = "web_fetch_worker_model", .where = .retired, .kind = .any, .description = retired_description },
     .{ .name = "workspaces", .where = .profile, .kind = .workspaces, .map = true, .top_level_only = true, .description = "Overrides for each workspace, by absolute path" },
-    .{ .name = "yolo_acknowledged", .where = .profile, .kind = .boolean, .description = "Managed by fx after you first confirm full-access mode" },
+    .{ .name = "yolo_acknowledged", .where = .profile, .kind = .boolean, .description = "Managed by tx after you first confirm full-access mode" },
 };
 
 const names = blk: {
@@ -259,7 +259,7 @@ pub fn find(name: []const u8) ?Key {
     return null;
 }
 
-/// True when a project `.fx.json` that sets `name` is ignored and the user
+/// True when a project `.tx.json` that sets `name` is ignored and the user
 /// should be told: a known setting that only the profile may set.
 pub fn ignoredInProject(name: []const u8) bool {
     const key = find(name) orelse return false;
@@ -281,7 +281,7 @@ pub const UnknownKey = struct {
     known: []const []const u8,
 };
 
-/// Lists the keys in `root` that fx doesn't know. A profile `settings.json`
+/// Lists the keys in `root` that tx doesn't know. A profile `settings.json`
 /// is also checked inside each `workspaces` override. Values of the wrong
 /// type are left to the settings parser. Caller owns the returned slice;
 /// its strings borrow from `root`.

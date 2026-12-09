@@ -55,7 +55,7 @@ const stream_limits = responses_protocol.StreamLimits{
 };
 
 /// The request body. Caller owns it. The settings' fields come last, so
-/// every field above them is fx's own and a fragment cannot name one.
+/// every field above them is tx's own and a fragment cannot name one.
 pub fn build_request(alloc: Allocator, request: stream_provider.RequestData, options: Options) ![]u8 {
     try request.validatePrompt();
     configured_provider.validate_model_id(request.model) catch return error.InvalidModel;
@@ -90,7 +90,7 @@ pub fn build_request(alloc: Allocator, request: stream_provider.RequestData, opt
     const writer = &out.writer;
     try writer.writeAll("{\"model\":");
     try text_utils.writeJsonCompact(request.model, writer);
-    // fx keeps the conversation itself, so the server stores nothing.
+    // tx keeps the conversation itself, so the server stores nothing.
     try writer.writeAll(",\"stream\":true,\"store\":false");
     try writer.writeAll(",\"input\":[");
     // The system text leads `input`, so its bytes stay the same from turn to turn.

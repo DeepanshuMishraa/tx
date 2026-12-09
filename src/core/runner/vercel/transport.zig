@@ -12,9 +12,9 @@ const credentials = @import("credentials.zig");
 
 pub const default_origin = "https://api.vercel.com";
 /// The variable the caller reads for the override (spec 3.10, registered in R5.1).
-pub const override_env = "FX_TEST_VERCEL_API_URL";
+pub const override_env = "TX_TEST_VERCEL_API_URL";
 /// The token every request carries while the test override is honored (spec 3.10).
-pub const test_token = "fx-test-token";
+pub const test_token = "tx-test-token";
 /// The deadline of one request, from its start to the end of its body (R2.3).
 pub const request_deadline_ms: i64 = 10_000;
 /// The largest response body one request reads (R3.7).
@@ -27,7 +27,7 @@ pub const BaseUrl = struct {
     origin: []const u8,
 };
 
-/// The origin for a request. `FX_TEST_VERCEL_API_URL` is honored only as a
+/// The origin for a request. `TX_TEST_VERCEL_API_URL` is honored only as a
 /// loopback origin with a canonical port and nothing after it. Any other
 /// value, an empty one included, is ignored: the origin stays the default,
 /// and the caller traces that once.
@@ -62,7 +62,7 @@ fn validPort(text: []const u8) bool {
 }
 
 /// The token a request carries. While the override is honored, the real token
-/// is never sent, even though fx read it for R2 and R3 (spec 3.10, AC-30).
+/// is never sent, even though tx read it for R2 and R3 (spec 3.10, AC-30).
 pub fn bearerToken(base: BaseUrl, real: credentials.Token) []const u8 {
     return switch (base.kind) {
         .loopback_test => test_token,

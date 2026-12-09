@@ -1,6 +1,6 @@
 //! The AI Gateway provider routing list (`provider_order`): which provider
 //! slugs it takes, and the one parser of its comma-separated text, which
-//! `--provider-order` and `FX_PROVIDER_ORDER` use. Settings files hold the
+//! `--provider-order` and `TX_PROVIDER_ORDER` use. Settings files hold the
 //! same list as a JSON array, which `checkJson` checks.
 
 const std = @import("std");
@@ -26,7 +26,7 @@ pub fn validSlug(slug: []const u8) bool {
     return true;
 }
 
-/// Whether fx can send `slugs` as a routing list: each a valid slug, at most
+/// Whether tx can send `slugs` as a routing list: each a valid slug, at most
 /// `max_entries`, and none twice. An empty list clears an inherited one.
 pub fn check(slugs: []const []const u8) bool {
     if (slugs.len > max_entries) return false;
@@ -56,7 +56,7 @@ pub const Parsed = union(enum) {
     unset,
     /// Owned by the caller; free it with `free`.
     list: [][]const u8,
-    /// Text fx cannot use, such as a bad slug or commas with no slug.
+    /// Text tx cannot use, such as a bad slug or commas with no slug.
     invalid,
 };
 

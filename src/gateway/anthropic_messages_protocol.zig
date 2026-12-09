@@ -133,7 +133,7 @@ fn validate_history(alloc: Allocator, messages: []const types.ChatMessage) Error
         if (pending.count() != 0) return error.InvalidToolHistory;
         if (message.tool_calls.len > max_selected_tools) return error.TooManyTools;
         for (message.tool_calls) |call| {
-            if (call.provenance != .fx_local or call.provider_result != null) return error.UnsupportedToolProvenance;
+            if (call.provenance != .tx_local or call.provider_result != null) return error.UnsupportedToolProvenance;
             if (call.id.len == 0 or call.final_identity != .valid) return error.InvalidToolCallId;
             try function_tools.validate_name(call.name);
             if (call.arguments_json.len > max_history_arguments_bytes) return error.ArgumentsTooLarge;
@@ -273,7 +273,7 @@ fn write_request(writer: *std.Io.Writer, alloc: Allocator, request: stream_provi
             });
         }
     }
-    // Last, so every field above is fx's own: the settings cannot name one.
+    // Last, so every field above is tx's own: the settings cannot name one.
     const effort_fields = if (request.provider_options.reasoning != null) options.effort_fields orelse request_fragment.Fragment{} else request_fragment.Fragment{};
     try request_fragment.write(writer, options.request_fields, effort_fields);
     try writer.writeByte('}');
@@ -298,7 +298,7 @@ const WireRole = enum { user, assistant };
 
 /// Writes the `messages` array one content block at a time. A block whose
 /// role matches the open message joins it, so the roles alternate on the
-/// wire however fx's history repeats them, and a message with nothing to
+/// wire however tx's history repeats them, and a message with nothing to
 /// send writes nothing.
 const Turns = struct {
     writer: *std.Io.Writer,
@@ -321,7 +321,7 @@ const Turns = struct {
         self.blocks += 1;
     }
 
-    /// Closes the open message. No messages at all is a body fx builds only
+    /// Closes the open message. No messages at all is a body tx builds only
     /// to measure the part of a request that compaction cannot shrink
     /// (`orchestrator.zig`, `request_fixed_tokens`), so it is written as `[]`.
     fn finish(self: *Turns) !void {
@@ -486,9 +486,9 @@ const Block = struct {
 };
 
 const Tool = struct {
-    /// The id the call keeps in fx (`tool_call_ids.ReplyIds`).
+    /// The id the call keeps in tx (`tool_call_ids.ReplyIds`).
     id: ?[]u8 = null,
-    /// The id the server sent, when it sent one fx could read.
+    /// The id the server sent, when it sent one tx could read.
     source_id: ?[]u8 = null,
     name: ?[]u8 = null,
     arguments: std.ArrayList(u8) = .empty,
@@ -614,7 +614,7 @@ const Reducer = struct {
         try check_json_depth(data);
         var parsed = std.json.parseFromSlice(std.json.Value, self.alloc, data, .{ .duplicate_field_behavior = .@"error", .parse_numbers = false }) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            // Valid JSON that fx refuses ends the turn. Text that is not JSON
+            // Valid JSON that tx refuses ends the turn. Text that is not JSON
             // at all was damaged on the way, so the request can be resent.
             error.DuplicateField => return error.InvalidEvent,
             else => return error.MalformedMessagesEvent,
@@ -632,7 +632,7 @@ const Reducer = struct {
             return .{};
         }
         const message_events = [_][]const u8{ "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop" };
-        // Event types added after this codec carry nothing fx reads.
+        // Event types added after this codec carry nothing tx reads.
         if (!function_tools.contains_name(&message_events, kind)) return .{};
         if (self.phase != .streaming) return error.InvalidEvent;
         if (std.mem.eql(u8, kind, "content_block_start")) return self.accept_block_start(root);
@@ -683,7 +683,7 @@ const Reducer = struct {
         const redacted = std.mem.eql(u8, kind, "redacted_thinking");
         if (!redacted and !std.mem.eql(u8, kind, "thinking")) {
             // Server tools, their results, and later block types carry
-            // nothing fx reads, and neither do their deltas.
+            // nothing tx reads, and neither do their deltas.
             self.blocks.appendAssumeCapacity(.{ .kind = .ignored });
             return .{};
         }
@@ -733,8 +733,8 @@ const Reducer = struct {
         return .{ .tool_started = .{ .id = stored.id.?, .name = stored.name.? } };
     }
 
-    /// The id the server gave a call, or null when it gave none fx can keep:
-    /// then the call gets an fx id (`tool_call_ids.ReplyIds`).
+    /// The id the server gave a call, or null when it gave none tx can keep:
+    /// then the call gets a tx id (`tool_call_ids.ReplyIds`).
     fn tool_source_id(self: *const Reducer, value: ?std.json.Value) Error!?[]const u8 {
         const text = try string(value orelse return null);
         if (text.len == 0 or text.len > self.limits.identity_bytes) return null;
@@ -743,7 +743,7 @@ const Reducer = struct {
 
     /// Gives a call that repeats a call from an earlier reply, the same id,
     /// tool, and arguments, that id back (`tool_call_ids.ReplyIds.sameCallAgain`).
-    /// Returns the id fx gave it at its start, which its live start named,
+    /// Returns the id tx gave it at its start, which its live start named,
     /// as its provisional id; the caller owns it.
     fn restore_sent_again(self: *Reducer, tool: *Tool, arguments: []const u8) Error!?[]u8 {
         const source = tool.source_id orelse return null;
@@ -760,8 +760,8 @@ const Reducer = struct {
         const delta = try object(root.get("delta") orelse return error.InvalidEvent);
         const kind = try string(delta.get("type") orelse return error.InvalidEvent);
         const known = [_][]const u8{ "text_delta", "input_json_delta", "thinking_delta", "signature_delta" };
-        // Citations and later delta types carry nothing fx reads, and a block
-        // fx does not read takes its deltas with it.
+        // Citations and later delta types carry nothing tx reads, and a block
+        // tx does not read takes its deltas with it.
         if (!function_tools.contains_name(&known, kind) or block.kind == .ignored) return .{};
         if (std.mem.eql(u8, kind, "text_delta")) {
             if (block.kind != .text) return error.InvalidEvent;
@@ -845,7 +845,7 @@ const Reducer = struct {
         self.phase = .failed;
     }
 
-    /// fx counts the whole prompt; this API splits it into the part read
+    /// tx counts the whole prompt; this API splits it into the part read
     /// from its cache, the part written there, and the rest.
     fn final_usage(self: *const Reducer) types.Usage {
         const counts = self.counts;

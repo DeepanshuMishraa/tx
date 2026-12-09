@@ -1,5 +1,5 @@
 //! What each subagent used during one run of its host, kept in memory for the
-//! `subagents` field of `fx ask --json`.
+//! `subagents` field of `tx ask --json`.
 //!
 //! The host owns one ledger. `agent_adapter` feeds it: `begin` when a child
 //! opens a turn, `add` for each reply's usage, from the thread that runs the

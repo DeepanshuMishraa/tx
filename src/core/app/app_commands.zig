@@ -197,13 +197,13 @@ fn handleSandboxCommand(app: anytype, rest: []const u8) !void {
         try app.writeDomainNotice(.{ .topic = "", .tone = .@"error", .body = "usage: /sandbox setup" }, true);
         return;
     }
-    // fx in WebAssembly has no remote runner, so it carries none of the setup code.
+    // tx in WebAssembly has no remote runner, so it carries none of the setup code.
     if (comptime host_target.is_wasm) {
-        try app.writeDomainNotice(.{ .topic = "sandbox", .tone = .neutral, .body = "Remote commands are not available in this build of fx." }, true);
+        try app.writeDomainNotice(.{ .topic = "sandbox", .tone = .neutral, .body = "Remote commands are not available in this build of tx." }, true);
         return;
     }
     const App = @TypeOf(app.*);
-    // The profile is read now, not at startup, so `fx config set` takes effect without a restart.
+    // The profile is read now, not at startup, so `tx config set` takes effect without a restart.
     var settings = (if (comptime @hasField(App, "home_dir"))
         config_runtime.loadProfileSettingsFromHome(app.alloc, app.home_dir, app.workspace_root)
     else
@@ -211,7 +211,7 @@ fn handleSandboxCommand(app: anytype, rest: []const u8) !void {
         try app.writeDomainNotice(.{
             .topic = "sandbox",
             .tone = .@"error",
-            .body = "fx could not read its settings, so /sandbox setup did not run.",
+            .body = "tx could not read its settings, so /sandbox setup did not run.",
         }, true);
         return;
     };
@@ -220,7 +220,7 @@ fn handleSandboxCommand(app: anytype, rest: []const u8) !void {
         try app.writeDomainNotice(.{
             .topic = "sandbox",
             .tone = .neutral,
-            .body = "Remote commands are off. Turn them on with `fx config set experimental.sandbox_execution true`.",
+            .body = "Remote commands are off. Turn them on with `tx config set experimental.sandbox_execution true`.",
         }, true);
         return;
     }
@@ -228,19 +228,19 @@ fn handleSandboxCommand(app: anytype, rest: []const u8) !void {
     defer arena.deinit();
     const a = arena.allocator();
     const home = if (comptime @hasField(App, "home_dir")) app.home_dir else (io_mod.homeDir() orelse "");
-    const fx_home: ?[]const u8 = if (comptime @hasField(App, "sandbox_policy"))
-        (if (app.sandbox_policy) |p| p.fx_home else try profile_paths.activeRoot(a, if (home.len > 0) home else null))
+    const tx_home: ?[]const u8 = if (comptime @hasField(App, "sandbox_policy"))
+        (if (app.sandbox_policy) |p| p.tx_home else try profile_paths.activeRoot(a, if (home.len > 0) home else null))
     else if (comptime @hasField(App, "home_dir"))
         try std.Io.Dir.path.join(a, &.{ app.home_dir, profile_paths.root_dir_name })
     else
         try profile_paths.activeRoot(a, io_mod.homeDir());
-    const last_destination = if (fx_home) |dir|
+    const last_destination = if (tx_home) |dir|
         try runner.readLastRemote(a, dir, home)
     else
         null;
-    const fx_bin = if (comptime @hasField(App, "fx_bin")) app.fx_bin else runner.runningBinaryPath(a);
+    const tx_bin = if (comptime @hasField(App, "tx_bin")) app.tx_bin else runner.runningBinaryPath(a);
     const prompt = try runner.setupPrompt(a, .{
-        .fx_bin = fx_bin,
+        .tx_bin = tx_bin,
         .sandbox_team = settings.sandbox_team,
         .sandbox_project = settings.sandbox_project,
         .last_destination = last_destination,
@@ -587,7 +587,7 @@ pub fn Handlers(comptime App: type) type {
         }
 
         /// `/close` closes the instance on screen; closing the last one ends
-        /// fx.
+        /// tx.
         fn commandCloseInstance(ctx: *anyopaque) !void {
             const app: *App = @ptrCast(@alignCast(ctx));
             if (comptime !@hasDecl(App, "closeInstanceOnScreen")) return;
@@ -1145,7 +1145,7 @@ pub fn Handlers(comptime App: type) type {
             try runHookVerbs(app, rest);
         }
 
-        /// Runs the `fx hook` verbs, the same code the CLI runs, and shows what they print in the transcript:
+        /// Runs the `tx hook` verbs, the same code the CLI runs, and shows what they print in the transcript:
         /// each stdout line as a neutral notice, each stderr line as a warning. `/hook` alone lists the hooks.
         fn runHookVerbs(app: *App, rest: []const u8) !void {
             const alloc = app.alloc;
@@ -1155,7 +1155,7 @@ pub fn Handlers(comptime App: type) type {
                     try app.writeDomainNotice(.{
                         .topic = "hook",
                         .tone = .warning,
-                        .body = "/hook: that command line has an unmatched quote or a character fx doesn't take here.",
+                        .body = "/hook: that command line has an unmatched quote or a character tx doesn't take here.",
                     }, true);
                     return;
                 },
@@ -1187,7 +1187,7 @@ pub fn Handlers(comptime App: type) type {
             app.shell.render_requests.request(.footer);
         }
 
-        /// Whether this app runs hooks: the `experimental.hooks` setting that `fx hook list` reads.
+        /// Whether this app runs hooks: the `experimental.hooks` setting that `tx hook list` reads.
         fn hooksEnabled(app: *App) bool {
             if (app.user_hooks) |*hooks_runtime| return hooks_runtime.enabled;
             return false;
@@ -1214,7 +1214,7 @@ pub fn Handlers(comptime App: type) type {
                 return;
             }
             // `/mcp` alone opens the menu, and `/mcp VERB` runs the verbs
-            // `fx mcp` has. The router trimmed `rest` and kept a blank after
+            // `tx mcp` has. The router trimmed `rest` and kept a blank after
             // a `\`, which is part of the last word.
             if (rest.len > 0) return app.runMcpVerbs(rest);
             closeFooterMenus(app);
@@ -1234,7 +1234,7 @@ pub fn Handlers(comptime App: type) type {
             }
             if (comptime !@hasField(App, "mcp")) return;
             // Every app with MCP has the /trust state; /trust grants trust only through it, after its check that the
-            // person, not fx's own agent, asks.
+            // person, not tx's own agent, asks.
             if (comptime !@hasField(App, "folder_trust")) return;
             // The hook part runs on its own thread, and the tick shows what it found (collectFolderTrustFacts).
             try app_folder_trust_runtime.run(app, &app.folder_trust, rest, hooksEnabled(app));
@@ -1767,7 +1767,7 @@ pub fn Handlers(comptime App: type) type {
                 return app.writeDomainNotice(.{
                     .topic = "credits",
                     .tone = .@"error",
-                    .body = "fx could not start a background task to check credits. Try again.",
+                    .body = "tx could not start a background task to check credits. Try again.",
                 }, true);
             };
             try app.writeDomainNotice(.{
@@ -1801,7 +1801,7 @@ pub fn Handlers(comptime App: type) type {
 
         /// Which credential a credits reply belongs to.
         const ReplyFor = enum {
-            /// The credential fx uses now: the reply may update Token Pass state.
+            /// The credential tx uses now: the reply may update Token Pass state.
             current_credential,
             /// An earlier credential: show the reply, but it says nothing
             /// about the current team.
@@ -2250,7 +2250,7 @@ fn themeCatalog(app: anytype, held: *?themes.Catalog) !*const themes.Catalog {
 }
 
 /// `/theme <name>` applies a theme now and saves it as the `theme` setting,
-/// as `fx config set theme <name>` does. Bare `/theme` names the current
+/// as `tx config set theme <name>` does. Bare `/theme` names the current
 /// theme and the choices. A theme file that does not load says why, and the
 /// current theme stays.
 fn handleThemeCommand(app: anytype, rest: []const u8) !void {
@@ -2263,12 +2263,12 @@ fn handleThemeCommand(app: anytype, rest: []const u8) !void {
         defer body.deinit();
         const active = themes.activeValue();
         if (try themes.shownValue(app.alloc, ui_render.themeModeLight()) == null) {
-            try body.writer.print("{f} does not load, so fx uses its own colors · choose ", .{text_utils.terminalSafe(active)});
+            try body.writer.print("{f} does not load, so tx uses its own colors · choose ", .{text_utils.terminalSafe(active)});
         } else {
-            try body.writer.print("{f}{s} · choose ", .{ text_utils.terminalSafe(active), if (std.mem.eql(u8, active, "fx")) " (follows the terminal)" else "" });
+            try body.writer.print("{f}{s} · choose ", .{ text_utils.terminalSafe(active), if (std.mem.eql(u8, active, "tx")) " (follows the terminal)" else "" });
         }
         try themes.writeChoices(&body.writer, try themeCatalog(app, &held));
-        if (terminal_env.noColor()) try body.writer.writeAll(" · NO_COLOR is set, so fx shows no colors");
+        if (terminal_env.noColor()) try body.writer.writeAll(" · NO_COLOR is set, so tx shows no colors");
         try app.writeDomainNotice(.{ .topic = "theme", .tone = .neutral, .body = body.written() }, true);
         return;
     };
@@ -2314,21 +2314,21 @@ fn handleThemeCommand(app: anytype, rest: []const u8) !void {
     }
 
     if (terminal_env.noColor()) {
-        try app.writeDomainNotice(.{ .topic = "theme", .tone = .warning, .body = "NO_COLOR is set, so fx shows no colors until it is unset" }, true);
+        try app.writeDomainNotice(.{ .topic = "theme", .tone = .warning, .body = "NO_COLOR is set, so tx shows no colors until it is unset" }, true);
     }
 
-    // FX_THEME wins over the setting at startup; say so, or the next launch
+    // TX_THEME wins over the setting at startup; say so, or the next launch
     // would contradict what this command just reported.
-    if (io_mod.getenv("FX_THEME")) |env_theme| if (env_theme.len > 0) {
-        const env_body = try app.alloc.print("FX_THEME={f} is set, so fx starts with it instead of this setting", .{text_utils.terminalSafe(env_theme)});
+    if (io_mod.getenv("TX_THEME")) |env_theme| if (env_theme.len > 0) {
+        const env_body = try app.alloc.print("TX_THEME={f} is set, so tx starts with it instead of this setting", .{text_utils.terminalSafe(env_theme)});
         defer app.alloc.free(env_body);
         try app.writeDomainNotice(.{ .topic = "theme", .tone = .warning, .body = env_body }, true);
     };
 
     if (parsed == .named and !named_applied) {
-        // fx applies a named theme only in a terminal of its own mode.
+        // tx applies a named theme only in a terminal of its own mode.
         const mode = if (shared_theme.current().light) "light" else "dark";
-        const body = try app.alloc.print("{f} · not a {s} theme, so fx shows its own colors in this {s} terminal", .{ text_utils.terminalSafe(value), mode, mode });
+        const body = try app.alloc.print("{f} · not a {s} theme, so tx shows its own colors in this {s} terminal", .{ text_utils.terminalSafe(value), mode, mode });
         defer app.alloc.free(body);
         try app.writeDomainNotice(.{ .topic = "theme", .tone = .warning, .body = body }, true);
         return;

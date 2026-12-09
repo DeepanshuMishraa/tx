@@ -1,5 +1,5 @@
 //! Runs `/mods` commands off the UI thread and queues output notices for the
-//! transcript (`RULES.md` R2.1, R3.9). Native builds only (`build_options.libfx`).
+//! transcript (`RULES.md` R2.1, R3.9). Native builds only (`build_options.libtx`).
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -7,7 +7,7 @@ const build_options = @import("build_options");
 const command_lex = @import("../shell_command/command_lex.zig");
 const debug_trace = @import("../shared/debug_trace.zig");
 const io_mod = @import("../shared/io.zig");
-const mod_verbs = if (build_options.libfx) struct {} else @import("../mods/verbs.zig");
+const mod_verbs = if (build_options.libtx) struct {} else @import("../mods/verbs.zig");
 
 pub const ModNotice = struct {
     text: []u8,
@@ -45,12 +45,12 @@ pub const State = struct {
     }
 
     pub fn runVerbs(self: *State, home: []const u8, rest: []const u8) !void {
-        if (comptime build_options.libfx) return;
+        if (comptime build_options.libtx) return;
         const a = std.heap.c_allocator;
         var argv = command_lex.tokenize_argv(a, rest) catch |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
-                self.pushNotice(try a.dupe(u8, "/mods: that command line has an unmatched quote or a character fx does not take here."), true);
+                self.pushNotice(try a.dupe(u8, "/mods: that command line has an unmatched quote or a character tx does not take here."), true);
                 return;
             },
         };

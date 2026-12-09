@@ -47,20 +47,20 @@ pub const http_date_len: usize = 29;
 
 const placeholder_client_id = "GOOGLE_DESKTOP_CLIENT_ID_PLACEHOLDER";
 const placeholder_client_secret = "GOOGLE_DESKTOP_CLIENT_SECRET_PLACEHOLDER";
-// fx's Desktop app client in the `fx-cli` Google Cloud project. Forks must
+// tx's Desktop app client in the `tx-cli` Google Cloud project. Forks must
 // register their own client. The secret comes from the build (build.zig
 // `readGoogleOAuthClientSecret`) and is empty in builds without it.
-const fx_desktop_client_id = "4117256784-doof8aerdr54fofhim6jcsajalvrp9gf.apps.googleusercontent.com";
-const fx_desktop_client_secret = build_options.google_oauth_client_secret;
-// Unit tests keep the placeholder so that no test can reach Google with fx's client.
-pub const client_id = if (builtin.is_test) placeholder_client_id else fx_desktop_client_id;
-pub const client_secret = if (builtin.is_test) placeholder_client_secret else fx_desktop_client_secret;
+const tx_desktop_client_id = "4117256784-doof8aerdr54fofhim6jcsajalvrp9gf.apps.googleusercontent.com";
+const tx_desktop_client_secret = build_options.google_oauth_client_secret;
+// Unit tests keep the placeholder so that no test can reach Google with tx's client.
+pub const client_id = if (builtin.is_test) placeholder_client_id else tx_desktop_client_id;
+pub const client_secret = if (builtin.is_test) placeholder_client_secret else tx_desktop_client_secret;
 
-const e2e_auth_url_env = "FX_TEST_GOOGLE_AUTH_URL";
-const e2e_token_url_env = "FX_TEST_GOOGLE_TOKEN_URL";
-const e2e_revoke_url_env = "FX_TEST_GOOGLE_REVOKE_URL";
-const e2e_client_id_env = "FX_TEST_GOOGLE_CLIENT_ID";
-const e2e_client_secret_env = "FX_TEST_GOOGLE_CLIENT_SECRET";
+const e2e_auth_url_env = "TX_TEST_GOOGLE_AUTH_URL";
+const e2e_token_url_env = "TX_TEST_GOOGLE_TOKEN_URL";
+const e2e_revoke_url_env = "TX_TEST_GOOGLE_REVOKE_URL";
+const e2e_client_id_env = "TX_TEST_GOOGLE_CLIENT_ID";
+const e2e_client_secret_env = "TX_TEST_GOOGLE_CLIENT_SECRET";
 
 pub const SignInOptions = struct {
     force_consent: bool = false,
@@ -97,7 +97,7 @@ pub const LocalDisconnect = struct {
     local_deleted: bool,
     /// Owned by caller; release with `secret.zeroAndFree`.
     refresh_token: ?[]u8 = null,
-    /// The lease this fx holds on `refresh_token`, kept to revoke later
+    /// The lease this tx holds on `refresh_token`, kept to revoke later
     /// (`pending_revocation`), while it sends the revocation; null when it was
     /// not kept.
     kept: ?pending_revocation.Lease = null,
@@ -591,7 +591,7 @@ pub fn runLoginWithOptions(
     var runtime: login_flow.SignInRuntime = .{};
     defer {
         // A Ctrl+C or a hang-up after the grant leaves its tokens to the next
-        // `fx login`, `fx logout`, or TUI start, which revokes them.
+        // `tx login`, `tx logout`, or TUI start, which revokes them.
         _ = runtime.cancel(alloc);
         runtime.keepDiscarded(alloc, .google);
         runtime.deinit(alloc);
@@ -606,7 +606,7 @@ pub fn runLoginWithOptions(
     try writeStdout("\n\nWaiting for browser authorization...\n");
     try writeStdout("Paste the full callback URL and press enter if the browser cannot reach 127.0.0.1.\n");
     if (terminal_hangup.terminalHungUp(std.posix.STDIN_FILENO)) return error.TerminalHungUp;
-    if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) {
+    if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) {
         _ = url_opener.open(alloc, authorization_url) catch false;
     }
 
@@ -1708,7 +1708,7 @@ const TestEnv = struct {
             .map = std.process.Environ.Map.init(alloc),
         };
         errdefer self.map.deinit();
-        try self.map.put("FX_DISABLE_KEYCHAIN", "1");
+        try self.map.put("TX_DISABLE_KEYCHAIN", "1");
         for (entries) |entry| {
             try self.map.put(entry[0], entry[1]);
         }

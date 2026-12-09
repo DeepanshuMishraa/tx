@@ -5,7 +5,7 @@
 //! folder search never reuses a snapshot cut at the candidate cap. Any other
 //! search scans its root.
 //! Nothing here saves a snapshot, so searches outside the workspace leave no
-//! trace under `file-index/` under the fx profile folder.
+//! trace under `file-index/` under the tx profile folder.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -211,7 +211,7 @@ pub const Completeness = struct {
     }
 
     /// Names the reason files may be missing: the cap, folders and git files
-    /// fx could not read, overlong paths, or entries skipped by name.
+    /// tx could not read, overlong paths, or entries skipped by name.
     pub fn writeNotes(self: Completeness, writer: *std.Io.Writer) error{OutOfMemory}!void {
         if (self.cap_reached) {
             fmt_rt.print(writer, "... candidate list may be incomplete; candidate cap {d} reached before all files were discovered\n", .{self.candidate_cap}) catch return error.OutOfMemory;

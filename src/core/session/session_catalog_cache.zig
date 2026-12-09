@@ -23,7 +23,7 @@ const sort_utils = @import("../shared/sort_utils.zig");
 
 const Allocator = std.mem.Allocator;
 const Sha256 = std.crypto.hash.sha2.Sha256;
-const magic = "fx-resume-catalog-v6\n";
+const magic = "tx-resume-catalog-v6\n";
 const file_name = ".resume-catalog";
 const max_bytes = 64 * 1024 * 1024;
 const max_records = 100_000;
@@ -384,7 +384,7 @@ fn saveCancelled(
 fn saveRows(alloc: Allocator, dir: ?io_mod.VerifiedDir, rows: []const Row, previous: ?[]const u8) void {
     const root = dir orelse return;
     // A listing that a test holds to writing nothing must not write this file.
-    if (io_mod.getenv("FX_TEST_FAIL_ON_DURABLE_MUTATION")) |value| {
+    if (io_mod.getenv("TX_TEST_FAIL_ON_DURABLE_MUTATION")) |value| {
         if (std.mem.eql(u8, value, "1")) return;
     }
     // A profile with no v1 sessions gets no file: there is nothing to say,
@@ -640,7 +640,7 @@ const CatalogWorker = struct {
                 else => fallback: {
                     // A legacy upgrade interrupted mid-rename stays listed from
                     // its stable snapshot; opening it refuses it and keeps it
-                    // for `fx session recover` (D70).
+                    // for `tx session recover` (D70).
                     if (self.read.store.readOnlyFencedLegacyCandidate(self.alloc, id, self.read.readCancel())) |value| {
                         fenced = true;
                         break :fallback value;
@@ -665,7 +665,7 @@ const CatalogWorker = struct {
             const managed: ?bool = child_state.isDiscoveredManagedChildSession(self.read.store, self.alloc, candidate.summary.id, candidate.subagent_child) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 // An unverifiable marker or first event stays listed, as
-                // `fx sessions` always did; exact resume still refuses a real
+                // `tx sessions` always did; exact resume still refuses a real
                 // child. What cannot be verified is not written back.
                 else => null,
             };

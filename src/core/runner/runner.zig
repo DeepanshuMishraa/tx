@@ -17,16 +17,16 @@ pub const LastRemote = policy.LastRemote;
 pub const readLastRemote = policy.readLastRemote;
 
 pub const SetupPromptContext = struct {
-    fx_bin: []const u8,
+    tx_bin: []const u8,
     sandbox_team: ?[]const u8 = null,
     sandbox_project: ?[]const u8 = null,
     last_destination: ?LastRemote = null,
 };
 
 /// Builds the `/sandbox setup` prompt as the user's turn from the current settings,
-/// the last saved destination, and the running fx binary path. Pure (no I/O).
+/// the last saved destination, and the running tx binary path. Pure (no I/O).
 pub fn setupPrompt(alloc: std.mem.Allocator, ctx: SetupPromptContext) std.mem.Allocator.Error![]u8 {
-    const bin = try setup_host.fxCommandWord(alloc, ctx.fx_bin);
+    const bin = try setup_host.txCommandWord(alloc, ctx.tx_bin);
     defer alloc.free(bin);
     const team_value = text_utils.terminalSafe(ctx.sandbox_team orelse "not set");
     const project_value = text_utils.terminalSafe(ctx.sandbox_project orelse "not set");
@@ -41,17 +41,17 @@ pub fn setupPrompt(alloc: std.mem.Allocator, ctx: SetupPromptContext) std.mem.Al
     const last_text: []const u8 = owned_last_text orelse "none yet";
 
     return alloc.print(
-        \\Help me choose where fx runs remote shell commands: the Vercel team and project of fx's remote runner.
+        \\Help me choose where tx runs remote shell commands: the Vercel team and project of tx's remote runner.
         \\Current settings:
         \\- {s}: {f}
         \\- {s}: {f}
         \\- Last destination used: {s}
-        \\When {s} is not set, fx finds the team itself (from the Vercel CLI's current team or the account's default team) and uses project fx-sandbox when {s} is not set; do not guess the CLI's current team or inspect Vercel CLI files yourself.
+        \\When {s} is not set, tx finds the team itself (from the Vercel CLI's current team or the account's default team) and uses project tx-sandbox when {s} is not set; do not guess the CLI's current team or inspect Vercel CLI files yourself.
         \\1. Show my current choice from the facts above.
         \\2. If the Vercel CLI is installed, list my teams with `vercel teams ls`, and ask me with the ask tool which team to use, with keeping the current choice as one option.
-        \\3. Then list the projects of that one team with `vercel project ls --scope <team>`, and ask me which project to use, with fx-sandbox as one option. If a Vercel command waits for a login, stop it and ask me instead.
+        \\3. Then list the projects of that one team with `vercel project ls --scope <team>`, and ask me which project to use, with tx-sandbox as one option. If a Vercel command waits for a login, stop it and ask me instead.
         \\4. Save my answer with `{s} config set {s} <slug>` and `{s} config set {s} <name>`, or go back to the defaults with `{s} config unset {s}` and `{s} config unset {s}`.
-        \\fx asks me again before it first copies a repository to a team or project I have not used.
+        \\tx asks me again before it first copies a repository to a team or project I have not used.
     ,
         .{
             team_setting_key,

@@ -1,7 +1,7 @@
 //! A test control for the main loop's delivery of a subagent's report to the
 //! agent that owns its host (`deliverReports` in
 //! `src/core/app/app_agents_runtime.zig`). With
-//! `FX_TEST_REPORT_DELIVERY_HELD` and `FX_TEST_REPORT_DELIVERY_RELEASE` set,
+//! `TX_TEST_REPORT_DELIVERY_HELD` and `TX_TEST_REPORT_DELIVERY_RELEASE` set,
 //! the first pass that finds a report waiting in the hand-off writes
 //! `<held>.<n>` for the n-th such hold in the process, naming the child, and
 //! leaves the waiting reports where they are, pass after pass, until
@@ -10,7 +10,7 @@
 //! end the agent's step in that gap every time
 //! (`tests/e2e/gateway-stream-lifecycle.test.ts`, "a report that waits in the
 //! main loop's hand-off as an empty reply ends takes the nudge's place").
-//! Only tests set the controls, so the libfx artifacts leave them out.
+//! Only tests set the controls, so the libtx artifacts leave them out.
 //! Unlike the other holds, this one never blocks: the main loop keeps running
 //! while it defers.
 //!
@@ -36,12 +36,12 @@ pub var test_defer: if (builtin.is_test) ?*const fn (child_id: []const u8) bool 
 /// Whether the main loop leaves the waiting reports where they are this pass.
 /// `child_id` names the child of the first report waiting.
 pub fn deferred(child_id: []const u8) bool {
-    if (comptime build_options.libfx) return false;
+    if (comptime build_options.libtx) return false;
     if (builtin.is_test) {
         const hook = test_defer orelse return false;
         return hook(child_id);
     }
-    const files = end_test_controls.holdFiles("FX_TEST_REPORT_DELIVERY_HELD", "FX_TEST_REPORT_DELIVERY_RELEASE") orelse return false;
+    const files = end_test_controls.holdFiles("TX_TEST_REPORT_DELIVERY_HELD", "TX_TEST_REPORT_DELIVERY_RELEASE") orelse return false;
     return deferOnFiles(files, child_id);
 }
 

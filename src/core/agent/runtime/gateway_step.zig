@@ -54,7 +54,7 @@ const InvocationAdmission = struct {
 /// compaction, and the requests beside a turn, such as titles and cache
 /// warming. Safety reviews send from tool admission, outside this path. Once
 /// a close saved the turns, each of them holds where its connection opens
-/// (`net_proxy.open`), with every other request fx sends.
+/// (`net_proxy.open`), with every other request tx sends.
 pub fn streamModelCompletion(
     provider: agent_stream_provider.Provider,
     alloc: Allocator,
@@ -223,7 +223,7 @@ fn firstOutputMs(started_at_ms: i64, first_output_at_ms: ?i64) ?u32 {
     return @intCast(std.math.clamp(at_ms - started_at_ms, 0, std.math.maxInt(u32)));
 }
 
-/// The provider's words for `/trace`, clipped the way fx shows them, with
+/// The provider's words for `/trace`, clipped the way tx shows them, with
 /// the credential this call sent masked. Not every provider masks its error
 /// body, a provider can quote the request's key back, and trace output gets
 /// pasted into chats, so this masks it for every provider: in the body, and
@@ -281,7 +281,7 @@ pub fn projectToolImageMessages(
         .none, .attached => return .{ .messages = messages, .stripped = false },
         .withheld_fallback => "[Tool images were retained but not sent: this model receives image input through the vision tool, not inline. Call vision with the image file's local path to inspect it.]\n",
         .withheld_dead_end => "[Tool images were retained but not sent: this model does not accept inline images and no vision fallback is available. Ask the user to attach the image directly or switch to a vision-capable model.]\n",
-        .withheld_unknown => "[Tool images were retained but not sent: fx could not confirm image input support for this model (the model is not listed in the model catalog, or the catalog is unavailable). This can recover later in the session, so a retry may succeed; otherwise ask the user to attach the image directly.]\n",
+        .withheld_unknown => "[Tool images were retained but not sent: tx could not confirm image input support for this model (the model is not listed in the model catalog, or the catalog is unavailable). This can recover later in the session, so a retry may succeed; otherwise ask the user to attach the image directly.]\n",
     };
     var projected: ?[]types.ChatMessage = null;
     for (messages, 0..) |message, index| {

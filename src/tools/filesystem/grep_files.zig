@@ -152,13 +152,13 @@ pub fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput)
     return result;
 }
 
-// Only tests set `FX_TEST_GREP_RELEASE`, such as
+// Only tests set `TX_TEST_GREP_RELEASE`, such as
 // `tests/e2e/tui-interrupt-recovery.test.ts`: a finished search then waits
 // until the file it names exists, so the test can cancel the turn while the
-// tool is still running. The libfx artifacts leave it out.
+// tool is still running. The libtx artifacts leave it out.
 fn holdForTest() void {
-    if (comptime build_options.libfx) return;
-    const release_path = io_mod.getenvAbsolutePath("FX_TEST_GREP_RELEASE") orelse return;
+    if (comptime build_options.libtx) return;
+    const release_path = io_mod.getenvAbsolutePath("TX_TEST_GREP_RELEASE") orelse return;
     while (true) : (io_mod.sleep(std.time.ns_per_ms)) {
         std.Io.Dir.accessAbsolute(io_mod.getIo(), release_path, .{}) catch continue;
         return;

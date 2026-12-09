@@ -124,7 +124,7 @@ pub const UserSettingsPatch = struct {
     notification_max: ?bool = null,
     notification_tools: ?bool = null,
     experimental_hooks: ?bool = null,
-    /// `light`, `dark`, or a theme file name under ~/.fx/themes.
+    /// `light`, `dark`, or a theme file name under ~/.tx/themes.
     theme: ?[]const u8 = null,
     /// `sandbox_team` and `sandbox_project`, Vercel names the remote runner copies to.
     sandbox_team: ?[]const u8 = null,
@@ -220,7 +220,7 @@ pub const ShortcutPatch = struct {
     /// A model preset as JSON text to add, or null. Null with `command` null
     /// removes the key.
     action_json: ?[]const u8,
-    /// One fx command line to add, written as a JSON string such as "/fast". The
+    /// One tx command line to add, written as a JSON string such as "/fast". The
     /// store builds the string itself, so the caller's text needs no encoding.
     command: ?[]const u8 = null,
     /// Run on the whole object after the change; a false result refuses it.
@@ -403,7 +403,7 @@ const SettingsMutation = union(enum) {
     }
 };
 
-/// What a tightening read-only open changed: `~/.fx` or `settings.json` let
+/// What a tightening read-only open changed: `~/.tx` or `settings.json` let
 /// group or others write, and the open took that write access away.
 pub const Tightened = struct {
     home: bool = false,
@@ -442,7 +442,7 @@ pub const Store = struct {
         return openFromHome(alloc, home_path, mode, false);
     }
 
-    /// A read-only open for startup: when `~/.fx` or `settings.json` lets
+    /// A read-only open for startup: when `~/.tx` or `settings.json` lets
     /// group or others write, it removes that access and records it in
     /// `tightened` so startup can tell the user, instead of refusing to load.
     /// It still refuses when the change fails, for example on a folder the
@@ -1025,13 +1025,13 @@ fn removablePath(path: []const u8) bool {
     if (settings_keys.unknownPart(path) != null) return false;
     const dot = std.mem.findScalar(u8, path, '.');
     const key = settings_keys.find(path[0 .. dot orelse path.len]) orelse return false;
-    // A map's entries are free-form; only a tool's placement is one fx sets.
+    // A map's entries are free-form; only a tool's placement is one tx sets.
     if (key.map) return tool_placement.toolOfKey(path) != null;
     return dot == null or key.children().len > 0;
 }
 
 /// Removes `path` and reports whether it was set. A parent object left empty
-/// goes too, and clearing `fast_mode` drops the fx-managed
+/// goes too, and clearing `fast_mode` drops the tx-managed
 /// `fast_mode_model_bound` that belongs to it.
 fn removePath(object: *std.json.ObjectMap, path: []const u8) bool {
     const dot = std.mem.findScalar(u8, path, '.') orelse {
@@ -1453,8 +1453,8 @@ fn cleanupLegacyWorkspacePreferences(
                 }
             }
         }
-        // A workspace entry can still hold the keys only fx config set writes,
-        // or the one fx config unset removes. Left there, the older copy
+        // A workspace entry can still hold the keys only tx config set writes,
+        // or the one tx config unset removes. Left there, the older copy
         // would keep applying in that folder after the save reports success.
         for (configWrittenPaths(patch)) |maybe_path| {
             const path = maybe_path orelse continue;
@@ -1475,7 +1475,7 @@ fn cleanupLegacyWorkspacePreferences(
     }
 }
 
-/// The settings paths a patch from `fx config set` or `unset` writes that the
+/// The settings paths a patch from `tx config set` or `unset` writes that the
 /// `/settings` cleanup above doesn't already cover.
 fn configWrittenPaths(patch: UserSettingsPatch) [14]?[]const u8 {
     return .{
@@ -1854,7 +1854,7 @@ fn ensureGroup(arena: Allocator, root: *std.json.ObjectMap, name: []const u8, ch
     const existing = root.get(name);
     if (existing == null or existing.? != .object) {
         if (existing != null) {
-            debug_trace.logf("config", "replacing {s}={s} that fx ignored, to save the {s} settings", .{ name, @tagName(existing.?), name });
+            debug_trace.logf("config", "replacing {s}={s} that tx ignored, to save the {s} settings", .{ name, @tagName(existing.?), name });
             changed.* = true;
         }
         try root.put(arena, name, .{ .object = .empty });

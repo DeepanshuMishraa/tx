@@ -125,7 +125,7 @@ pub const HostResolver = struct {
     /// tool call. Without it, or when it returns null, a child keeps the mode
     /// its work was sent under.
     parent_permission_mode_fn: ?*const fn (?*anyopaque, Allocator, []const u8) ?types.PermissionMode = null,
-    /// fx's own tools, MCP integrations, and MCP view for root `root_id`,
+    /// tx's own tools, MCP integrations, and MCP view for root `root_id`,
     /// before any profile: what a profile that sets tools or MCP servers
     /// chooses from, even past its parent's. Without it, such a profile
     /// narrows its parent's instead.
@@ -211,11 +211,11 @@ pub const Snapshot = struct {
 /// running child keeps it whatever is saved later. A child saved with what its
 /// profile set (`started_with`) takes that, whatever the profile files say now;
 /// only the profile's prompt is read again, by name. A child saved with only a
-/// name loads it the first time its authority is resolved, from the fx home
-/// and the session's workspace root, as `fx --profile` does in the directory
+/// name loads it the first time its authority is resolved, from the tx home
+/// and the session's workspace root, as `tx --profile` does in the directory
 /// it runs in.
 pub const ProfileCache = struct {
-    /// Where profiles load from: the fx home, and the workspace root of the
+    /// Where profiles load from: the tx home, and the workspace root of the
     /// session whose children these are, which the child registry holds
     /// (`child_state.V2Children.workspace`). Both borrowed.
     pub const LoadRoots = struct { home: ?[]const u8, workspace_root: ?[]const u8 };
@@ -263,7 +263,7 @@ pub const ProfileCache = struct {
 
     /// Builds into `held` the profile `saved` describes for `name`. Its prompt
     /// is not saved: it is read again by name from the folder of the saved
-    /// source alone, the fx home for a profile of the user's own and the
+    /// source alone, the tx home for a profile of the user's own and the
     /// session's workspace root for a repository's, so a profile of the same
     /// name in the other can neither take the prompt away nor supply its own.
     /// Without the file there, or for a built-in profile, the child has no
@@ -403,7 +403,7 @@ pub const Resolver = struct {
     /// no cache gets no authority.
     profiles: ?*ProfileCache = null,
 
-    /// Whether these children may start subagents of their own. fx nests
+    /// Whether these children may start subagents of their own. tx nests
     /// two levels, an agent's subagents and theirs, so a subagent's own
     /// host clears it and its children are never given `subagent`.
     children_nest: bool = true,
@@ -548,7 +548,7 @@ pub const Resolver = struct {
             };
         };
 
-        // A profile that sets tools or MCP servers decides them from fx's
+        // A profile that sets tools or MCP servers decides them from tx's
         // own, even past what the parent has; what it leaves unset is the
         // parent's.
         const sets_tools = if (current.profile) |profile| profiles.setsTools(profile) else false;
@@ -675,7 +675,7 @@ fn hostGeneration(
     mcp_view: ?*const mcp_access.View,
 ) u64 {
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
-    hash.update("fx.subagent.host-authority.v4\x00");
+    hash.update("tx.subagent.host-authority.v4\x00");
     for (tools) |tool| hashString(&hash, tool);
     for (integrations) |integration| hashString(&hash, integration);
     for (rules.rules) |rule| {
@@ -707,7 +707,7 @@ fn authorityGeneration(
     host_generation: u64,
 ) u64 {
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
-    hash.update("fx.subagent.live-authority.v2\x00");
+    hash.update("tx.subagent.live-authority.v2\x00");
     hashString(&hash, child_id);
     hashString(&hash, root_id);
     hashU64(&hash, child_generation);

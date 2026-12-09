@@ -22,7 +22,7 @@ pub const Channel = enum { form, none };
 pub const Intent = struct {
     /// Configured team slug override, or null to resolve from CLI config or account default.
     team: ?[]const u8 = null,
-    /// Configured project name override, or null to use `fx-sandbox`.
+    /// Configured project name override, or null to use `tx-sandbox`.
     project: ?[]const u8 = null,
 };
 
@@ -91,7 +91,7 @@ pub const State = union(enum) {
     discovering: Owner,
     /// The copy question is open.
     copy_prompt: CopyPrompt,
-    /// After a yes when fx-sandbox is missing: creating the project on Vercel.
+    /// After a yes when tx-sandbox is missing: creating the project on Vercel.
     creating: Creating,
     /// The locked write runs (U9). A cancel does not interrupt it.
     writing: Chosen,
@@ -223,7 +223,7 @@ pub const Decision = union(enum) {
     discover: Owner,
     /// Open the copy confirmation prompt.
     ask_copy: CopyAsk,
-    /// Create `fx-sandbox` on Vercel after a yes.
+    /// Create `tx-sandbox` on Vercel after a yes.
     create_project: vercel.Team,
     /// Write config.remote and consent record (U9).
     write: Destination,

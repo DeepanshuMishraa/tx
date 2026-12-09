@@ -1,4 +1,4 @@
-//! fx's side of the MCP engine in one place: the runtime that owns the
+//! tx's side of the MCP engine in one place: the runtime that owns the
 //! engine, and the catalog the model sees.
 
 const std = @import("std");
@@ -30,7 +30,7 @@ pub const menu = @import("menu.zig");
 pub const sign_in_events = @import("sign_in_events.zig");
 
 pub const Extras = struct {
-    /// The questions fx's UI on this surface can ask.
+    /// The questions tx's UI on this surface can ask.
     questions: elicitation.Capabilities = .{},
     /// Gets sign-in notices.
     notify: ?runtime_mod.Notify = null,
@@ -127,7 +127,7 @@ pub const Host = struct {
         inherited: *const std.process.Environ.Map,
         notes: []const []const u8,
     ) !void {
-        return h.reloadWithPins(configs, inherited, notes, if (build_options.libfx) .{} else null, if (build_options.libfx) .{} else null);
+        return h.reloadWithPins(configs, inherited, notes, if (build_options.libtx) .{} else null, if (build_options.libtx) .{} else null);
     }
 
     pub fn reloadWithPins(

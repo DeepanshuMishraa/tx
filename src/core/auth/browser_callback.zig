@@ -411,7 +411,7 @@ pub fn writeResponse(stream: std.Io.net.Stream, outcome: Response, cors_origin: 
         try writer.interface.print(headers ++ "{s}", .{ body.len, body });
     } else {
         const title: []const u8 = if (outcome == .ok) "Authorization complete" else "Authorization failed";
-        const detail: []const u8 = if (outcome == .ok) "You can close this tab and return to fx." else "Return to fx for details.";
+        const detail: []const u8 = if (outcome == .ok) "You can close this tab and return to tx." else "Return to tx for details.";
         const logo = logoShapes();
         const tmpl = callbackPageTemplate();
         var icon_buf: [callback_icon_b64_len]u8 = undefined;

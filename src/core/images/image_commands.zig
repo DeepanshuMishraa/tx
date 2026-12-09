@@ -27,9 +27,9 @@ pub const no_clipboard_image_notice = "no image found on clipboard";
 pub const terminal_clipboard_busy_notice = "terminal clipboard is busy; paste again";
 pub const terminal_clipboard_denied_notice = "clipboard access denied; allow it in the terminal and paste again";
 
-/// How a clipboard image request began. `no_image` means neither fx nor the
+/// How a clipboard image request began. `no_image` means neither tx nor the
 /// terminal can give an image here, so Ctrl+V pastes the clipboard text at
-/// once. `handled` means the terminal answers later, fx's own read started
+/// once. `handled` means the terminal answers later, tx's own read started
 /// off the input loop (it pastes the text itself when it finds no image), or
 /// a notice said why neither could start.
 pub const ClipboardImageResult = enum { handled, no_image };
@@ -44,7 +44,7 @@ fn writeInputFullNotice(app: anytype) !void {
 
 /// Whether Ctrl+V asks the terminal for its image instead of reading the
 /// clipboard here. Local macOS reads it itself. Over SSH the terminal must
-/// send it. Elsewhere fx asks only after the terminal has shown paste-event
+/// send it. Elsewhere tx asks only after the terminal has shown paste-event
 /// support, so a terminal without it gets the text paste at once.
 pub fn ctrlVAsksTerminalForImage(on_macos: bool, ssh_session: bool, paste_events_proven: bool) bool {
     const reads_locally = on_macos and !ssh_session;
@@ -133,9 +133,9 @@ pub fn Commands(comptime App: type) type {
         }
 
         /// Asks for the clipboard image for the agent on screen and returns
-        /// at once. Where fx cannot read the clipboard itself, the terminal
+        /// at once. Where tx cannot read the clipboard itself, the terminal
         /// sends the image later (`attachTerminalClipboardOutcome`).
-        /// Otherwise fx reads it off the input loop (`startClipboardRead`),
+        /// Otherwise tx reads it off the input loop (`startClipboardRead`),
         /// and `on_no_image` says what that read does when it finds none.
         fn startClipboardImage(app: *App, on_no_image: clipboard_read.NoImage) !ClipboardImageResult {
             if (comptime @hasDecl(App, "requestTerminalClipboardImage")) {
@@ -147,14 +147,14 @@ pub fn Commands(comptime App: type) type {
             return startClipboardRead(app, on_no_image);
         }
 
-        /// Ctrl+V. fx's own read starts silently, as a text paste shows
+        /// Ctrl+V. tx's own read starts silently, as a text paste shows
         /// nothing first, and pastes the clipboard text instead of a notice
         /// when it finds no image: the result is the feedback.
         pub fn attachClipboardImage(app: *App) !ClipboardImageResult {
             return startClipboardImage(app, .paste_text);
         }
 
-        /// An empty bracketed paste reads only a clipboard fx can read itself:
+        /// An empty bracketed paste reads only a clipboard tx can read itself:
         /// asking the terminal on every empty paste would show an error in
         /// terminals without the clipboard protocol, such as VS Code over SSH.
         pub fn attachClipboardForEmptyPaste(app: *App) !void {
@@ -168,14 +168,14 @@ pub fn Commands(comptime App: type) type {
         }
 
         /// `/paste` and an empty paste: image only, never clipboard text.
-        /// fx's own read says "reading clipboard" and, with no image, "no
-        /// image found on clipboard". Silent where neither fx nor the
+        /// tx's own read says "reading clipboard" and, with no image, "no
+        /// image found on clipboard". Silent where neither tx nor the
         /// terminal can give an image.
         pub fn attachClipboard(app: *App) !void {
             _ = try startClipboardImage(app, .notice);
         }
 
-        /// Starts fx's own read for the agent on screen. Only `/paste` and an
+        /// Starts tx's own read for the agent on screen. Only `/paste` and an
         /// empty paste say "reading clipboard"; a refused or failed start is
         /// reported in both modes.
         fn startClipboardRead(app: *App, on_no_image: clipboard_read.NoImage) !ClipboardImageResult {
@@ -195,7 +195,7 @@ pub fn Commands(comptime App: type) type {
             return .handled;
         }
 
-        /// Shows how fx's own clipboard read ended, for the agent in context,
+        /// Shows how tx's own clipboard read ended, for the agent in context,
         /// which is the agent that asked. `draft` is that agent's stashed
         /// draft while it is hidden, or null when it is on screen and owns
         /// the composer. Takes the image out of `outcome`.
@@ -229,7 +229,7 @@ pub fn Commands(comptime App: type) type {
                     .topic = "images",
                     .tone = .@"error",
                     .body = if (io_mod.getenv("TMUX") != null)
-                        "tmux can't pass clipboard images to fx; run fx outside tmux, or attach a file with /image <path>"
+                        "tmux can't pass clipboard images to tx; run tx outside tmux, or attach a file with /image <path>"
                     else
                         "this terminal can't send clipboard images; use kitty or Ghostty 1.4+, or attach a file with /image <path>",
                 },
@@ -436,7 +436,7 @@ const FakeApp = struct {
     notice_count: usize = 0,
     capture_error: ?anyerror = null,
     snapshot_dir: ?[]const u8 = null,
-    // No test reaches the real clipboard: fx's own read finds no image, and
+    // No test reaches the real clipboard: tx's own read finds no image, and
     // is supported only where the real one is (macOS).
     clipboard_read: clipboard_read.Runtime = .{ .loader = .{ .load = noClipboardImage, .supported = builtin.target.os.tag == .macos } },
     terminal_clipboard_requests: usize = 0,

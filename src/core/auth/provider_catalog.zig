@@ -24,7 +24,7 @@ pub const entries = [_]Entry{
         .route_name = "Vercel AI Gateway",
         .description = "Vercel account or AI Gateway billing",
         .subscription = false,
-        .login_source = .fx_login,
+        .login_source = .tx_login,
     },
     .{
         .id = .google,
@@ -55,14 +55,14 @@ pub const entries = [_]Entry{
     },
 };
 
-/// The sign-in names joined with `|`, as `fx login` and `/logout` usage shows them.
+/// The sign-in names joined with `|`, as `tx login` and `/logout` usage shows them.
 pub const slug_choices: []const u8 = blk: {
     var text: []const u8 = "";
     for (entries, 0..) |entry, index| text = text ++ (if (index == 0) "" else "|") ++ entry.slug;
     break :blk text;
 };
 
-/// The provider names, as `--provider`, `fx provider`, and settings take them.
+/// The provider names, as `--provider`, `tx provider`, and settings take them.
 pub const provider_names: [entries.len][]const u8 = blk: {
     var names: [entries.len][]const u8 = undefined;
     for (&names, entries) |*name, entry| name.* = entry.id.label();
@@ -77,7 +77,7 @@ pub const provider_name_list: []const u8 = blk: {
 };
 
 /// While `experimental.google` is off, `google` is no sign-in name, so
-/// `fx login google` and `/logout google` read it as an unknown provider.
+/// `tx login google` and `/logout google` read it as an unknown provider.
 pub fn parse(value: []const u8) ?model_provider.ProviderId {
     for (&entries) |*entry| {
         if (entry.id == .google and !experiments.on(.google)) continue;

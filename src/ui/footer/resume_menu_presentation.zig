@@ -254,7 +254,7 @@ pub fn composeSessionMenuRow(
     return composeTitleRowOpening(alloc, summary.*, display_index == layout.selected, projection.now_ms, columns, width, opening);
 }
 
-/// A row whose session opens: its right cluster says so, after fx's
+/// A row whose session opens: its right cluster says so, after tx's
 /// loading marker, which blinks while the open runs.
 const OpeningMark = struct {
     marker_phase: i16,

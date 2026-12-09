@@ -2,8 +2,8 @@
 //!
 //! Decoding scans one message once with `std.json.Scanner` and returns slices
 //! of the input: no allocation, no copies, no tree. Encoding streams through
-//! `std.json.Stringify` into the caller's writer. fx already links both, so
-//! this file adds only its own logic to the fx binary.
+//! `std.json.Stringify` into the caller's writer. tx already links both, so
+//! this file adds only its own logic to the tx binary.
 //!
 //! Encoded messages never contain a CR or LF byte, so each is one stdio line.
 
@@ -149,7 +149,7 @@ const envelope_index_params = envelopeIndex("params");
 ///     name nothing, as `decode` refuses them;
 ///   - the line goes wrong inside its `method` or `params`, which only a
 ///     request or notification has. Its id is the server's own, and it may be
-///     the number of a request that fx has in flight.
+///     the number of a request that tx has in flight.
 pub fn responseId(input: []const u8) ?RequestId {
     var found: [envelope_fields.len]?[]const u8 = undefined;
     var failed_in: ?usize = null;

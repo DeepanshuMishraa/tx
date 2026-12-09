@@ -9,7 +9,7 @@
 --
 -- The list comes from `tx threads --json`, which reads T3's snapshot of every
 -- project. A Tx tab tells Rex its thread with an OSC 7577 resume record whose
--- command holds FX_T3_THREAD=<id>, which is how a thread's tab is found.
+-- command holds TX_T3_THREAD=<id>, which is how a thread's tab is found.
 
 local M = {}
 
@@ -108,7 +108,7 @@ function M.setup(opts)
   local function thread_block(session_id, thread_id)
     local listed = rex.session.list_blocks{ session_id = session_id }
     if type(listed) ~= "table" or type(listed.blocks) ~= "table" then return nil end
-    local needle = "FX_T3_THREAD=" .. thread_id
+    local needle = "TX_T3_THREAD=" .. thread_id
     for _, block in ipairs(listed.blocks) do
       if block.block_id ~= nil then
         local reply = rex.block.call(TERMINAL, "program_resume_records", { block_id = block.block_id })
@@ -134,10 +134,10 @@ function M.setup(opts)
 
   local function open_thread(ctx, thread)
     -- Rex's shell flavor takes the command as an argv list.
-    -- FX_T3_SHOW_TAB makes that Tx ask the app to show its tab once it runs;
+    -- TX_T3_SHOW_TAB makes that Tx ask the app to show its tab once it runs;
     -- the app may not know the tab yet when this action ends.
-    local command = { "/usr/bin/env", "FX_T3_THREAD=" .. thread.threadId, "FX_T3_SHOW_TAB=1" }
-    if opts.t3_url ~= nil then command[#command + 1] = "FX_T3_URL=" .. opts.t3_url end
+    local command = { "/usr/bin/env", "TX_T3_THREAD=" .. thread.threadId, "TX_T3_SHOW_TAB=1" }
+    if opts.t3_url ~= nil then command[#command + 1] = "TX_T3_URL=" .. opts.t3_url end
     command[#command + 1] = tx
     local options = { command = command }
     if text(thread.projectRoot) ~= "" then options.cwd = thread.projectRoot end

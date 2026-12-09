@@ -1,4 +1,4 @@
-//! MCP sign-outs whose server did not confirm the revocation, kept so that fx
+//! MCP sign-outs whose server did not confirm the revocation, kept so that tx
 //! can revoke their tokens later (`auth/pending_revocation.zig`).
 //!
 //! A logout keeps what each revocation it sends needs before it removes the
@@ -6,7 +6,7 @@
 //! when the store is there, else in `mcp-revocations.json` in the profile
 //! folder. It forgets it once the server answers with a 2xx. What stays
 //! kept is sent again here, as the engine's `Auth.signOut` sends it (RFC
-//! 7009), by `fx mcp login` and `fx mcp logout` and on a worker at each TUI
+//! 7009), by `tx mcp login` and `tx mcp logout` and on a worker at each TUI
 //! start. The endpoint is checked again with the engine's own rule
 //! (`discovery.fetchable`), so a record changed on disk can't send a token
 //! where its server's sign-in could not.
@@ -76,7 +76,7 @@ fn placeOf(store: credentials.Store) pending_revocation.Place {
 }
 
 /// Keeps a sign-out of one of `store`'s logins before its revocation is sent.
-/// Returns this fx's lease on it while it sends it, or null when it wasn't
+/// Returns this tx's lease on it while it sends it, or null when it wasn't
 /// kept; the debug trace then says why.
 pub fn keep(alloc: Allocator, store: credentials.Store, tokens: Tokens) ?Lease {
     return pending_revocation.keepIn(alloc, placeOf(store), tokens);
@@ -101,10 +101,10 @@ pub const SentEnd = enum {
 
 /// What a logout does with its lease on a kept sign-out its server refused.
 pub const FailedLease = enum {
-    /// Gives it back, so the next retry, in any fx, sends it again, also
-    /// while this fx stays open.
+    /// Gives it back, so the next retry, in any tx, sends it again, also
+    /// while this tx stays open.
     release,
-    /// Holds it until its time, or until this fx exits: `fx mcp logout`'s
+    /// Holds it until its time, or until this tx exits: `tx mcp logout`'s
     /// own retry, right after, leaves the sign-out it just kept.
     hold,
 };

@@ -127,7 +127,7 @@ pub fn writeJsonScalar(alloc: std.mem.Allocator, writer: *std.Io.Writer, value: 
 }
 
 /// `value` as it was before `writeScalar` encoded it, for text that leaves
-/// the model's context, such as `fx mcp call list` output. Decodes only the
+/// the model's context, such as `tx mcp call list` output. Decodes only the
 /// entities `writeScalar` writes; any other `&` stays as it is. The result can
 /// hold control bytes, so a caller that shows it encodes it for its own
 /// output. Caller owns the result.
@@ -191,16 +191,16 @@ const control_bytes: [0x80]u8 = blk: {
     break :blk bytes;
 };
 
-/// The names of the blocks fx adds to the conversation: the folder rules it
+/// The names of the blocks tx adds to the conversation: the folder rules it
 /// delivers and their reminders (`scoped-rules-reminder`, D93), a changed
-/// runtime context (D94), and the short note an older fx saved for a named
+/// runtime context (D94), and the short note an older tx saved for a named
 /// skill's turn (D95). Their writers take the names from here, so every
 /// carried block is escaped.
 pub const scoped_rules_tag = "scoped-rules";
-pub const context_update_tag = "fx-context-update";
-pub const skill_used_tag = "fx-skill-used";
+pub const context_update_tag = "tx-context-update";
+pub const skill_used_tag = "tx-skill-used";
 const carried_tags = [_][]const u8{ scoped_rules_tag, context_update_tag, skill_used_tag };
-/// What a carried tag starts with in text fx escaped.
+/// What a carried tag starts with in text tx escaped.
 const escaped_open = "&lt;";
 
 /// Whether `text[at..]` opens or closes a carried block, in any case. A name
@@ -227,7 +227,7 @@ pub fn hasCarriedTag(text: []const u8) bool {
 }
 
 /// Writes `text` with every opening or closing carried tag starting `&lt;`
-/// instead of `<`, so only fx opens those blocks. Text that fx did not write
+/// instead of `<`, so only tx opens those blocks. Text that tx did not write
 /// goes through here before it joins the conversation: tool output, the
 /// bodies of instruction files, and a named skill's text.
 pub fn writeCarriedEscaped(writer: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {

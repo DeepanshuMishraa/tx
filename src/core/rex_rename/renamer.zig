@@ -63,7 +63,7 @@ pub const Renamer = struct {
     /// any task starts. Safe to use from the task's thread.
     alloc: std.mem.Allocator = undefined,
     has_alloc: bool = false,
-    /// The label fx last set with a rename that worked. A failed or skipped
+    /// The label tx last set with a rename that worked. A failed or skipped
     /// rename leaves it unchanged. Only the task reads and writes it,
     /// and tasks run one after another.
     last_applied_buf: [plan.max_label_bytes]u8 = undefined,
@@ -223,7 +223,7 @@ pub const Renamer = struct {
         if (cli.capture(&.{ "session", "rename", "--", pending.block, wanted }, &rename_buf) == null) {
             // Rex can apply the label before the call fails, as with a rex
             // that exits non-zero after renaming or a call the deadline
-            // ends late. A label that matches is fx's own.
+            // ends late. A label that matches is tx's own.
             if (labelIs(&cli, a, pending.block, view_buf, wanted)) self.rememberApplied(wanted);
             return .rename_failed;
         }
@@ -297,8 +297,8 @@ const fake_rex =
     \\d=$(dirname "$0")
     \\case "$1 $2" in
     \\"skill status") cat "$d/status.json" ;;
-    \\"session inspect") [ "$4" = "--" ] && [ "$5" = "block:fx-test" ] || exit 4; printf '{"label":"%s","windows":[{"label":"w"}]}' "$(cat "$d/label")" ;;
-    \\"session rename") [ "$3" = "--" ] && [ "$4" = "block:fx-test" ] || exit 4; [ -e "$d/fail-rename" ] && exit 1; printf '%s' "$5" > "$d/label"; [ -e "$d/fail-after-rename" ] && exit 1; true ;;
+    \\"session inspect") [ "$4" = "--" ] && [ "$5" = "block:tx-test" ] || exit 4; printf '{"label":"%s","windows":[{"label":"w"}]}' "$(cat "$d/label")" ;;
+    \\"session rename") [ "$3" = "--" ] && [ "$4" = "block:tx-test" ] || exit 4; [ -e "$d/fail-rename" ] && exit 1; printf '%s' "$5" > "$d/label"; [ -e "$d/fail-after-rename" ] && exit 1; true ;;
     \\*) exit 3 ;;
     \\esac
     \\

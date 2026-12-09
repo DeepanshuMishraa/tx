@@ -1,4 +1,4 @@
-//! Atomic mod store under `~/.fx/mods/` following `tests/tla/mods/ModStore.tla` (Design "b").
+//! Atomic mod store under `~/.tx/mods/` following `tests/tla/mods/ModStore.tla` (Design "b").
 //!
 //! Layout under `<root>`:
 //! - `.store/<name>-<token>/`  versioned mod copy (`<token>` is 16 lowercase hex chars)
@@ -19,7 +19,7 @@ pub const max_copy_files: usize = 4096;
 pub const max_copy_bytes: u64 = 64 * 1024 * 1024;
 pub const token_hex_bytes: usize = pins.token_hex_bytes;
 pub const max_record_bytes: usize = 16 * 1024;
-pub const record_file_name = ".fx-mod-source.json";
+pub const record_file_name = ".tx-mod-source.json";
 
 const store_dir_name = pins.store_dir_name;
 const isVersionFolderForMod = pins.isVersionFolderForMod;

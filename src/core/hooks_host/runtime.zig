@@ -1,5 +1,5 @@
-//! fx's hooks runtime for one process: the loaded hook files, reloaded when
-//! they change, and the one call every fx event makes.
+//! tx's hooks runtime for one process: the loaded hook files, reloaded when
+//! they change, and the one call every tx event makes.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -17,15 +17,15 @@ const process = @import("process.zig");
 const live_groups = @import("live_groups.zig");
 
 pub const Options = struct {
-    /// The `experimental.hooks` setting. When false, fx reads no hook file and only builtins run.
+    /// The `experimental.hooks` setting. When false, tx reads no hook file and only builtins run.
     enabled: bool,
     home: ?[]const u8,
     workspace_root: []const u8,
-    /// fx's own in-process handlers. Borrowed; they must outlive the runtime.
+    /// tx's own in-process handlers. Borrowed; they must outlive the runtime.
     builtins: []const hooks.Builtin = &.{},
 };
 
-/// Counts for notices, `fx hook list`, and `fx status`.
+/// Counts for notices, `tx hook list`, and `tx status`.
 pub const Summary = struct { hooks: usize = 0, pending: usize = 0, problems: usize = 0, disabled: usize = 0 };
 
 /// What a surface knows about a session when it starts; copied by the runtime.
@@ -48,7 +48,7 @@ const SessionEntry = struct {
 };
 
 /// The hook files whose hooks do not run here, as the notices name them: repo files by their path in the workspace,
-/// the person's own files as `~/.fx/...`. Strings are allocated with the caller's arena.
+/// the person's own files as `~/.tx/...`. Strings are allocated with the caller's arena.
 pub const Held = struct {
     /// How many enabled hooks wait for trust, and their files.
     waiting_hooks: usize = 0,
@@ -315,9 +315,9 @@ pub const Runtime = struct {
 
     /// `dispatch` through `host`, which starts the hook processes. The exit path passes an `ExitBudget` host.
     ///
-    /// Every hook fx runs, a user's or a builtin, in the foreground or the background, runs here. So once a
+    /// Every hook tx runs, a user's or a builtin, in the foreground or the background, runs here. So once a
     /// close saved the turns, no hook runs: each dispatch holds here, before it takes any lock, until the
-    /// closer ends fx (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose).
+    /// closer ends tx (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose).
     fn dispatchOn(
         self: *Runtime,
         alloc: std.mem.Allocator,
@@ -836,7 +836,7 @@ fn runLogLine(alloc: std.mem.Allocator, ev: hooks.Event, outcome: *const hooks.O
     try writeOptionalJsonText(w, ev.match_value);
     try fmt_rt.print(w, ",\"surface\":\"{s}\",\"session_id\":", .{@tagName(ev.scope.surface)});
     try writeOptionalJsonText(w, ev.scope.session_id);
-    // A cancelled run has no decision of its own: fx stopped its hooks, and a block on failure is not a deny.
+    // A cancelled run has no decision of its own: tx stopped its hooks, and a block on failure is not a deny.
     const decided = !outcome.cancelled;
     const decision: []const u8 = if (decided) outcome.decisionName() else "cancelled";
     const decider: ?[]const u8 = if (decided) outcome.decided_by else null;
@@ -881,7 +881,7 @@ fn appendRunLog(alloc: std.mem.Allocator, home: []const u8, line: []const u8) !v
     defer alloc.free(log_path);
 
     // One lock covers the size check, the move to the old file, and the append, so
-    // two fx processes never rotate or write the log at the same time. `log_mutex`
+    // two tx processes never rotate or write the log at the same time. `log_mutex`
     // already keeps the threads of this process apart.
     const lock = try trust.lockWriters(alloc, log_path, run_log_lock_wait_ms);
     defer lock.release();
@@ -900,7 +900,7 @@ fn appendRunLog(alloc: std.mem.Allocator, home: []const u8, line: []const u8) !v
 
 /// Whether the run log is past the cap. A log that cannot be read is treated as small, and the append decides.
 fn runLogTooLarge(io: std.Io, path: []const u8) bool {
-    // A stat never opens the file, so a FIFO here cannot block fx.
+    // A stat never opens the file, so a FIFO here cannot block tx.
     const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
     return stat.size > run_log_max_bytes;
 }
@@ -961,14 +961,14 @@ const ExitBudget = struct {
 /// Checks each hook right before the engine starts its process (`loader.stateNow`): a hook whose folder lost its trust
 /// waits and does not start, and a hook whose approved file changed does not start either, and denies on an event that
 /// can deny. The engine asks through `Host`, so this host wraps the one it was given and changes no engine code, as
-/// `ExitBudget` does. A run that does not need trust, such as a person's `fx hook test`, is not gated: the person asked
+/// `ExitBudget` does. A run that does not need trust, such as a person's `tx hook test`, is not gated: the person asked
 /// for that hook, so it runs. (`tests/tla/hooks/FolderTrust.tla` CheckBeforeRun.)
 const TrustGate = struct {
     inner: hooks.Host,
     /// The snapshot this run uses, which says which source each hook came from. Null when there is none.
     snapshot: ?*const loader.Snapshot,
     /// Whether this run needs trust, so a hook that does not run now must not start. False for a person's
-    /// `fx hook test`.
+    /// `tx hook test`.
     trust_required: bool,
 
     fn host(self: *TrustGate) hooks.Host {
@@ -1181,8 +1181,8 @@ fn writeFixture(alloc: std.mem.Allocator, file_path: []const u8, text: []const u
 }
 
 fn writeProject(alloc: std.mem.Allocator, fixture: *const Fixture, text: []const u8) !void {
-    try fixture.tmp.dir.createDirPath(io_mod.getIo(), "workspace/.fx");
-    const file_path = try std.Io.Dir.path.join(alloc, &.{ fixture.workspace, ".fx/hooks.json" });
+    try fixture.tmp.dir.createDirPath(io_mod.getIo(), "workspace/.tx");
+    const file_path = try std.Io.Dir.path.join(alloc, &.{ fixture.workspace, ".tx/hooks.json" });
     defer alloc.free(file_path);
     try writeFixture(alloc, file_path, text);
 }

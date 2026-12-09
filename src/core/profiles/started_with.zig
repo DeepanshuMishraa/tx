@@ -1,4 +1,4 @@
-//! What a subagent's profile set when the subagent started. fx saves it with
+//! What a subagent's profile set when the subagent started. tx saves it with
 //! the child, on each of its spawn lines (`src/core/subagent/child_state.zig`),
 //! so a restart, a resume in another repository, or an edit of the profile
 //! file cannot change what the child may do.
@@ -6,7 +6,7 @@
 //! Only what the profile itself set is saved: its tool list, its MCP server
 //! list, and its permission mode, with where it came from. What a profile left
 //! unset has no entry, and follows the agent that started the child, live. The
-//! lists are saved as written, patterns included, so fx's own tools and the
+//! lists are saved as written, patterns included, so tx's own tools and the
 //! live MCP servers still decide what they name. A profile's prompt, model,
 //! effort, and description are not saved here. The prompt is read again by
 //! name, from the folder of the source saved here. The model and effort are
@@ -35,8 +35,8 @@ pub const max_bytes: usize = 3072;
 const version: u32 = 1;
 
 pub const StartedWith = struct {
-    /// Where the profile came from. A mod's, a repository's, and fx's own
-    /// profiles never set a mode, and fx's own set no lists.
+    /// Where the profile came from. A mod's, a repository's, and tx's own
+    /// profiles never set a mode, and tx's own set no lists.
     source: profiles.Source,
     /// Set when `source == .mod`: the name of the mod that supplied it.
     mod_name: ?[]const u8 = null,
@@ -81,7 +81,7 @@ const Wire = struct {
     mcp_servers: ?[]const []const u8 = null,
 };
 
-/// The block as fx saves it: one JSON object with nothing in it for what the
+/// The block as tx saves it: one JSON object with nothing in it for what the
 /// profile left unset. The caller checks `fits`. The text belongs to `arena`.
 pub fn encode(arena: Allocator, started: StartedWith) Allocator.Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(arena);
@@ -104,20 +104,20 @@ const Read = union(enum) {
     /// The data has no block: a child from before blocks, or one a profile
     /// did not start.
     none,
-    /// The data has a block that fx would not have written.
+    /// The data has a block that tx would not have written.
     invalid,
     started: StartedWith,
 };
 
-/// The block in a spawn line's `data`, if fx wrote it. What it accepts is a
+/// The block in a spawn line's `data`, if tx wrote it. What it accepts is a
 /// block whose parsed value is what `encode` gives for what it says: the same
-/// keys in the same order with values fx can write. Another JSON spelling of
+/// keys in the same order with values tx can write. Another JSON spelling of
 /// that value, with spaces or `\u` escapes, reads the same. Anything else, such
-/// as a version fx does not know, an unknown key, a mode on a repository's
+/// as a version tx does not know, an unknown key, a mode on a repository's
 /// profile, or a repeated key anywhere in the data, reads as `.invalid`, and
 /// the child is treated as if it had none. A repeated key is the one way saved
 /// data fails to parse and still gets here: data cut short breaks its log line,
-/// which fx refuses with the whole session, and a repeated key in a field the
+/// which tx refuses with the whole session, and a repeated key in a field the
 /// child's own load reads fails that load first. The result belongs to `arena`.
 pub fn read(arena: Allocator, spawn_data: []const u8) Allocator.Error!Read {
     const root = std.json.parseFromSliceLeaky(std.json.Value, arena, spawn_data, .{}) catch |err| switch (err) {

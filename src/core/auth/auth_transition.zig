@@ -46,22 +46,22 @@ pub fn decideLogoutProvider(facts: LogoutFacts) model_provider.ProviderId {
     if (facts.selected == .grok or facts.active_source == .grok_subscription) return .grok;
     if (facts.selected == .codex or facts.active_source == .chatgpt_subscription) return .codex;
     if (facts.selected == .google or facts.active_source == .gemini_api_key or facts.active_source == .google_subscription) return .google;
-    if (facts.active_source == .fx_login) return .gateway;
+    if (facts.active_source == .tx_login) return .gateway;
 
     const has_google = facts.available_sources.contains(.google_subscription) or
         facts.available_sources.contains(.gemini_api_key);
     const only_grok_login = facts.available_sources.contains(.grok_subscription) and
-        !facts.available_sources.contains(.fx_login) and
+        !facts.available_sources.contains(.tx_login) and
         !facts.available_sources.contains(.chatgpt_subscription) and
         !has_google;
     if (only_grok_login) return .grok;
     const only_codex_login = facts.available_sources.contains(.chatgpt_subscription) and
-        !facts.available_sources.contains(.fx_login) and
+        !facts.available_sources.contains(.tx_login) and
         !facts.available_sources.contains(.grok_subscription) and
         !has_google;
     if (only_codex_login) return .codex;
     const only_google_login = has_google and
-        !facts.available_sources.contains(.fx_login) and
+        !facts.available_sources.contains(.tx_login) and
         !facts.available_sources.contains(.chatgpt_subscription) and
         !facts.available_sources.contains(.grok_subscription);
     if (only_google_login) return .google;
@@ -80,7 +80,7 @@ pub fn logoutFallbackProviders(facts: LogoutFacts) [2]?model_provider.ProviderId
         const available = switch (provider) {
             .gateway => facts.available_sources.contains(.vercel_oidc_token) or
                 facts.available_sources.contains(.ai_gateway_api_key) or
-                facts.available_sources.contains(.fx_login) or
+                facts.available_sources.contains(.tx_login) or
                 facts.available_sources.contains(.stored_key),
             .codex => facts.available_sources.contains(.chatgpt_subscription),
             .grok => facts.available_sources.contains(.grok_subscription),

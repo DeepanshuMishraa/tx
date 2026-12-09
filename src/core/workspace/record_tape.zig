@@ -1,4 +1,4 @@
-//! FX_RECORD tape writer and replay reader.
+//! TX_RECORD tape writer and replay reader.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -9,7 +9,7 @@ const profile_paths = @import("../shared/profile_paths.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const magic = "FXTP\x01";
+pub const magic = "TXTP\x01";
 
 pub const Kind = enum(u8) {
     stdout = 1,
@@ -158,13 +158,13 @@ pub fn configureFromEnv(
     alloc: Allocator,
     initial_cols: u16,
     initial_rows: u16,
-    fx_version: []const u8,
+    tx_version: []const u8,
 ) !void {
     const policy = resolve_startup_policy(.{
-        .debug_record = io_mod.getenv("FX_DEBUG_RECORD"),
-        .configured_path = io_mod.getenv("FX_RECORD"),
-        .record_input = io_mod.getenv("FX_RECORD_INPUT"),
-        .silent_banner = io_mod.getenv("FX_DEBUG_RECORD_SILENT_BANNER"),
+        .debug_record = io_mod.getenv("TX_DEBUG_RECORD"),
+        .configured_path = io_mod.getenv("TX_RECORD"),
+        .record_input = io_mod.getenv("TX_RECORD_INPUT"),
+        .silent_banner = io_mod.getenv("TX_DEBUG_RECORD_SILENT_BANNER"),
     });
     switch (policy.destination) {
         .inactive => return,
@@ -172,7 +172,7 @@ pub fn configureFromEnv(
             alloc,
             initial_cols,
             initial_rows,
-            fx_version,
+            tx_version,
             policy.show_inline_notice,
         ),
         .explicit => |path| configureWithOptions(
@@ -180,7 +180,7 @@ pub fn configureFromEnv(
             path,
             initial_cols,
             initial_rows,
-            fx_version,
+            tx_version,
             false,
             false,
             policy.show_inline_notice,
@@ -203,16 +203,16 @@ pub fn configure(
     path: []const u8,
     initial_cols: u16,
     initial_rows: u16,
-    fx_version: []const u8,
+    tx_version: []const u8,
 ) !void {
-    try configureWithOptions(alloc, path, initial_cols, initial_rows, fx_version, false, false, true);
+    try configureWithOptions(alloc, path, initial_cols, initial_rows, tx_version, false, false, true);
 }
 
 fn configureAutomatic(
     alloc: Allocator,
     initial_cols: u16,
     initial_rows: u16,
-    fx_version: []const u8,
+    tx_version: []const u8,
     show_inline_notice: bool,
 ) !void {
     const home = if (io_mod.homeDir()) |value| blk: {
@@ -222,7 +222,7 @@ fn configureAutomatic(
     const root = if (home) |value|
         try profile_paths.recordingsDir(alloc, value)
     else
-        try std.Io.Dir.path.join(alloc, &.{ io_mod.getenv("TMPDIR") orelse "/tmp", "fx-recordings" });
+        try std.Io.Dir.path.join(alloc, &.{ io_mod.getenv("TMPDIR") orelse "/tmp", "tx-recordings" });
     defer alloc.free(root);
     try io_mod.makeDirRecursive(root);
 
@@ -231,10 +231,10 @@ fn configureAutomatic(
         var random_bytes: [6]u8 = undefined;
         io_mod.getIo().random(&random_bytes);
         const random_hex = std.fmt.bytesToHex(random_bytes, .lower);
-        const path = try fmt_rt.allocPrint(alloc, "{s}/fx-record-{d}-{s}.fxtape", .{ root, nowMs(), random_hex });
+        const path = try fmt_rt.allocPrint(alloc, "{s}/tx-record-{d}-{s}.txtape", .{ root, nowMs(), random_hex });
         defer alloc.free(path);
 
-        configureWithOptions(alloc, path, initial_cols, initial_rows, fx_version, true, true, show_inline_notice) catch |err| switch (err) {
+        configureWithOptions(alloc, path, initial_cols, initial_rows, tx_version, true, true, show_inline_notice) catch |err| switch (err) {
             error.PathAlreadyExists => continue,
             else => return err,
         };
@@ -248,7 +248,7 @@ fn configureWithOptions(
     path: []const u8,
     initial_cols: u16,
     initial_rows: u16,
-    fx_version: []const u8,
+    tx_version: []const u8,
     exclusive: bool,
     private: bool,
     show_inline_notice: bool,
@@ -270,7 +270,7 @@ fn configureWithOptions(
     // The header's start time is the time every frame's delta counts from,
     // so a reader that adds the deltas to it gets each frame's real time.
     const now = nowMs();
-    const header = buildHeader(initial_cols, initial_rows, fx_version, now);
+    const header = buildHeader(initial_cols, initial_rows, tx_version, now);
     try file.writeStreamingAll(zio, &header.fixed);
     if (header.version_tail.len > 0) {
         try file.writeStreamingAll(zio, header.version_tail);
@@ -322,10 +322,10 @@ const Header = struct {
     version_tail: []const u8,
 };
 
-fn buildHeader(initial_cols: u16, initial_rows: u16, fx_version: []const u8, start_ms: i64) Header {
+fn buildHeader(initial_cols: u16, initial_rows: u16, tx_version: []const u8, start_ms: i64) Header {
     var header: Header = .{
         .fixed = undefined,
-        .version_tail = fx_version,
+        .version_tail = tx_version,
     };
     @memcpy(header.fixed[0..magic.len], magic);
     var idx: usize = magic.len;
@@ -335,7 +335,7 @@ fn buildHeader(initial_cols: u16, initial_rows: u16, fx_version: []const u8, sta
     idx += 2;
     std.mem.writeInt(i64, header.fixed[idx..][0..8], start_ms, .little);
     idx += 8;
-    header.fixed[idx] = @intCast(@min(fx_version.len, @as(usize, 255)));
+    header.fixed[idx] = @intCast(@min(tx_version.len, @as(usize, 255)));
     return header;
 }
 

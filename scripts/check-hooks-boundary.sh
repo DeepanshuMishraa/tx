@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fx's hooks engine in src/hooks matches user hooks to events, runs them
+# tx's hooks engine in src/hooks matches user hooks to events, runs them
 # through the host it is given, and merges their answers. Code outside
 # imports only the front door, hooks.zig. The engine imports only the
 # standard library and its own files, and its production code, everything

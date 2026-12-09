@@ -54,11 +54,11 @@ pub const Phase = enum { idle, running, awaiting_approval, interrupted, finished
 /// v2 parent's reopen repair records it (D33).
 pub const Outcome = enum { completed, failed, cancelled, interrupted, lost };
 
-/// Why a work ended cancelled, when fx knows: the user stopped its turn,
-/// fx quit while it ran, or the user closed the child from the agent list.
+/// Why a work ended cancelled, when tx knows: the user stopped its turn,
+/// tx quit while it ran, or the user closed the child from the agent list.
 /// A work that completed, and that the user closed while it ran or just
 /// after it returned, also has `user_close`.
-pub const Cause = enum { user_stop, fx_quit, user_close };
+pub const Cause = enum { user_stop, tx_quit, user_close };
 
 /// Who started a finished work and why it was cancelled, or that the user
 /// closed a work that completed. A finish that owes a report saves them, so
@@ -203,7 +203,7 @@ pub const Child = struct {
     /// When the child reports back on its own. Set by its parent's
     /// messages, and recorded on each spawn line.
     report_rule: reports.Rule = .final,
-    /// The agent profile the child started in, or null for fx's `agent`.
+    /// The agent profile the child started in, or null for tx's `agent`.
     /// Fixed when the child is created. Owned.
     profile: ?[]u8 = null,
     /// What that profile set when the child started: its tools, MCP servers,
@@ -852,42 +852,42 @@ pub const TestParent = struct {
     }
 };
 
-/// fx's data on a `child_spawned` line: who the child is and which request
+/// tx's data on a `child_spawned` line: who the child is and which request
 /// started the work. Every spawn repeats it, since the fold keeps the newest.
 /// A name, a tag, an id or the hex digest reads only from a JSON string
-/// (`json_decode.Text`), as `foldedName` and `spawnStartedBy` read them: fx
+/// (`json_decode.Text`), as `foldedName` and `spawnStartedBy` read them: tx
 /// checks each before it writes it, so it is always a string there, and an
-/// array of numbers makes the line one this fx can't read, as a number would.
+/// array of numbers makes the line one this tx can't read, as a number would.
 /// Free text (`purpose` and the user's words and context) reads from a string
 /// or from an array of numbers, since `std.json` writes text that is not
-/// UTF-8 that way, and a line fx wrote must read back.
+/// UTF-8 that way, and a line tx wrote must read back.
 const SpawnData = struct {
     /// A named child's name; null for a one-off.
     agent: ?json_decode.Text = null,
     fingerprint: json_decode.Text,
-    /// The agent profile the child started in. fx writes `main` when the
-    /// parent named none; older fx wrote null there.
+    /// The agent profile the child started in. tx writes `main` when the
+    /// parent named none; older tx wrote null there.
     profile: ?json_decode.Text = null,
-    /// Its report rule. This fx writes it on every spawn, which also marks
+    /// Its report rule. This tx writes it on every spawn, which also marks
     /// the work as one whose end owes its parent a report, so a crash that
     /// repair closes as interrupted still reports (`spawnNamesRule`). Older
-    /// fx and converted v1 sessions never write it; a name this fx does not
+    /// tx and converted v1 sessions never write it; a name this tx does not
     /// know reads as `final`.
     report: ?json_decode.Text = null,
     /// Who started a work its parent didn't: `user` or `child`. Crash
-    /// repair's finish carries no fx data, so its report reads this.
+    /// repair's finish carries no tx data, so its report reads this.
     by: ?json_decode.Text = null,
-    /// What the child is for (`Child.purpose`). Older fx never writes it
-    /// and skips it. Any text: fx's writer saves one that is not UTF-8 as
-    /// an array of numbers, and `savedPurpose` keeps only one fx would write.
+    /// What the child is for (`Child.purpose`). Older tx never writes it
+    /// and skips it. Any text: tx's writer saves one that is not UTF-8 as
+    /// an array of numbers, and `savedPurpose` keeps only one tx would write.
     purpose: ?[]const u8 = null,
     /// The work this one continues (`ActiveWork.replaces`). Absent on a
     /// work that continues none, and on every line before continuations.
     replaces: ?json_decode.Text = null,
     /// The admission the work ran under (`ActiveWork`). Absent on a line from
     /// before it was saved; a continuation then has no admission to copy.
-    /// A string, so a mode a later fx wrote still parses: `savedAdmission`
-    /// converts it and gives none for a mode this fx does not know.
+    /// A string, so a mode a later tx wrote still parses: `savedAdmission`
+    /// converts it and gives none for a mode this tx does not know.
     permission_mode: ?json_decode.Text = null,
     /// The user's words and their context, as the work's admission had them.
     /// Any text, as `purpose` is.
@@ -1017,7 +1017,7 @@ fn purposeControl(byte: u8) bool {
     return byte < 0x20 or byte == 0x7f;
 }
 
-/// Pure: whether `text`, read back from a log, is a purpose fx writes: one
+/// Pure: whether `text`, read back from a log, is a purpose tx writes: one
 /// that `purposeCut` keeps exactly, so it is one short line of whole
 /// characters with no control character. A cut purpose's ellipsis keeps it.
 fn savedPurpose(text: []const u8) bool {
@@ -1054,7 +1054,7 @@ const ChildDataBuffer = [child_data_parse_bytes]u8;
 const TextFrom = enum { string, string_or_bytes };
 
 /// Pure: `bytes`, one saved child line's data, parsed as `Wire` in `buf`,
-/// skipping the fields `Wire` does not name. Null for data fx would not
+/// skipping the fields `Wire` does not name. Null for data tx would not
 /// write: longer than the session keeps, or not JSON of `Wire`'s shape. Each
 /// decoder of a child line's data reads through here, so each refuses the
 /// same lines, and data that fits never runs out of `buf`.
@@ -1079,14 +1079,14 @@ fn parseChildData(comptime Wire: type, comptime text: TextFrom, buf: *ChildDataB
 }
 
 /// Pure: whether `bytes` fit what the session keeps of a child line's data.
-/// fx never saves longer data (`max_child_data_bytes`), so longer data in a
-/// log is not fx's.
+/// tx never saves longer data (`max_child_data_bytes`), so longer data in a
+/// log is not tx's.
 fn childDataFits(bytes: []const u8) bool {
     return bytes.len <= session_adapter.max_child_data_bytes;
 }
 
 /// Pure: who started the work a `child_spawned` line's `data` opens. A
-/// line without `by`, or one this fx can't read, is the parent's.
+/// line without `by`, or one this tx can't read, is the parent's.
 pub fn spawnStartedBy(data: ?[]const u8) reports.StartedBy {
     const bytes = data orelse return .parent;
     var buf: ChildDataBuffer = undefined;
@@ -1096,7 +1096,7 @@ pub fn spawnStartedBy(data: ?[]const u8) reports.StartedBy {
 }
 
 /// Whether a `child_spawned` line's data names a report rule: the work was
-/// started by fx that owes reports. Unreadable data names none.
+/// started by tx that owes reports. Unreadable data names none.
 pub fn spawnNamesRule(data: ?[]const u8) bool {
     const bytes = data orelse return false;
     var buf: ChildDataBuffer = undefined;
@@ -1119,7 +1119,7 @@ pub fn spawnReplaces(data: ?[]const u8, work_id: []const u8) bool {
 
 /// A `child_finished` line's `report` flag: true when its work owes a
 /// report, false when the line says it owes none, and null when the line
-/// carries no fx data, as a finish the manager's crash repair writes.
+/// carries no tx data, as a finish the manager's crash repair writes.
 pub fn finishOwesFlag(data: ?[]const u8) ?bool {
     const bytes = data orelse return null;
     var buf: ChildDataBuffer = undefined;
@@ -1132,12 +1132,12 @@ pub fn finishOwesFlag(data: ?[]const u8) ?bool {
 /// who started the work and why it ended. The parent's reports
 /// (`reports.PendingFold`) and the child loaded from the log
 /// (`childFromFolded`) both read it here, so they agree. A finish owes a
-/// report when its data says so. One with no fx data, which crash repair
+/// report when its data says so. One with no tx data, which crash repair
 /// writes, owes one when repair closed as interrupted or lost a work whose
 /// spawn named a report rule: `started_by` is who started that work, as the
 /// spawn says, and null for a spawn that named none. `Repair` always reports.
-/// fx writes data on every interrupted or lost finish of a work it ran
-/// (`finishLineData`). Only repair, an fx older than that, and the import of
+/// tx writes data on every interrupted or lost finish of a work it ran
+/// (`finishLineData`). Only repair, a tx older than that, and the import of
 /// a v1 session (`v1ImportLines`), which writes data only for a failure,
 /// leave it out there; the import's spawns name no report rule, so its
 /// finishes owe nothing.
@@ -1149,7 +1149,7 @@ pub const FinishOwed = struct {
 pub fn finishOwed(data: ?[]const u8, outcome: session_adapter.ChildOutcome, started_by: ?reports.StartedBy) FinishOwed {
     const repaired = outcome == .interrupted or outcome == .lost;
     var end = finishEndFacts(data);
-    // Repair writes no fx data, so who started the work is read from its
+    // Repair writes no tx data, so who started the work is read from its
     // spawn, and the report still names the user's turn.
     if (data == null) if (started_by) |by| {
         end.started_by = by;
@@ -1157,7 +1157,7 @@ pub fn finishOwed(data: ?[]const u8, outcome: session_adapter.ChildOutcome, star
     return .{ .owed = finishOwesFlag(data) orelse (started_by != null and repaired), .end = end };
 }
 
-/// fx's data on a `child_finished` line. Older fx skips `report`, and a
+/// tx's data on a `child_finished` line. Older tx skips `report`, and a
 /// line without it owes nothing, so an upgrade wakes no parent. `by` names
 /// who started a work the parent didn't, and `cause` why it was cancelled
 /// or that the user closed a completed work; a line that owes no report has
@@ -1169,14 +1169,14 @@ const FinishData = struct {
     report: ?bool = null,
     by: ?json_decode.Text = null,
     cause: ?json_decode.Text = null,
-    /// `EndFacts.unrun_messages`. Older fx ignores it.
+    /// `EndFacts.unrun_messages`. Older tx ignores it.
     unrun: ?usize = null,
-    /// The child is closed for good (`closeLines`). Older fx ignores it.
+    /// The child is closed for good (`closeLines`). Older tx ignores it.
     closed: ?bool = null,
 };
 
 /// Pure: whether folded child `entry`'s newest line closed it for good.
-/// Data this fx can't read closes nothing.
+/// Data this tx can't read closes nothing.
 pub fn foldedClosed(entry: session_adapter.Child) bool {
     if (entry.open) return false;
     const bytes = entry.finish_data orelse return false;
@@ -1188,7 +1188,7 @@ pub fn foldedClosed(entry: session_adapter.Child) bool {
 
 /// Pure: the name folded child `entry` goes by, from its newest spawn's
 /// data, or null for a one-off, a name that is not an agent name, or data
-/// this fx can't read. The name is copied into `arena`.
+/// this tx can't read. The name is copied into `arena`.
 pub fn foldedName(arena: Allocator, entry: session_adapter.Child) Allocator.Error!?[]const u8 {
     const bytes = entry.spawn_data orelse return null;
     var buf: ChildDataBuffer = undefined;
@@ -1211,7 +1211,7 @@ fn foldedClosedName(alloc: Allocator, entry: session_adapter.Child) Allocator.Er
 
 /// Pure: the batch that closes idle child `child` for good in its parent's
 /// log, under work id `work_id`. Its spawn reads as an ordinary one, with
-/// no report rule, so it starts no report and an older fx lists the child
+/// no report rule, so it starts no report and an older tx lists the child
 /// idle; its finish says it closed. The lines borrow `child` and `arena`.
 fn closeLines(arena: Allocator, child: Child, work_id: []const u8) ![2]session_adapter.ChildLine {
     const fingerprint = try arena.dupe(u8, &std.fmt.bytesToHex(@as([32]u8, @splat(0)), .lower));
@@ -1225,7 +1225,7 @@ fn closeLines(arena: Allocator, child: Child, work_id: []const u8) ![2]session_a
     };
 }
 
-/// Pure: the facts a finish line's `by` and `cause` name. A value this fx
+/// Pure: the facts a finish line's `by` and `cause` name. A value this tx
 /// doesn't know reads as the default.
 fn textOf(value: ?json_decode.Text) ?[]const u8 {
     return if (value) |text| text.text else null;
@@ -1252,7 +1252,7 @@ pub fn finishEndFacts(data: ?[]const u8) EndFacts {
 
 /// Pure: the failure a `child_finished` line's `data` saved for its work,
 /// so a report posted after a restart says why the work failed, as the one
-/// posted when it ended does. Null for none, or for data this fx can't read.
+/// posted when it ended does. Null for none, or for data this tx can't read.
 /// The failure is any text. A fork's copy keeps the failure it reads.
 pub fn finishFailure(data: ?[]const u8) ?types.ModelFailureDiagnostic {
     const bytes = data orelse return null;
@@ -1274,7 +1274,7 @@ pub fn copyableAtFork(entry: session_adapter.Child) bool {
 /// finished work item under its newest work id and spawn data. Work still
 /// open at the fork point reads as cancelled, as the copy's log ends it.
 /// The data says the copy owes no report, so the fork never wakes for work
-/// its source ran, even for an interrupted work, which a finish without fx
+/// its source ran, even for an interrupted work, which a finish without tx
 /// data would owe (`reports.PendingFold`). Borrows `entry`; the finish data
 /// is in `arena`.
 pub fn forkCopy(arena: Allocator, entry: session_adapter.Child) !session_adapter.Session.ChildCopy {
@@ -1327,7 +1327,7 @@ fn finishData(arena: Allocator, failure: ?[]const u8, report_owed: bool, end: En
 
 /// What the profile of folded child `entry` set when it started, from its
 /// newest spawn line, in `alloc`. Null when the line has none, which is a
-/// child from before it was saved or one whose profile did not fit. A block fx
+/// child from before it was saved or one whose profile did not fit. A block tx
 /// would not have written, or one with no profile named beside it, is not
 /// believed: the child has none, reads its profile by name again, and a trace
 /// line says so. `scratch` holds only the parse.
@@ -1349,8 +1349,8 @@ fn savedStartedWith(alloc: Allocator, scratch: Allocator, entry: session_adapter
     }
 }
 
-/// A child its parent's log lists whose saved lines this fx can't read: they
-/// are not what fx writes, so another program or a broken disk changed them.
+/// A child its parent's log lists whose saved lines this tx can't read: they
+/// are not what tx writes, so another program or a broken disk changed them.
 /// The registry leaves it out alone, so the parent keeps every other child,
 /// and its own log stays on disk.
 pub const Unread = struct {
@@ -1367,7 +1367,7 @@ pub const Unread = struct {
 /// Pure: the registry a v2 parent's folded children describe. The
 /// manager's reopen repair has finished every open item, so an open one
 /// here means another writer and is refused. A child whose saved lines
-/// this fx can't read is left out and added to `unread`, which `alloc`
+/// this tx can't read is left out and added to `unread`, which `alloc`
 /// owns. Instructions live in each child's own `prefs` (D34), read when
 /// its work runs.
 fn registryFromChildren(alloc: Allocator, parent_id: []const u8, folded: []const session_adapter.Child, unread: *std.ArrayList(Unread)) !Registry {
@@ -1416,7 +1416,7 @@ fn leaveOut(alloc: Allocator, unread: *std.ArrayList(Unread), entry: session_ada
     var scratch = std.heap.ArenaAllocator.init(alloc);
     defer scratch.deinit();
     const name = try foldedName(scratch.allocator(), entry);
-    debug_trace.logf("subagent", "child left out child={s} agent={s} work_id={s} err={s}: its saved lines are not what fx writes", .{ entry.id, name orelse "", entry.work_id, @errorName(err) });
+    debug_trace.logf("subagent", "child left out child={s} agent={s} work_id={s} err={s}: its saved lines are not what tx writes", .{ entry.id, name orelse "", entry.work_id, @errorName(err) });
     try unread.ensureUnusedCapacity(alloc, 1);
     const id = try alloc.dupe(u8, entry.id);
     errdefer alloc.free(id);
@@ -1437,7 +1437,7 @@ fn childFromFolded(alloc: Allocator, entry: session_adapter.Child) !Child {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidState,
     };
-    // This parse only refuses a finish that is not fx's. Its facts read
+    // This parse only refuses a finish that is not tx's. Its facts read
     // through their own decoders below, as the parent's reports read them
     // (`reports.PendingFold`), so the child and its reports agree.
     var finish_buf: ChildDataBuffer = undefined;
@@ -1445,7 +1445,7 @@ fn childFromFolded(alloc: Allocator, entry: session_adapter.Child) !Child {
         parseChildData(FinishData, .string_or_bytes, &finish_buf, raw) orelse return error.InvalidState
     else
         FinishData{};
-    const last_outcome = fxOutcome(outcome);
+    const last_outcome = txOutcome(outcome);
     if (finish.failure != null and last_outcome != .failed) return error.InvalidState;
     const started_by: ?reports.StartedBy = if (spawnNamesRule(entry.spawn_data)) spawnStartedBy(entry.spawn_data) else null;
     const owed = finishOwed(entry.finish_data, outcome, started_by);
@@ -1467,9 +1467,9 @@ fn childFromFolded(alloc: Allocator, entry: session_adapter.Child) !Child {
     if (textOf(spawn.profile)) |name| if (!profiles.validName(name)) return error.InvalidState;
     const profile = if (textOf(spawn.profile)) |name| try alloc.dupe(u8, name) else null;
     errdefer if (profile) |name| alloc.free(name);
-    // A purpose is one line that `purposeCut` keeps as it is; one fx would
+    // A purpose is one line that `purposeCut` keeps as it is; one tx would
     // not have written, such as a long one or one with a line break or an
-    // escape, is not fx's, and the child keeps none.
+    // escape, is not tx's, and the child keeps none.
     const purpose = if (spawn.purpose) |text| if (savedPurpose(text)) try alloc.dupe(u8, text) else null else null;
     errdefer if (purpose) |text| alloc.free(text);
     const started_with = try savedStartedWith(alloc, sa, entry, profile);
@@ -1503,10 +1503,10 @@ fn childFromFolded(alloc: Allocator, entry: session_adapter.Child) !Child {
 
 /// The admission a spawn line saved for its work, copied into `alloc` (see
 /// `Child.last_admission`). Null when the line names no permission mode, or
-/// one this fx does not know: a later fx wrote it, and a continuation never
+/// one this tx does not know: a later tx wrote it, and a continuation never
 /// runs under a guessed mode. Null too when it lists more root requests than
-/// fx admits, which no line that fits `max_child_data_bytes` holds: the child
-/// still loads, and a continuation never runs on evidence fx did not read
+/// tx admits, which no line that fits `max_child_data_bytes` holds: the child
+/// still loads, and a continuation never runs on evidence tx did not read
 /// whole.
 fn savedAdmission(alloc: Allocator, child_id: []const u8, spawn: SpawnData) !?Admission {
     const mode_name = textOf(spawn.permission_mode) orelse return null;
@@ -1634,7 +1634,7 @@ fn stringifyAlloc(arena: Allocator, value: anytype) Allocator.Error![]const u8 {
     return out.written();
 }
 
-pub fn fxOutcome(outcome: session_adapter.ChildOutcome) Outcome {
+pub fn txOutcome(outcome: session_adapter.ChildOutcome) Outcome {
     return switch (outcome) {
         .ok => .completed,
         .failed => .failed,

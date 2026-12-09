@@ -42,9 +42,9 @@ const queries = [_]Query{ inside_query, branch_query, log_query, status_query, s
 /// more is left out.
 const trace_output_limit: usize = 1024 * 1024;
 
-/// Captures the working directory's git state through safe git. When fx
+/// Captures the working directory's git state through safe git. When tx
 /// cannot run git safely there, every section reads as unavailable and the
-/// snapshot does not claim the directory is outside a repository, so `fx pr`
+/// snapshot does not claim the directory is outside a repository, so `tx pr`
 /// still starts and its agent can inspect the files directly.
 pub fn snapshot(alloc: Allocator) !Snapshot {
     var arena_state = std.heap.ArenaAllocator.init(alloc);

@@ -62,7 +62,7 @@ const Slot = struct {
     unstarted: usize = 0,
     /// How many of the parent's messages `unstarted` held when the hosted
     /// turn's start took them (`hostedTurnBegins`), so a start the child's
-    /// worker then refuses, as it does while fx waits to restart for an
+    /// worker then refuses, as it does while tx waits to restart for an
     /// upgrade, reports them as never run. Guarded by the owner's lock.
     begun_messages: usize = 0,
     /// Set once the work's turn begins: at the attach of a plain turn, or
@@ -130,7 +130,7 @@ pub const FeedbackResult = union(enum) {
     /// the turn to begin and joins it (`tests/tla/subagent/StopMessage.tla`
     /// JoinsStartingWork).
     starting,
-    /// The child's turn is asked to stop for fx's upgrade restart, so it
+    /// The child's turn is asked to stop for tx's upgrade restart, so it
     /// takes no message: nothing would carry one across the restart.
     restarting,
     unavailable,
@@ -198,7 +198,7 @@ pub const WorkEnd = struct {
 
     /// The name of the error that kept the work from beginning, for one whose
     /// turn never began: its slot could not start, or the child's worker
-    /// refused its turn, as it does while fx waits to restart. Its failure
+    /// refused its turn, as it does while tx waits to restart. Its failure
     /// says so (`start_failed_code`), and the finish saves the failure, so a
     /// report posted after a restart names the same cause. Borrows `self`.
     pub fn startFailure(self: *const WorkEnd) ?[]const u8 {
@@ -269,7 +269,7 @@ pub const Owner = struct {
     /// one, and a teardown ends them cancelled. A quit leaves it false, so its
     /// reports stay owed.
     tree_closed: bool = false,
-    /// Set when fx starts to quit, so a work its quit cancels says so in
+    /// Set when tx starts to quit, so a work its quit cancels says so in
     /// its report.
     quitting: std.atomic.Value(bool) = .init(false),
     /// Told each time a work ends, set by the host.
@@ -428,7 +428,7 @@ pub const Owner = struct {
             item.receipt.state.store(.not_applied, .seq_cst);
             worker_runtime.freeQueuedPrompt(self.alloc, prompt);
         };
-        // A turn that stops for fx's restart refuses it under its worker's
+        // A turn that stops for tx's restart refuses it under its worker's
         // lock, where Ctrl+G asks (`WorkerRuntime.enqueuePromptLocked`).
         accepted = worker.admitActiveSteering(self.alloc, prompt) catch |err| switch (err) {
             error.ReceiverRestarting => {
@@ -640,7 +640,7 @@ pub const Owner = struct {
     /// is not saved yet: from the host's choice of the work until the
     /// child's worker takes the turn, or until the end of a start that
     /// failed is saved, as when the worker refuses another agent's message
-    /// while fx waits to restart for an upgrade. An upgrade's restart waits
+    /// while tx waits to restart for an upgrade. An upgrade's restart waits
     /// for it, so the start reaches the worker and a refusal or failure
     /// reaches the parent with its cause, not as the quit's
     /// (`tests/tla/recovery/RestartWait.tla` NoStartLostAtExit).
@@ -707,7 +707,7 @@ pub const Owner = struct {
         started_by: reports.StartedBy,
         stopped_by: StoppedBy,
     ) TurnWorkEnd {
-        // Only the user, the parent, or fx's quit cancels a turn the user
+        // Only the user, the parent, or tx's quit cancels a turn the user
         // started, so one with no stop recorded is the user's.
         const cause: ?child_state.Cause = if (stopped_by == .parent) null else self.cancelCause(outcome, stopped_by == .user) orelse
             if (outcome == .cancelled and started_by == .user) .user_stop else null;
@@ -740,7 +740,7 @@ pub const Owner = struct {
     /// the work could not be ended, and the trace names the stage and the
     /// work. At `state_load`, `work_id`, `state_finish` and `state_save` the
     /// registry could not be read or nothing was written, so the child stays
-    /// marked running: it refuses messages until fx restarts
+    /// marked running: it refuses messages until tx restarts
     /// (`recoverInterrupted`), and a close of it cannot be saved either, as a
     /// close is written only for an idle child. At `child_missing`,
     /// `no_active_work` and `other_active_work` there is no such work to end:
@@ -808,17 +808,17 @@ pub const Owner = struct {
         }
     }
 
-    /// fx is quitting: the works its quit cancels say so in their reports.
+    /// tx is quitting: the works its quit cancels say so in their reports.
     pub fn noteQuitting(self: *Owner) void {
         self.quitting.store(true, .seq_cst);
     }
 
-    /// Why a work that ended with `outcome` was cancelled, when fx knows.
+    /// Why a work that ended with `outcome` was cancelled, when tx knows.
     /// The user's stop wins over a quit that came after it.
     fn cancelCause(self: *const Owner, outcome: child_state.Outcome, stopped_by_user: bool) ?child_state.Cause {
         if (outcome != .cancelled) return null;
         if (stopped_by_user) return .user_stop;
-        if (self.quitting.load(.seq_cst)) return .fx_quit;
+        if (self.quitting.load(.seq_cst)) return .tx_quit;
         return null;
     }
 
@@ -1389,7 +1389,7 @@ fn runOneSnapshot(slot: *Slot, snapshot: *const RunSnapshot, work_id: []u8) OneO
     };
 
     // In the interactive app the child's own agent holds its session and
-    // saves its turns, as main does; only fx ask and ACP open it for a
+    // saves its turns, as main does; only tx ask and ACP open it for a
     // run.
     const hosted = owner.hostsTurns();
     var child: ?OpenChild = if (hosted) null else OpenChild.open(owner, slot.child_id, snapshot.instructions) catch |err|
@@ -1415,7 +1415,7 @@ fn runOneSnapshot(slot: *Slot, snapshot: *const RunSnapshot, work_id: []u8) OneO
     turn.begin_fn = hostedTurnBegins;
     turn.taken_fn = hostedTurnTaken;
     // A run main started is noted, whether this host runs the turn in a session
-    // of its own (fx ask, ACP) or on the child's agent (the app). A turn the
+    // of its own (tx ask, ACP) or on the child's agent (the app). A turn the
     // person typed on the child's screen is not: its approval stays with the
     // person (`tests/tla/subagent/TuiParentApproval.tla` TypedStaysWithPerson).
     if (snapshot.active.started_by == .parent) {
@@ -1495,7 +1495,7 @@ fn runOneSnapshot(slot: *Slot, snapshot: *const RunSnapshot, work_id: []u8) OneO
         &slot.cancel,
     ) catch |err| {
         // The child's worker refused the turn, so it never began: that is
-        // the work's end, also when fx's quit set the cancel since, as the
+        // the work's end, also when tx's quit set the cancel since, as the
         // restart's exit does once every turn has stopped.
         if (err == error.ReceiverRestarting) return refusedStart(slot, work_id, err);
         const outcome: child_state.Outcome = if (interruptedByTeardown(slot))
@@ -1901,7 +1901,7 @@ pub fn turnPreferencesForDurable(
 }
 
 /// A work whose turn the child's worker refused to begin, as it refuses
-/// another agent's message while fx waits to restart for an upgrade: it ends
+/// another agent's message while tx waits to restart for an upgrade: it ends
 /// failed, and its report names `err` and says its messages never ran.
 fn refusedStart(slot: *Slot, work_id: []u8, err: anyerror) OneOutcome {
     const messages = blk: {
@@ -1975,7 +1975,7 @@ fn failedOutcome(work_id: []u8, stage: []const u8, err: anyerror) OneOutcome {
 fn unstartedFailure(child_id: []const u8, work_id: ?[]const u8, stage: []const u8, err: anyerror) void {
     debug_trace.logf(
         "subagent",
-        "failed start could not be ended child_id={s} work_id={s} stage={s} err={s}: the work may still be marked running in the registry, and the child may refuse messages until fx restarts",
+        "failed start could not be ended child_id={s} work_id={s} stage={s} err={s}: the work may still be marked running in the registry, and the child may refuse messages until tx restarts",
         .{ child_id, work_id orelse "unknown", stage, @errorName(err) },
     );
 }

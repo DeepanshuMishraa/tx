@@ -59,7 +59,7 @@ pub const ScreenSlot = struct {
     pacer: AssistantPacer = .{},
     draft: composer_stash.State = .{},
     /// The agent's fast mode while it is out of context: `App.fast_mode`
-    /// always holds the one of the agent in context, as in a second fx.
+    /// always holds the one of the agent in context, as in a second tx.
     fast_mode: bool = false,
 
     pub fn deinit(self: *ScreenSlot, alloc: Allocator) void {
@@ -127,7 +127,7 @@ pub const ChildAgent = struct {
     /// Backs `footerLabel`.
     label_buf: [160]u8 = undefined,
 
-    /// How fx names the agent to the user: its name, or its id without one.
+    /// How tx names the agent to the user: its name, or its id without one.
     pub fn displayName(self: *const ChildAgent) []const u8 {
         return if (self.name.len > 0) self.name else self.id;
     }
@@ -171,12 +171,12 @@ const LastEnd = enum {
     /// Its last turn failed, as the report to its parent says.
     failed,
     /// Its last turn was stopped or cancelled, by the user, by its parent,
-    /// or by fx quitting: the report says it was cancelled or interrupted.
+    /// or by tx quitting: the report says it was cancelled or interrupted.
     stopped,
 
     /// What the host's record of a finished work leaves here. The record
     /// is what a restart keeps. A work that never reached the subagent,
-    /// which its parent's report says fx stopped, reads as stopped.
+    /// which its parent's report says tx stopped, reads as stopped.
     fn of(outcome: ?subagent_child_state.Outcome) LastEnd {
         return switch (outcome orelse return .done) {
             .completed => .done,
@@ -253,7 +253,7 @@ pub const AgentsMenu = struct {
     draft: ?composer_stash.State = null,
     /// Backs the rows the last projection showed. Owned.
     rows: std.ArrayList(render_input.AgentsMenuRow) = .empty,
-    /// Backs the instance names in `rows`, such as "fx 12". Owned.
+    /// Backs the instance names in `rows`, such as "tx 12". Owned.
     names: std.ArrayList(u8) = .empty,
     /// Backs each subagent row's state with the time its turn has run, such
     /// as "working 12s". Owned.
@@ -278,7 +278,7 @@ pub const AgentsMenu = struct {
     };
 };
 
-/// Room for an instance's name in the agent list, such as "fx 12".
+/// Room for an instance's name in the agent list, such as "tx 12".
 const instance_name_bytes = 24;
 /// Room for a subagent row's state with the time its turn has run, such
 /// as "working 59m59s".
@@ -339,7 +339,7 @@ const InstanceState = enum {
     }
 };
 
-/// How soon an agent needs the user, which orders a fx's subagents in the
+/// How soon an agent needs the user, which orders a tx's subagents in the
 /// agent list: one waiting for the user first, then one working, then the rest.
 const Urgency = enum(u2) {
     attention,
@@ -356,7 +356,7 @@ const Urgency = enum(u2) {
 /// first. A finished turn counts as idle.
 pub const Busiest = enum { needs_approval, has_question, needs_you, working, idle };
 
-/// An agent that restarting fx, as an upgrade does, would stop while it
+/// An agent that restarting tx, as an upgrade does, would stop while it
 /// waits for the user, and what it waits for (`Runtime.needsUserElsewhere`).
 /// `doing` is never `.working` or `.idle`.
 pub const BusyAgent = struct { name: []const u8, doing: Busiest };
@@ -469,10 +469,10 @@ fn parentMayResend(need: @FieldType(types.RouteRecoveryStatus, "need")) bool {
 }
 
 /// What the user reads when a subagent's message reaches an agent that stops
-/// for fx's restart (`noteMessageDroppedForRestart`). The message is gone
+/// for tx's restart (`noteMessageDroppedForRestart`). The message is gone
 /// either way, but a prompt or a second Ctrl+G can still put the restart off,
-/// so it never says fx restarts.
-const message_dropped_for_restart_notice = "a message from {s} came while fx waits to restart and was not delivered";
+/// so it never says tx restarts.
+const message_dropped_for_restart_notice = "a message from {s} came while tx waits to restart and was not delivered";
 
 /// Slot threads and the main loop both use the hand-off list.
 const handoff_alloc = std.heap.c_allocator;
@@ -624,7 +624,7 @@ pub const Post = struct {
     settled: std.Io.Event = .unset,
 
     /// `restarting`: the agent's worker refused the run's message, as it
-    /// refuses another agent's message while fx waits to restart for an
+    /// refuses another agent's message while tx waits to restart for an
     /// upgrade, so the run's start says that cause and not a failure.
     pub const State = enum(u8) { posted, taken, failed, restarting, closed };
 
@@ -641,7 +641,7 @@ pub const PostError = error{ OutOfMemory, Cancelled, Failed, ReceiverRestarting 
 
 /// Posts `post` and waits until the main loop takes it. Fails with
 /// `Cancelled` when `cancel` is set first or the app shuts down, and with
-/// `ReceiverRestarting` when the agent's worker refused it for fx's restart.
+/// `ReceiverRestarting` when the agent's worker refused it for tx's restart.
 pub fn postAndWait(handoffs: *Handoffs, post: *Post, cancel: *std.atomic.Value(bool)) PostError!void {
     {
         handoffs.mutex.lockUncancelable(io_mod.getIo());
@@ -1161,7 +1161,7 @@ pub fn Runtime(comptime App: type) type {
         /// its prompt as shown while main's screen holds it. A
         /// `/permissions remember` prompt isn't the worker's, so it doesn't
         /// count.
-        /// Whether a command's `fx mcp call` of `agent` waits for the app to
+        /// Whether a command's `tx mcp call` of `agent` waits for the app to
         /// build its context, which a visit does (`serviceMcpCallBuilds`). A
         /// hidden agent whose turns have ended has no other work, and the call
         /// comes whether or not one runs.
@@ -1869,13 +1869,13 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// How the waiting note names agent `child`, null for the first
-        /// instance: an instance by its place, "fx 3", while several are
+        /// instance: an instance by its place, "tx 3", while several are
         /// open, else "main"; a subagent by its own name. May use `buf`.
         pub fn noteName(app: *App, child: ?*ChildAgent, buf: []u8) []const u8 {
             if (child) |value| if (value.agent.role == .subagent) return value.displayName();
             if (openInstanceCount(app) <= 1) return "main";
-            const number = instanceNumber(app, child) orelse return "fx";
-            return std.mem.print(buf, "fx {d}", .{number}) catch "fx";
+            const number = instanceNumber(app, child) orelse return "tx";
+            return std.mem.print(buf, "tx {d}", .{number}) catch "tx";
         }
 
         /// Instance `child`'s place among the open instances, from 1, as
@@ -1922,7 +1922,7 @@ pub fn Runtime(comptime App: type) type {
         /// several, or else the finished note, or empty. It waits on an approval, a question, or a
         /// request only the user can continue, such as one out of credits.
         /// The footer follows it with the agent indicator, which names the
-        /// key that opens the agent list. fx never switches on its own.
+        /// key that opens the agent list. tx never switches on its own.
         /// `buf` backs the returned text.
         pub fn waitingNote(app: *App, buf: []u8) []const u8 {
             // The first waiting agent the note names, null for the first
@@ -2076,7 +2076,7 @@ pub fn Runtime(comptime App: type) type {
             return null;
         }
 
-        /// Whether fx waits for its turns to stop for an upgrade's restart:
+        /// Whether tx waits for its turns to stop for an upgrade's restart:
         /// the app's one restart phase, which Ctrl+G asks and a cancel takes
         /// back (`requestYields`, `cancelYields`), and which every agent's
         /// worker reads, one that comes to exist during the wait too. A
@@ -2152,7 +2152,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// Whether any agent's worker runs a turn now: main's, another
-        /// instance's, or a subagent's. A closed window then ends fx by SIGHUP
+        /// instance's, or a subagent's. A closed window then ends tx by SIGHUP
         /// with every running request saved clean, so the next launch resumes
         /// main's and each instance's turn; a subagent's work ends interrupted,
         /// and its report goes to main. Unlike `anyTurnRunning` it leaves out
@@ -2221,7 +2221,7 @@ pub fn Runtime(comptime App: type) type {
             return false;
         }
 
-        /// Logs the work each agent still holds as fx exits for an upgrade's
+        /// Logs the work each agent still holds as tx exits for an upgrade's
         /// restart. After the restart's checks only reports can be here:
         /// queued work makes it wait until idle (`queuedWorkElsewhere`), a
         /// prompt sent during the wait goes out and the restart waits until
@@ -2367,7 +2367,7 @@ pub fn Runtime(comptime App: type) type {
             }
         }
 
-        /// The terminal dropped every record, as when fx suspends, so each
+        /// The terminal dropped every record, as when tx suspends, so each
         /// subagent's record is reported again.
         pub fn invalidateSubagentStatus(app: *App) void {
             for (app.child_agents.items) |child| child.status_record.invalidate();
@@ -2459,7 +2459,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// The footer note for hidden instances whose turns ended since they
-        /// were last shown, such as "fx 7 finished", or empty. Only while
+        /// were last shown, such as "tx 7 finished", or empty. Only while
         /// several instances are open.
         pub fn finishedNote(app: *App, buf: []u8) []const u8 {
             if (openInstanceCount(app) <= 1) return "";
@@ -2763,7 +2763,7 @@ pub fn Runtime(comptime App: type) type {
         /// Delete in the agent list: the first press on a row arms its close,
         /// and the second closes it: a subagent for good (`closeSubagent`), an
         /// instance as `/close` does (`closeInstanceFromMenu`). The last open
-        /// instance stays, since closing it would end fx. A press of `key`
+        /// instance stays, since closing it would end tx. A press of `key`
         /// while its run is editing the search does nothing.
         pub fn pressCloseKey(app: *App, key: CloseKey) !bool {
             if (!menuActive(app)) return false;
@@ -3088,8 +3088,8 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// The footer's agent indicator, on its right: the agent on screen
-        /// and the key that opens the agent list, such as "fx 2/3 ↓", or
-        /// "fx 2/3 · ctrl+x" while the composer holds a draft. A subagent
+        /// and the key that opens the agent list, such as "tx 2/3 ↓", or
+        /// "tx 2/3 · ctrl+x" while the composer holds a draft. A subagent
         /// shows its own label, and the first instance alone with subagents
         /// shows "main". Empty with a single agent, as before instances
         /// existed. Valid until the next call.
@@ -3110,7 +3110,7 @@ pub fn Runtime(comptime App: type) type {
             const total = openInstanceCount(app);
             if (total <= 1) return "main";
             const position = instanceNumber(app, app.agent_on_screen) orelse 1;
-            return std.mem.print(buf, "fx {d}/{d}", .{ position, total }) catch "fx";
+            return std.mem.print(buf, "tx {d}/{d}", .{ position, total }) catch "tx";
         }
 
         /// The instance whose tree subagent `child` is in: the one that
@@ -3164,7 +3164,7 @@ pub fn Runtime(comptime App: type) type {
         /// (`tests/tla/subagent/TuiParentApproval.tla` NoPersonPromptForParentRouted).
         fn parentRoutedApproval(child: *const ChildAgent) bool {
             const run = if (child.agent.child_run) |*value| value else return false;
-            // A command's `fx mcp call` asks the person on the subagent's
+            // A command's `tx mcp call` asks the person on the subagent's
             // own worker, turn or not, and never main.
             if (child.agent.approval_prompt.any_time) return false;
             return run.turn != null and run.startedByParent();
@@ -3202,7 +3202,7 @@ pub fn Runtime(comptime App: type) type {
                 if (!child.view_built) buildSavedView(app, agents.screenAgentOf(app), child);
             }
             debug_trace.eventf("host", "agent_switched", .{}, "agent={s} from={s}", .{ nameOf(target), nameOf(from) });
-            // The tab names the agent on screen, as a second fx's would.
+            // The tab names the agent on screen, as a second tx's would.
             app_session_runtime.Runtime(App).syncTerminalTitle(app, agents.screenAgentOf(app));
             try app.shell.requestTerminalReset(&app.metrics);
             app.shell.render_requests.request(.footer);
@@ -3214,8 +3214,8 @@ pub fn Runtime(comptime App: type) type {
 
         /// Builds the view of a subagent shown before it has run in this
         /// process from its saved conversation. Runs with it on screen.
-        /// The first view of the subagent in context, as a second fx would
-        /// open it: its saved conversation, as on resume, or fx's welcome when
+        /// The first view of the subagent in context, as a second tx would
+        /// open it: its saved conversation, as on resume, or tx's welcome when
         /// it has none yet, as on a fresh start.
         fn buildView(app: *App, agent: *AppAgent, history: []const types.HistoryTurn) !void {
             if (history.len > 0) return app_session_runtime.Runtime(App).rebuildChildView(app, agent, history);
@@ -3653,8 +3653,8 @@ pub fn Runtime(comptime App: type) type {
                 defer app.permission_state.authority_mutex.unlock(io_mod.getIo());
                 break :blk receiverOf(app, host, from_owner) orelse return error.AgentGone;
             };
-            // An agent that stops its turn for fx's restart takes no message
-            // before fx exits, and nothing saves one across it, so the
+            // An agent that stops its turn for tx's restart takes no message
+            // before tx exits, and nothing saves one across it, so the
             // sender hears at once and puts it in its report, which is kept.
             if (receiver.worker.stopsForRestart()) return error.ReceiverRestarting;
             // The receiver outlives the sender's call: a tree closes its
@@ -3723,14 +3723,14 @@ pub fn Runtime(comptime App: type) type {
             defer app.alloc.free(text);
             app.postAgentMessage(target, text, .child, if (message) .message else .report) catch |err| {
                 // A message that came after its receiver began to stop for
-                // fx's restart is not kept across it.
+                // tx's restart is not kept across it.
                 if (err == error.ReceiverRestarting) try noteMessageDroppedForRestart(app, sender, text.len);
                 return err;
             };
             debug_trace.eventf("host", "child_delivery_posted", .{}, "child={s} work_id={s} kind={s}", .{ post.child_id, post.work_id, @tagName(post.kind) });
         }
 
-        /// Tells the user that a subagent's message came while fx waits to
+        /// Tells the user that a subagent's message came while tx waits to
         /// restart and was not delivered. The trace names its size, never
         /// its text.
         fn noteMessageDroppedForRestart(app: *App, sender: []const u8, bytes: usize) !void {
@@ -3819,7 +3819,7 @@ pub fn Runtime(comptime App: type) type {
             }
         }
 
-        /// Tells every subagent host that fx is quitting, before any child
+        /// Tells every subagent host that tx is quitting, before any child
         /// stops, so the works the quit cancels say so in their reports.
         fn noteQuitting(app: *App) void {
             if (app_session_runtime.Runtime(App).subagentHost(app)) |host| host.noteQuitting();
@@ -4063,7 +4063,7 @@ pub fn Runtime(comptime App: type) type {
             forgetAgent(app, first);
         }
 
-        /// An instance closed while fx keeps running is not the one to resume:
+        /// An instance closed while tx keeps running is not the one to resume:
         /// a handoff it held, such as the one Ctrl+G asked for, would make
         /// the exit or the relaunch reopen the closed conversation and leave
         /// out the instances still open. The restart then asks the agent on
@@ -4469,7 +4469,7 @@ pub fn Runtime(comptime App: type) type {
                         .name = started.tool_name,
                         .arguments_json = started.arguments_json orelse "{}",
                     };
-                    // The plain label, as fx ask names the call; the screen's
+                    // The plain label, as tx ask names the call; the screen's
                     // own rows are styled.
                     const label = if (comptime @hasDecl(App, "toolRegistry") and @hasDecl(App, "resolveToolActionDisplayTarget")) label: {
                         const target = app.resolveToolActionDisplayTarget(agent, arena, call) catch null;
@@ -4565,7 +4565,7 @@ pub fn Runtime(comptime App: type) type {
         }
 
         /// `child`'s names below the instance at the top of its tree, joined
-        /// by `/` as `fx session <id>/<names>` takes them: `reviewer/helper`
+        /// by `/` as `tx session <id>/<names>` takes them: `reviewer/helper`
         /// for the subagent that `reviewer` started. Null when one of them
         /// has no name. The caller owns the result.
         fn agentPath(app: *App, child: *const ChildAgent) Allocator.Error!?[]u8 {
@@ -4617,7 +4617,7 @@ pub fn Runtime(comptime App: type) type {
             if (agent.worker_thread) |thread| thread.join();
             agent.worker_thread = null;
             // Only the agent's own worker arms the warmer, and it is joined, so
-            // no ping goes out for a closed agent, nor after fx frees the
+            // no ping goes out for a closed agent, nor after tx frees the
             // providers its pings use. A slot thread that has not let go reads
             // the worker, never the warmer.
             agent.session.closeCacheWarmer();

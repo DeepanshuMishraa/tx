@@ -1,9 +1,9 @@
 //! Features that ship dark: each one turns on only when the top level of the
 //! personal profile's `settings.json` sets `experimental.<name>` to true, so a
-//! project's `.fx.json` or a workspace override can't turn one on. No list,
+//! project's `.tx.json` or a workspace override can't turn one on. No list,
 //! schema, or completion names them.
 //!
-//! fx reads the profile once per process, the first time it asks, and a
+//! tx reads the profile once per process, the first time it asks, and a
 //! change takes effect at the next launch. Like the skill symlink
 //! authorities, the answer is process-wide because the features it gates are
 //! reached from every surface.
@@ -20,7 +20,7 @@ const io_mod = @import("../shared/io.zig");
 const profile_paths = @import("../shared/profile_paths.zig");
 
 pub const Experiment = enum {
-    /// Installed mods, `fx mod`, and `/mods`.
+    /// Installed mods, `tx mod`, and `/mods`.
     mods,
     /// The Google provider: Google sign-in and Gemini API keys.
     google,
@@ -36,9 +36,9 @@ var test_answers: [experiment_count]bool = @splat(true);
 /// Whether `experiment` is on for this process.
 pub fn on(experiment: Experiment) bool {
     if (builtin.is_test) return test_answers[@backingInt(experiment)];
-    // libfx has no profile; its host turns Google on by passing the provider
+    // libtx has no profile; its host turns Google on by passing the provider
     // and the key itself.
-    if (comptime build_options.libfx) return experiment == .google;
+    if (comptime build_options.libtx) return experiment == .google;
     const slot = &answers[@backingInt(experiment)];
     switch (slot.load(.acquire)) {
         .on => return true,

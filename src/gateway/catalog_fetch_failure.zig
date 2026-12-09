@@ -29,7 +29,7 @@ const broken_answer_errors = [_]anyerror{
 };
 
 /// Decoder errors that do not mean a broken answer: a failed input read, an
-/// answer cut off before its end, and fx's own zstd buffer sizes.
+/// answer cut off before its end, and tx's own zstd buffer sizes.
 const decoder_errors_not_broken = [_][]const u8{
     "ReadFailed",
     "EndOfStream",

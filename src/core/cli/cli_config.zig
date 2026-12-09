@@ -1,4 +1,4 @@
-//! `fx config`: show the values set in fx's settings files in git's
+//! `tx config`: show the values set in tx's settings files in git's
 //! `key=value` format, and set or unset the plain preferences in the profile.
 
 const std = @import("std");
@@ -28,9 +28,9 @@ const tool_result_limits = @import("../tooling/tool_result_limits.zig");
 const Allocator = std.mem.Allocator;
 
 fn profileDisplay() []const u8 {
-    return profile_paths.displayText("~/.fx/settings.json");
+    return profile_paths.displayText("~/.tx/settings.json");
 }
-pub const project_display = ".fx.json";
+pub const project_display = ".tx.json";
 
 pub const Action = enum { list, get, set, unset, schema };
 
@@ -43,14 +43,14 @@ pub const Options = struct {
     scope: settings_entries.Scope = .all,
     show_origin: bool = false,
     format: output_contracts.OutputFormat = .text,
-    /// `schema --project`: describe `.fx.json` instead of `settings.json`.
+    /// `schema --project`: describe `.tx.json` instead of `settings.json`.
     project: bool = false,
 };
 
 const ConfigFlag = enum { global, workspace, show_origin, json, project };
 const config_flag_ids = cli_flags.idTable(ConfigFlag, builtin_commands.config_parse_options);
 
-/// Parses `fx config [list|get <key>|set <key> <value>|unset <key>]` and its
+/// Parses `tx config [list|get <key>|set <key> <value>|unset <key>]` and its
 /// flags. On a key that names no setting, sets `unknown_key` to the part that
 /// isn't known; on other mistakes in the words, sets `problem` to what is
 /// wrong. A value may start with a dash, as `-5` does. Slices borrow from
@@ -80,22 +80,22 @@ pub fn parseArgs(
     };
 
     if (word_count == 0) {
-        if (options.project) return wordsProblem(problem, "--project goes with fx config schema");
+        if (options.project) return wordsProblem(problem, "--project goes with tx config schema");
         return options;
     }
     options.action = std.meta.stringToEnum(Action, words[0]) orelse
         return wordsProblem(problem, "the first word is list, get, set, unset, or schema");
-    if (options.project and options.action != .schema) return wordsProblem(problem, "--project goes with fx config schema");
+    if (options.project and options.action != .schema) return wordsProblem(problem, "--project goes with tx config schema");
     switch (options.action) {
         .list, .schema => if (word_count > 1) return wordsProblem(problem, "list and schema take no key"),
         .get, .unset => {
-            if (word_count < 2) return wordsProblem(problem, "get and unset need a key, as in fx config get fast_mode");
+            if (word_count < 2) return wordsProblem(problem, "get and unset need a key, as in tx config get fast_mode");
             if (word_count > 2) return wordsProblem(problem, "get and unset take one key");
         },
         .set => if (word_count < 3) return wordsProblem(problem, if (std.mem.findScalar(u8, words[word_count - 1], '=') != null)
-            "set takes the key and the value as two words, as in fx config set fast_mode true"
+            "set takes the key and the value as two words, as in tx config set fast_mode true"
         else
-            "set needs a key and a value, as in fx config set fast_mode true"),
+            "set needs a key and a value, as in tx config set fast_mode true"),
     }
     if (options.action == .list) return options;
     // The schema is already JSON and describes files, not one scope's values.
@@ -113,7 +113,7 @@ pub fn parseArgs(
     options.key = key;
     if (options.action == .get) return options;
 
-    // Writes go to the profile's top level only: fx treats preferences in a
+    // Writes go to the profile's top level only: tx treats preferences in a
     // workspace override as legacy and removes them when it saves.
     if (options.show_origin) return wordsProblem(problem, "--show-origin goes with list and get");
     if (options.scope == .workspace) return error.WorkspaceConfigWrite;
@@ -123,7 +123,7 @@ pub fn parseArgs(
 
 /// The plain preferences `set` and `unset` change, named by their dotted keys.
 /// Security and account keys aren't here on purpose: an agent can run
-/// `fx config` through its shell tool, so it must not be able to raise its own
+/// `tx config` through its shell tool, so it must not be able to raise its own
 /// permissions or swap the model behind permission reviews.
 const Writable = enum {
     auto_compact_percent,
@@ -167,16 +167,16 @@ pub const Change = struct {
 
 pub const WriteProblem = union(enum) {
     none,
-    /// The key isn't changed with `fx config`; what to use instead.
+    /// The key isn't changed with `tx config`; what to use instead.
     refused: []const u8,
     /// The value doesn't fit the key; what the key takes.
     invalid_value: []const u8,
-    /// The chord is one fx keeps for itself; the chord module says why.
+    /// The chord is one tx keeps for itself; the chord module says why.
     reserved: shortcut_rules.Reserved,
 };
 
 /// The profile change `set` or `unset` makes for `options`. Sets `problem` and
-/// fails for a key `fx config` doesn't change or a value the key can't take.
+/// fails for a key `tx config` doesn't change or a value the key can't take.
 pub fn change(options: Options, problem: *WriteProblem) error{ RefusedConfigSetting, InvalidConfigValue }!Change {
     const key = options.key.?;
     if (shortcutKeyOf(key)) |chord_key| return shortcutChange(options, chord_key, problem);
@@ -315,7 +315,7 @@ fn wordsProblem(problem: *?[]const u8, text: []const u8) error{InvalidConfigArgs
     return error.InvalidConfigArgs;
 }
 
-/// Whether `fx config set` and `unset` change `key`.
+/// Whether `tx config set` and `unset` change `key`.
 pub fn settable(key: []const u8) bool {
     return std.meta.stringToEnum(Writable, key) != null or
         config_runtime.tool_placement.toolOfKey(key) != null or
@@ -324,7 +324,7 @@ pub fn settable(key: []const u8) bool {
 
 const shortcut_prefix = "shortcuts.";
 const shortcut_json_buffer_bytes = 16 * 1024;
-const shortcut_value_expected = "an fx command line such as \"/fast\", or a model preset {\"provider\",\"model\",\"effort\",\"fast_mode\"}";
+const shortcut_value_expected = "a tx command line such as \"/fast\", or a model preset {\"provider\",\"model\",\"effort\",\"fast_mode\"}";
 
 /// The entry key a `shortcuts.<key>` setting names, or null for any other key.
 /// `shortcuts` alone is not an entry, so the whole object can't be replaced.
@@ -377,12 +377,12 @@ fn unsetChord(entry: []const u8) ?shortcut_rules.Chord {
     };
 }
 
-/// Refuses a chord fx keeps for itself, with the reason from the chord module.
+/// Refuses a chord tx keeps for itself, with the reason from the chord module.
 fn refuseReserved(problem: *WriteProblem, entry: []const u8) error{RefusedConfigSetting} {
     problem.* = if (shortcut_rules.reservedEntry(entry)) |reserved|
         WriteProblem{ .reserved = reserved }
     else
-        WriteProblem{ .refused = "that key is reserved for fx" };
+        WriteProblem{ .refused = "that key is reserved for tx" };
     return error.RefusedConfigSetting;
 }
 
@@ -415,7 +415,7 @@ fn groupHint(comptime group: []const u8) []const u8 {
         for (@typeInfo(Writable).@"enum".field_names) |name| {
             if (std.mem.startsWith(u8, name, group ++ ".")) names = names ++ .{name};
         }
-        if (names.len == 0) @compileError("fx config sets no key under " ++ group);
+        if (names.len == 0) @compileError("tx config sets no key under " ++ group);
         var text: []const u8 = "set ";
         for (names, 0..) |name, index| {
             if (index > 0) text = text ++ if (index + 1 < names.len) ", " else if (names.len > 2) ", or " else " or ";
@@ -426,23 +426,23 @@ fn groupHint(comptime group: []const u8) []const u8 {
     };
 }
 
-/// What to use instead of `fx config` for a setting it doesn't change.
+/// What to use instead of `tx config` for a setting it doesn't change.
 fn ownerHint(key: []const u8) []const u8 {
     if (std.mem.eql(u8, key, "experimental")) return groupHint("experimental");
     const head = key[0 .. std.mem.findScalar(u8, key, '.') orelse key.len];
     const hints = [_]struct { keys: []const []const u8, hint: []const u8 }{
         .{ .keys = &.{ "model", "models", "codex_model", "grok_model" }, .hint = "use /model in a session" },
-        .{ .keys = &.{"provider"}, .hint = "use fx provider <name>" },
+        .{ .keys = &.{"provider"}, .hint = "use tx provider <name>" },
         .{ .keys = &.{"permission_mode"}, .hint = "use /permissions in a session, or --permission-mode for one run" },
         .{ .keys = &.{"permission"}, .hint = "use /permissions in a session" },
-        .{ .keys = &.{"credential_source"}, .hint = "use fx login" },
-        .{ .keys = &.{"review_model"}, .hint = profile_paths.displayText("edit ~/.fx/settings.json, or set FX_REVIEW_MODEL for one run") },
-        .{ .keys = &.{ "workspaces", "additional_directories" }, .hint = "use fx workspace" },
-        .{ .keys = &.{ "enabledMcpjsonServers", "disabledMcpjsonServers" }, .hint = "use fx mcp approve or reject" },
+        .{ .keys = &.{"credential_source"}, .hint = "use tx login" },
+        .{ .keys = &.{"review_model"}, .hint = profile_paths.displayText("edit ~/.tx/settings.json, or set TX_REVIEW_MODEL for one run") },
+        .{ .keys = &.{ "workspaces", "additional_directories" }, .hint = "use tx workspace" },
+        .{ .keys = &.{ "enabledMcpjsonServers", "disabledMcpjsonServers" }, .hint = "use tx mcp approve or reject" },
         .{ .keys = &.{"enableAllProjectMcpServers"}, .hint = "use /trust in a session" },
-        .{ .keys = &.{"context_limits"}, .hint = profile_paths.displayText("use --context-limit for one run, or edit ~/.fx/settings.json") },
-        .{ .keys = &.{"provider_order"}, .hint = profile_paths.displayText("use --provider-order for one run, or edit ~/.fx/settings.json") },
-        .{ .keys = &.{ "yolo_acknowledged", "fast_mode_model_bound", "skill_match_fuzzy" }, .hint = "fx manages it" },
+        .{ .keys = &.{"context_limits"}, .hint = profile_paths.displayText("use --context-limit for one run, or edit ~/.tx/settings.json") },
+        .{ .keys = &.{"provider_order"}, .hint = profile_paths.displayText("use --provider-order for one run, or edit ~/.tx/settings.json") },
+        .{ .keys = &.{ "yolo_acknowledged", "fast_mode_model_bound", "skill_match_fuzzy" }, .hint = "tx manages it" },
         .{ .keys = &.{"status_line"}, .hint = groupHint("status_line") },
         .{ .keys = &.{"sound"}, .hint = groupHint("sound") },
         .{ .keys = &.{"prompt_history"}, .hint = groupHint("prompt_history") },
@@ -454,13 +454,13 @@ fn ownerHint(key: []const u8) []const u8 {
             if (std.mem.eql(u8, name, head)) return entry.hint;
         }
     }
-    return profile_paths.displayText("edit ~/.fx/settings.json");
+    return profile_paths.displayText("edit ~/.tx/settings.json");
 }
 
-/// `can't change permission_mode with fx config; use /permissions ...` or
+/// `can't change permission_mode with tx config; use /permissions ...` or
 /// `invalid value for fast_mode: maybe (use true or false)`, where `via` names
-/// the surface, such as `fx config` or `--config`. Caller owns the result.
-/// Why `fx config set theme` must not save `patch`'s theme, or null when it
+/// the surface, such as `tx config` or `--config`. Caller owns the result.
+/// Why `tx config set theme` must not save `patch`'s theme, or null when it
 /// can: a name no theme source has, or a theme file that does not load. It
 /// reads the theme folders, which `change` leaves alone. The caller owns the
 /// message.
@@ -501,7 +501,7 @@ pub fn formatWriteProblem(alloc: Allocator, key: []const u8, value: ?[]const u8,
 
 fn formatReserved(alloc: Allocator, key: []const u8, via: []const u8, entry: shortcut_rules.Reserved) ![]u8 {
     var buffer: [shortcut_rules.max_reason_bytes]u8 = undefined;
-    const why = entry.chord.reservedMessage(&buffer) orelse "that key is reserved for fx";
+    const why = entry.chord.reservedMessage(&buffer) orelse "that key is reserved for tx";
     return alloc.print("can't change {f} with {s}; {s}", .{ text_utils.terminalSafe(key), via, why });
 }
 
@@ -517,20 +517,20 @@ const one_run_sandbox_keys = [_][]const u8{
     settings_keys.sandbox_team_key,
     settings_keys.sandbox_project_key,
 };
-const one_run_sandbox_reason = "the sandbox destination is saved with fx config set, never for one run";
+const one_run_sandbox_reason = "the sandbox destination is saved with tx config set, never for one run";
 
 fn oneRunOverrideRefusal(key: []const u8) ?[]const u8 {
-    if (shortcutKeyOf(key) != null) return "shortcuts are saved with fx config set, never for one run";
-    // fx reads these once from the profile file, so a one-run value would do nothing.
-    if (secretExperiment(key) != null) return "this setting is saved with fx config set, never for one run";
+    if (shortcutKeyOf(key) != null) return "shortcuts are saved with tx config set, never for one run";
+    // tx reads these once from the profile file, so a one-run value would do nothing.
+    if (secretExperiment(key) != null) return "this setting is saved with tx config set, never for one run";
     for (one_run_sandbox_keys) |name| {
         if (std.mem.eql(u8, key, name)) return one_run_sandbox_reason;
     }
     return null;
 }
 
-/// Parses one `--config key=value` for `fx ask`, with the keys, values, and
-/// checks of `fx config set`. On failure, `problem` says why. Slices borrow
+/// Parses one `--config key=value` for `tx ask`, with the keys, values, and
+/// checks of `tx config set`. On failure, `problem` says why. Slices borrow
 /// from `text`.
 pub fn parseOverride(text: []const u8, problem: *OverrideProblem) error{InvalidConfigOverride}!config_runtime.SettingOverride {
     const at = std.mem.findScalar(u8, text, '=') orelse return overrideProblem(problem, .malformed);
@@ -572,7 +572,7 @@ pub const Loaded = struct {
     project: ?std.json.Parsed(std.json.Value) = null,
     entries: settings_entries.Entries,
     unknown: []output_contracts.ConfigUnknownSetting,
-    /// Holds the values of the `FX_*` entries.
+    /// Holds the values of the `TX_*` entries.
     env: std.heap.ArenaAllocator,
 
     pub fn deinit(self: *Loaded, alloc: Allocator) void {
@@ -586,8 +586,8 @@ pub const Loaded = struct {
 };
 
 /// Reads the settings files in `paths` and collects the entries and unknown
-/// keys for `scope`. Without a scope, the `FX_*` setting overrides set in this
-/// process come last, as fx applies them. When a file can't be read or parsed,
+/// keys for `scope`. Without a scope, the `TX_*` setting overrides set in this
+/// process come last, as tx applies them. When a file can't be read or parsed,
 /// sets `failed_file` to its display name and returns the error. Caller deinits
 /// the result.
 pub fn load(
@@ -653,17 +653,17 @@ pub fn load(
     };
 }
 
-/// A key's value in a run, as `fx config` reports it.
+/// A key's value in a run, as `tx config` reports it.
 pub const Effective = union(enum) {
-    /// fx resolves the key where `fx config` doesn't look, so it reports the
+    /// tx resolves the key where `tx config` doesn't look, so it reports the
     /// value the files set.
     unresolved,
-    /// fx uses no value, such as an unset theme.
+    /// tx uses no value, such as an unset theme.
     none,
     value: std.json.Value,
 };
 
-/// The keys `fx config` reads from the resolved state instead of the files.
+/// The keys `tx config` reads from the resolved state instead of the files.
 /// A test checks that each plain key is here or in `files_only_keys`.
 pub const resolved_keys = [_][]const u8{
     "auto_compact_percent",           "auto_upgrade",           "cache_warming",
@@ -739,8 +739,8 @@ pub fn effectiveValue(
         return string(@tagName(config_runtime.tool_placement.placementOf(state.tool_placement, tool)));
     }
     if (shortcutKeyOf(key)) |entry| {
-        // The file's lines show only for a chord a run uses; an entry fx ignores
-        // shows nothing, and `fx doctor` names it.
+        // The file's lines show only for a chord a run uses; an entry tx ignores
+        // shows nothing, and `tx doctor` names it.
         const split = splitShortcutEntry(entry) orelse return .none;
         return if (state.personal_shortcuts) |map| (if (map.find(split.chord) != null) .unresolved else .none) else .none;
     }
@@ -776,7 +776,7 @@ pub fn sameEntryKey(entry_key: []const u8, requested_key: []const u8) bool {
     return entry.chord.eql(query.chord) and std.mem.eql(u8, entry.suffix, query.suffix);
 }
 
-/// The entries `fx config get <key>` shows. A shortcut key matches by its chord
+/// The entries `tx config get <key>` shows. A shortcut key matches by its chord
 /// in any spelling, such as `ALT+ctrl+k`, and by its field; the file's own
 /// keys are shown as written. Any other key uses the plain dotted lookup.
 pub fn lookupEntries(alloc: Allocator, entries: []const settings_entries.Entry, key: []const u8) ![]settings_entries.Entry {
@@ -821,12 +821,12 @@ fn integer(arena: Allocator, value: usize) Allocator.Error!Effective {
     return .{ .value = .{ .number_string = try arena.print("{d}", .{value}) } };
 }
 
-/// The entries `fx config get` looks a key up in when no scope is chosen.
-/// `set` holds the values the files and `FX_*` variables set, lowest
+/// The entries `tx config get` looks a key up in when no scope is chosen.
+/// `set` holds the values the files and `TX_*` variables set, lowest
 /// precedence first. Every resolved key gets the value a run uses, labeled
 /// with the highest layer that sets that value, or `default` when none does,
-/// as when nothing sets it or fx rejects or ignores what a file says. A key
-/// fx doesn't resolve keeps its last entry in `set`. Everything is in `arena`.
+/// as when nothing sets it or tx rejects or ignores what a file says. A key
+/// tx doesn't resolve keeps its last entry in `set`. Everything is in `arena`.
 pub fn effectiveEntries(
     arena: Allocator,
     state: *const startup_state.StartupState,
@@ -914,8 +914,8 @@ fn jsonEqual(a: std.json.Value, b: std.json.Value) bool {
     };
 }
 
-/// The provider the settings files choose, which `FX_MODEL` applies to unless
-/// `FX_PROVIDER` picks another.
+/// The provider the settings files choose, which `TX_MODEL` applies to unless
+/// `TX_PROVIDER` picks another.
 fn savedProvider(entries: []const settings_entries.Entry) model_provider.ProviderId {
     var index = entries.len;
     while (index > 0) {
@@ -931,7 +931,7 @@ fn unknownSetting(key: settings_keys.UnknownKey, file: []const u8) output_contra
 }
 
 /// Why a settings file couldn't be loaded, in words, as in
-/// `~/.fx/settings.json can't be read: permission denied`.
+/// `~/.tx/settings.json can't be read: permission denied`.
 pub fn loadFailureReason(err: anyerror) []const u8 {
     return switch (err) {
         error.StreamTooLong => "is larger than 64 KiB",
@@ -944,13 +944,13 @@ pub fn loadFailureReason(err: anyerror) []const u8 {
 }
 
 /// Why saving the profile's settings file failed, in words, with what to do
-/// where there is something, as in `failed to save ~/.fx/settings.json:
-/// another fx is saving settings; try again`.
+/// where there is something, as in `failed to save ~/.tx/settings.json:
+/// another tx is saving settings; try again`.
 pub fn saveFailureReason(err: anyerror) []const u8 {
     return switch (err) {
         error.DurablePathUnsafe => unsafe_settings_path,
         error.SettingsPrimaryTooLarge, error.FileTooBig => "it is larger than 64 KiB; remove settings you no longer use",
-        error.SettingsLockBusy => "another fx is saving settings; try again",
+        error.SettingsLockBusy => "another tx is saving settings; try again",
         error.AccessDenied, error.PermissionDenied => "permission denied",
         error.ReadOnlyFileSystem => "the disk is read-only",
         error.NoSpaceLeft => "the disk is full",
@@ -958,10 +958,10 @@ pub fn saveFailureReason(err: anyerror) []const u8 {
         error.PrivateStatePermissionsUnsupported => "the file system can't keep the file private",
         error.InvalidSettingsFormat => "it isn't valid JSON; fix it or move it aside",
         error.ShortcutOccupied => "that key already has a shortcut; unset it first",
-        error.ShortcutsMalformed => "shortcuts isn't an object; edit ~/.fx/settings.json",
+        error.ShortcutsMalformed => "shortcuts isn't an object; edit ~/.tx/settings.json",
         error.ShortcutInvalid => "the shortcuts would not load; fix or unset the invalid entry first",
         else => @errorName(err),
     };
 }
 
-const unsafe_settings_path = "fx keeps settings only in a regular file in a folder it owns, not through a symlink or a hard link";
+const unsafe_settings_path = "tx keeps settings only in a regular file in a folder it owns, not through a symlink or a hard link";

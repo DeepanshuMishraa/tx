@@ -1,7 +1,7 @@
-//! `~/.fx/mcp.json` and `.mcp.json` edited in place. `add` and
-//! `remove` change one entry of the file's JSON tree, so keys fx doesn't
+//! `~/.tx/mcp.json` and `.mcp.json` edited in place. `add` and
+//! `remove` change one entry of the file's JSON tree, so keys tx doesn't
 //! know, the other top-level keys, the order, the spelling, and the text of
-//! numbers all stay as written. `update` writes only what fx's own reader
+//! numbers all stay as written. `update` writes only what tx's own reader
 //! then loads, and never a profile whose servers key looks misspelled
 //! (`tests/tla/mcp_host/ConfigEdit.tla` `AddedIsLoaded`, `NoRewriteOfMisspelled`).
 
@@ -131,14 +131,14 @@ fn refusalOf(alloc: Allocator, file: File, before: ?[]const u8, after: []const u
 }
 
 /// The profile's misspelled servers key, found by reading every key; null for
-/// `.mcp.json`, whose keys fx doesn't check, and for a file that isn't there.
+/// `.mcp.json`, whose keys tx doesn't check, and for a file that isn't there.
 fn misspelledIn(alloc: Allocator, file: File, text: ?[]const u8) Allocator.Error!?project_config.MisspelledKey {
     if (file != .profile) return null;
     return project_config.misspelledKey(alloc, text orelse return null);
 }
 
 /// Applies `change` to the file at `path`. Every MCP config write holds the
-/// profile's lock, next to `profile_path`, so two fx processes can't lose
+/// profile's lock, next to `profile_path`, so two tx processes can't lose
 /// each other's change. The reader's check reads the file under that lock, as
 /// it is then, so a key that appears between two commands is found by the
 /// next one. A refused change writes nothing.

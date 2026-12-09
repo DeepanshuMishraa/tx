@@ -1,4 +1,4 @@
-//! What the host gives the engine: fx, or the dev lab. Everything else
+//! What the host gives the engine: tx, or the dev lab. Everything else
 //! the host does it does through the engine's API and events: showing input
 //! forms, opening sign-in URLs, and rendering status.
 
@@ -22,7 +22,7 @@ pub const RequestError = std.http.Client.RequestError || error{ ProxyAuthenticat
 /// Sends one request straight to its server, the engine's own way, for a
 /// host that hands in none, such as the dev lab. Plain http to `[::1]`,
 /// which `std.http` cannot open itself, gets its connection here, the one
-/// place the engine opens a socket (`http.isIpv6Loopback`). fx's host hands
+/// place the engine opens a socket (`http.isIpv6Loopback`). tx's host hands
 /// in `net_proxy.open`, which opens `[::1]` the same way after it holds
 /// every request once a close saved the turns.
 fn directRequest(client: *std.http.Client, method: std.http.Method, uri: std.Uri, options: std.http.Client.RequestOptions) RequestError!std.http.Client.Request {

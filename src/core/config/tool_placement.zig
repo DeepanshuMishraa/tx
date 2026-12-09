@@ -1,7 +1,7 @@
-//! Where each of fx's built-in tools is offered: sent with the tools
+//! Where each of tx's built-in tools is offered: sent with the tools
 //! (`direct`), or listed in the toolbox menu and run through toolbox
 //! (`toolbox`). The `tool_placement` setting and the launch-wide
-//! `--tool-placement` flag set it. fx resolves it once at startup, so a
+//! `--tool-placement` flag set it. tx resolves it once at startup, so a
 //! conversation's tools never change while it runs.
 const std = @import("std");
 const toolbox = @import("../tooling/toolbox.zig");
@@ -21,7 +21,7 @@ pub const Placement = enum {
 
 /// The built-in tools whose placement can change. Three kinds keep theirs:
 /// toolbox itself; the tools it replaces (`toolbox.replaced`); and vision,
-/// which fx calls by name while attached images wait.
+/// which tx calls by name while attached images wait.
 pub const Tool = enum {
     glob_files,
     grep_files,

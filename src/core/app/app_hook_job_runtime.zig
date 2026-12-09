@@ -27,9 +27,9 @@ pub const Output = struct {
 const Job = struct {
     cancelable: bool,
     hooks_enabled: bool,
-    /// Whether the job starts inside fx's own agent, which may not trust, untrust, enable, or disable. Read on the UI
+    /// Whether the job starts inside tx's own agent, which may not trust, untrust, enable, or disable. Read on the UI
     /// thread.
-    agent_is_fx: bool,
+    agent_is_tx: bool,
     home: ?[]u8,
     workspace_root: []u8,
     words: []const [:0]const u8,
@@ -43,7 +43,7 @@ const Job = struct {
     future: ?std.Io.Future(void) = null,
 
     /// Copies everything the job reads, so the caller's buffers may go away. The job owns the copies.
-    fn create(a: std.mem.Allocator, home: ?[]const u8, workspace_root: []const u8, hooks_enabled: bool, agent_is_fx: bool, words: []const [:0]const u8) !*Job {
+    fn create(a: std.mem.Allocator, home: ?[]const u8, workspace_root: []const u8, hooks_enabled: bool, agent_is_tx: bool, words: []const [:0]const u8) !*Job {
         const words_copy = try copyWords(a, words);
         errdefer freeWords(a, words_copy);
         const home_copy: ?[]u8 = if (home) |text| try a.dupe(u8, text) else null;
@@ -54,7 +54,7 @@ const Job = struct {
         job.* = .{
             .cancelable = words.len > 0 and std.mem.eql(u8, words[0], cancelable_verb),
             .hooks_enabled = hooks_enabled,
-            .agent_is_fx = agent_is_fx,
+            .agent_is_tx = agent_is_tx,
             .home = home_copy,
             .workspace_root = root_copy,
             .words = words_copy,
@@ -74,7 +74,7 @@ const Job = struct {
             .home = self.home,
             .workspace_root = self.workspace_root,
             .hooks_enabled = self.hooks_enabled,
-            .agent_is_fx = self.agent_is_fx,
+            .agent_is_tx = self.agent_is_tx,
             .cancel = &self.cancel,
         }, self.words);
     }
@@ -133,9 +133,9 @@ pub const State = struct {
     pub fn start(self: *State, home: ?[]const u8, workspace_root: []const u8, hooks_enabled: bool, words: []const [:0]const u8) !void {
         if (comptime builtin.single_threaded) return error.ThreadsUnsupported;
         if (self.job != null) return error.HookJobBusy;
-        // Read here, on the UI thread, so the job carries the answer the process gives: AI_AGENT=fx means fx's own agent.
-        const agent_is_fx = hooks_host.trust.refusedForAgent(io_mod.getenv("AI_AGENT"));
-        const job = try Job.create(std.heap.c_allocator, home, workspace_root, hooks_enabled, agent_is_fx, words);
+        // Read here, on the UI thread, so the job carries the answer the process gives: AI_AGENT=tx means tx's own agent.
+        const agent_is_tx = hooks_host.trust.refusedForAgent(io_mod.getenv("AI_AGENT"));
+        const job = try Job.create(std.heap.c_allocator, home, workspace_root, hooks_enabled, agent_is_tx, words);
         errdefer job.destroy();
         job.future = try io_mod.getIo().concurrent(Job.run, .{job});
         self.job = job;

@@ -74,8 +74,8 @@ pub const ProviderModel = struct {
 /// What a run's flags chose for its session. A session goes on with the
 /// provider, model, effort, Fast and Ultrafast it last ran with, so each
 /// field set here replaces the saved value on every host, and a later run
-/// with no flag continues with it. An environment value, such as `FX_MODEL`
-/// or `FX_ULTRAFAST`, applies to every run of its shell and is never a
+/// with no flag continues with it. An environment value, such as `TX_MODEL`
+/// or `TX_ULTRAFAST`, applies to every run of its shell and is never a
 /// choice for the session.
 pub const RunChoices = struct {
     /// The provider and model the session keeps, set only as a pair.
@@ -104,7 +104,7 @@ pub const ProviderNotKept = struct {
     pub fn text(self: ProviderNotKept, alloc: Allocator) ![]u8 {
         const name = text_utils.terminalSafe(self.provider.label());
         const where: []const u8 = if (self.model_source) |source| switch (source) {
-            .env => "outside FX_MODEL",
+            .env => "outside TX_MODEL",
             .profile => "outside the launch profile",
             .flag, .settings, .default, .session => "in the settings",
         } else "in the settings";
@@ -119,7 +119,7 @@ pub const ModelNotKept = struct {
     model: []const u8,
     provider: model_provider.ProviderId,
     why: enum {
-        /// The run's provider came from `FX_PROVIDER`.
+        /// The run's provider came from `TX_PROVIDER`.
         provider_from_env,
         /// The run's provider came from the launch profile.
         provider_from_profile,
@@ -134,7 +134,7 @@ pub const ModelNotKept = struct {
         const model = text_utils.terminalSafe(self.model);
         const provider = text_utils.terminalSafe(self.provider.label());
         return switch (self.why) {
-            .provider_from_env => alloc.print("--model {f} is not kept for this session: it ran on {f} from FX_PROVIDER, which applies to this run only", .{ model, provider }),
+            .provider_from_env => alloc.print("--model {f} is not kept for this session: it ran on {f} from TX_PROVIDER, which applies to this run only", .{ model, provider }),
             .provider_from_profile => alloc.print("--model {f} is not kept for this session: it ran on {f} from the launch profile, which applies while the profile is active", .{ model, provider }),
             .not_served => alloc.print("--model {f} is not kept for this session: {f} does not list it", .{ model, provider }),
             .no_provider => alloc.print("--model {f} is not kept for this session", .{model}),
@@ -146,13 +146,13 @@ pub const ModelNotKept = struct {
 pub const ValueSource = enum {
     /// A flag of this run, such as `--model`.
     flag,
-    /// An environment variable, such as `FX_MODEL`.
+    /// An environment variable, such as `TX_MODEL`.
     env,
     /// A settings file.
     settings,
     /// The launch profile that is active.
     profile,
-    /// fx's own default.
+    /// tx's own default.
     default,
     /// The session the run resumed: what it saved.
     session,
@@ -193,11 +193,11 @@ pub const RunValues = struct {
 };
 
 /// What a run chose for its session: the values its flags set, and nothing
-/// else. An environment value, a settings file, a launch profile and fx's
+/// else. An environment value, a settings file, a launch profile and tx's
 /// defaults shape the run, but are not the session's choices. The provider
 /// and the model are kept only as the pair that ran: a flagged model with
 /// the run's provider, when that provider outlives the run (a flag, the
-/// settings, fx's default, or the session's own) and serves the model; a
+/// settings, tx's default, or the session's own) and serves the model; a
 /// flagged provider with the flagged model, else with
 /// `durable_provider_model`, never with an environment or profile model.
 /// Otherwise the session keeps the pair it had, and `provider_not_kept` or
@@ -265,7 +265,7 @@ pub fn parse_preferences(alloc: Allocator, value: std.json.Value) !DurableSessio
     else
         .gateway;
     const model = try requireString(object, if (legacy) "model_id" else "model");
-    // Only a provider with no model of fx's own is saved with `no_model`.
+    // Only a provider with no model of tx's own is saved with `no_model`.
     if (model.len > 0 or model_provider.hasDefaultModel(provider)) try validateModel(model);
     const effort = types.ReasoningEffort.parse(try requireString(object, "effort")) orelse return error.InvalidDurableField;
     const fast_mode = try requireBool(object, "fast_mode");
@@ -369,10 +369,10 @@ pub const RecoveryCheckpoint = struct {
 };
 
 /// An owned copy of `pending`, a turn a stop left, ready to go on. An
-/// interrupted turn that does not hold fx's resume notice yet gets it after
+/// interrupted turn that does not hold tx's resume notice yet gets it after
 /// its finished steps, then each text of `inputs` follows as steering the
 /// model reads for the first time. The attempt budget starts over and no
-/// reservation is outstanding. The CLI and libfx both go on through it, so the
+/// reservation is outstanding. The CLI and libtx both go on through it, so the
 /// same stop gives the model the same turn. A turn reads the notice once
 /// (`tests/tla/durable/Resumption.tla` AtMostOneNotice). Owned by `alloc`; the
 /// caller calls `deinit`.
@@ -618,7 +618,7 @@ pub fn decodeSessionMetadata(
     }
     // Every text field must be UTF-8 (`validateSessionMetadata`), which a
     // JSON writer saves as a string, so one saved as an array of numbers is
-    // not fx's.
+    // not tx's.
     var parsed = json_decode.text_only.parseFromSlice(SessionMetadata, alloc, bytes, .{
         .allocate = .alloc_always,
         .ignore_unknown_fields = false,
@@ -783,14 +783,14 @@ pub fn decodeState(alloc: Allocator, source: *std.Io.Reader, limits: DecodeLimit
 }
 
 /// Collects inline image bytes outside the JSON. Durable session files embed
-/// those bytes; the libfx kernel checkpoint stores them raw in its blob
+/// those bytes; the libtx kernel checkpoint stores them raw in its blob
 /// section and writes each image's blob index instead.
 pub const ImageBlobs = struct {
     alloc: Allocator,
     items: *std.ArrayList([]const u8),
 };
 
-/// Hands out a libfx kernel checkpoint's raw image blobs in the order
+/// Hands out a libtx kernel checkpoint's raw image blobs in the order
 /// `ImageBlobs` collected them. Each image must name the next unread blob, so a
 /// checkpoint cannot decode one blob into many images.
 pub const ImageBlobReader = struct {
@@ -808,7 +808,7 @@ pub const ImageBlobReader = struct {
     }
 };
 
-/// An image's name in a libfx host's store: the lowercase hex SHA-256 of its
+/// An image's name in a libtx host's store: the lowercase hex SHA-256 of its
 /// bytes, as `ImageAttachment.snapshot_sha256` holds it for an inline image.
 const image_name_len = 2 * Sha256.digest_length;
 pub const ImageName = [image_name_len]u8;
@@ -829,7 +829,7 @@ pub fn imageNameOf(bytes: []const u8) ImageName {
     return std.fmt.bytesToHex(digest, .lower);
 }
 
-/// The images a libfx host's store holds, by name.
+/// The images a libtx host's store holds, by name.
 pub const StoredImages = struct {
     names: std.array_hash_map.Auto(ImageName, void) = .empty,
 
@@ -863,7 +863,7 @@ pub fn namesImages(user: session.UserTurn, stored: ?*const StoredImages) bool {
 
 /// Whether `execution` is written as schema 11, 12, 13 or 14, with context
 /// notes (D93), a saved runtime context (D94), a toolbox record (D103) or a
-/// saved turn effort (D106), which an fx from before them rejects. A journal
+/// saved turn effort (D106), which a tx from before them rejects. A journal
 /// event, checkpoint, or snapshot that holds one says so
 /// in its own version, so an older reader reports a newer format instead of
 /// a corrupt one. Matches the choice in `writeExecutionMemoryJsonFrom`.
@@ -906,14 +906,14 @@ pub fn toolImagesNameImages(images: []const types.ToolImage, stored: ?*const Sto
 }
 
 /// Writes images the host stored as `inline_ref` names. Every other image
-/// keeps its bytes: in `blobs`, a libfx kernel checkpoint's blob section,
+/// keeps its bytes: in `blobs`, a libtx kernel checkpoint's blob section,
 /// when given, else inline.
 const ImageNames = struct {
     stored: *const StoredImages,
     blobs: ?ImageBlobs = null,
 };
 
-/// Images a libfx host staged from its store for an open, by name. Owns the
+/// Images a libtx host staged from its store for an open, by name. Owns the
 /// bytes.
 pub const StagedImages = struct {
     images: std.array_hash_map.Auto(ImageName, []u8) = .empty,
@@ -946,7 +946,7 @@ pub const StagedImages = struct {
     }
 };
 
-/// Resolves `inline_ref` names to staged bytes while a libfx journal or
+/// Resolves `inline_ref` names to staged bytes while a libtx journal or
 /// checkpoint is read. A name it cannot resolve is recorded in `missing` with
 /// the size its record gives, and parses as an image without bytes, so one
 /// read names every image an open needs; a caller that needs any of them
@@ -1083,7 +1083,7 @@ fn formatLegacyBackgroundAssistant(
         }
     }
     try out.writer.writeAll(
-        "[Historical command record: fx no longer owns or controls this process",
+        "[Historical command record: tx no longer owns or controls this process",
     );
     if (log_path.len != 0) try out.writer.print("; former log={s}", .{log_path});
     if (url) |value| try out.writer.print("; recorded url={s}", .{value});
@@ -1096,7 +1096,7 @@ pub fn parseHistoryTurn(alloc: Allocator, value: std.json.Value) !session.Histor
 }
 
 /// Like `parseHistoryTurn`, but resolves `inline_blob` image references
-/// against `image_blobs`, the raw blob section of a libfx kernel checkpoint.
+/// against `image_blobs`, the raw blob section of a libtx kernel checkpoint.
 pub fn parseHistoryTurnWithImageBlobs(
     alloc: Allocator,
     value: std.json.Value,
@@ -1105,7 +1105,7 @@ pub fn parseHistoryTurnWithImageBlobs(
     return parseHistoryTurnWithImages(alloc, value, .{ .blobs = image_blobs });
 }
 
-/// Like `parseHistoryTurn`, but reads the image bytes a libfx journal or
+/// Like `parseHistoryTurn`, but reads the image bytes a libtx journal or
 /// checkpoint keeps outside each image from `sources`.
 pub fn parseHistoryTurnWithImages(
     alloc: Allocator,
@@ -1789,7 +1789,7 @@ pub fn parseRecoveryCheckpoint(alloc: Allocator, value: std.json.Value) !Recover
     return parseRecoveryCheckpointWithImages(alloc, value, .{});
 }
 
-/// Like `parseRecoveryCheckpoint`, but reads the image bytes a libfx journal
+/// Like `parseRecoveryCheckpoint`, but reads the image bytes a libtx journal
 /// keeps outside each image from `sources`.
 pub fn parseRecoveryCheckpointWithImages(alloc: Allocator, value: std.json.Value, sources: ImageSources) !RecoveryCheckpoint {
     const raw_object = try requireObject(value);
@@ -1881,8 +1881,8 @@ pub fn parseRecoveryCheckpointWithImages(alloc: Allocator, value: std.json.Value
     };
 }
 
-/// Checkpoints from before fx stopped closing connections when the Mac wakes
-/// can name the cause `system_resumed`. fx recovered from it exactly like a
+/// Checkpoints from before tx stopped closing connections when the Mac wakes
+/// can name the cause `system_resumed`. tx recovered from it exactly like a
 /// lost connection, so it loads as one.
 fn recoveryCauseFromText(text: []const u8) ?types.ModelRecoveryCause {
     if (std.mem.eql(u8, text, "system_resumed")) return .connectivity_lost;
@@ -2040,7 +2040,7 @@ noinline fn writeExecutionMemoryJsonFrom(
     // (D94), version 13 `toolbox_menu` and `toolbox_noted` (D103) and
     // version 14 `turn_effort` and `effort_update` (D106). Only an execution
     // that has them uses them, so one without keeps version 10 and its exact
-    // bytes; an older fx rejects each version as it rejects every newer
+    // bytes; an older tx rejects each version as it rejects every newer
     // version.
     const with_effort = format == .durable and executionHasEffort(execution);
     // Whether the toolbox keys are written: version 14 names them too.
@@ -2675,7 +2675,7 @@ const InlineImage = struct {
 };
 
 /// Reads an inline image's bytes from `inline_data`, from the raw blob of a
-/// libfx kernel checkpoint named by `inline_blob`, or from the host's staged
+/// libtx kernel checkpoint named by `inline_blob`, or from the host's staged
 /// copy named by `inline_ref`. Caller owns the bytes.
 fn parseInlineImageBytes(
     alloc: Allocator,
@@ -3044,7 +3044,7 @@ fn parseToolSteps(
     return steps;
 }
 
-/// A saved step's provider replay, or null for none. fx writes its model
+/// A saved step's provider replay, or null for none. tx writes its model
 /// and its parts as JSON strings, and a typed parse also takes an array of
 /// numbers as text's bytes, so each must be a JSON string.
 fn parseProviderReplay(alloc: Allocator, value: std.json.Value) !?types.ProviderReplay {

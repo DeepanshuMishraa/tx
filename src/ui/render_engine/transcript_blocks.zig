@@ -431,7 +431,7 @@ pub const TranscriptEntry = union(enum) {
         id: u32,
         created_at_ms: i64 = 0,
         inline_hidden: bool = false,
-        /// Holds a line fx wrote between steps, such as the empty-reply
+        /// Holds a line tx wrote between steps, such as the empty-reply
         /// nudge. It draws as any other text; the main screen draws the
         /// turn's later calls below it (`breaksPresentationGroup`).
         operational: bool = false,
@@ -1917,7 +1917,7 @@ const notice_link_underline = "\x1b[4m";
 const notice_link_underline_off = "\x1b[24m";
 
 /// Copies a notice's text, underlining what an OSC 8 link in it covers, as
-/// fx underlines every link. `linked`: a link from the row before goes on.
+/// tx underlines every link. `linked`: a link from the row before goes on.
 fn appendNoticeText(out: *std.ArrayList(u8), alloc: Allocator, text: []const u8, linked: bool) !void {
     var link: ?[]const u8 = if (linked) "" else null;
     if (linked) try out.appendSlice(alloc, notice_link_underline);
@@ -1977,7 +1977,7 @@ fn urlHost(url: []const u8) []const u8 {
     };
 }
 
-/// URL an fx OSC 8 opener carries: the payload after its first ';'.
+/// URL a tx OSC 8 opener carries: the payload after its first ';'.
 fn noticeOpenerUrl(opener: []const u8) []const u8 {
     const terminator_len: usize = if (opener[opener.len - 1] == 0x07) 1 else 2;
     const payload = opener[notice_osc8_prefix.len .. opener.len - terminator_len];
@@ -1997,7 +1997,7 @@ fn appendBareUrlLink(out: *std.ArrayList(u8), alloc: Allocator, url: []const u8,
     try out.appendSlice(alloc, notice_osc8_close);
 }
 
-/// Copies notice text and turns each bare http(s) URL outside an fx link into
+/// Copies notice text and turns each bare http(s) URL outside a tx link into
 /// an OSC 8 link, labeled as appendBareUrlLink describes. In the full view, a
 /// link whose label is not its URL gets the URL after it, so the full
 /// transcript shows where the link goes.
@@ -2048,7 +2048,7 @@ fn appendLinkedNoticeText(out: *std.ArrayList(u8), alloc: Allocator, text: []con
     try out.appendSlice(alloc, text[copied..]);
 }
 
-/// Notice text with each fx OSC 8 link written as "label (url)", for plain-text views. The caller owns the result.
+/// Notice text with each tx OSC 8 link written as "label (url)", for plain-text views. The caller owns the result.
 pub fn noticeLinksAsText(alloc: Allocator, text: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
@@ -2095,7 +2095,7 @@ fn skipNoticeWhitespace(text: []const u8, start: usize) usize {
     return index;
 }
 
-/// `linked`: the row starts inside an fx link, so its `/` is not a break point.
+/// `linked`: the row starts inside a tx link, so its `/` is not a break point.
 fn scanNoticeLine(text: []const u8, start: usize, max_width: usize, linked: bool) NoticeLine {
     std.debug.assert(max_width > 0);
     if (start >= text.len) return .{ .end = start, .next = start };

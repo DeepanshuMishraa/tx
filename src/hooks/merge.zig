@@ -62,8 +62,8 @@ const Builder = struct {
             .cancelled => "was cancelled",
             .exit_code => self.codeOrSignalWhat("exited with code", @intCast(failure.exit_code.?), detail),
             .signaled => self.codeOrSignalWhat("was stopped by signal", @intCast(failure.signal.?), detail),
-            .invalid_output => self.keep(try self.alloc.print("returned output fx could not read: {s}", .{detail})),
-            .output_too_large => "wrote more output than fx reads",
+            .invalid_output => self.keep(try self.alloc.print("returned output tx could not read: {s}", .{detail})),
+            .output_too_large => "wrote more output than tx reads",
         };
     }
 
@@ -139,7 +139,7 @@ pub fn merge(
         effective[index] = .{};
         switch (result.result) {
             .failure => |failure| {
-                // fx cancelled the hook, so it did not fail: the cancel already shows where it happened.
+                // tx cancelled the hook, so it did not fail: the cancel already shows where it happened.
                 const notes_failure = failure.kind != .cancelled;
                 const blocks = result.on_failure == .block and caps.deny;
                 // Neither a notice nor a block reads the failure text, so it is not built.
@@ -192,13 +192,13 @@ pub fn merge(
                 effective[index] = eff;
             },
             .changed => {
-                try builder.addOwned(.changed, result.hook_id, try alloc.print("{s}: its hook file changed since you trusted this folder. Run /trust or fx hook trust to review it.", .{
+                try builder.addOwned(.changed, result.hook_id, try alloc.print("{s}: its hook file changed since you trusted this folder. Run /trust or tx hook trust to review it.", .{
                     result.hook_id,
                 }));
                 // On an event that can deny, a hook that changed since it was trusted stops the action, since the
                 // trust that let its command run is gone. Other events only warn.
                 if (caps.deny) {
-                    const reason = try builder.keep(try alloc.print("hook {s} changed since you trusted this folder. Run /trust or fx hook trust to review it.", .{
+                    const reason = try builder.keep(try alloc.print("hook {s} changed since you trusted this folder. Run /trust or tx hook trust to review it.", .{
                         result.hook_id,
                     }));
                     effective[index] = .{ .decision = .deny, .reason = reason };

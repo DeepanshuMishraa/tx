@@ -97,11 +97,11 @@ fn mailArrivedText(alloc: Allocator, senders: MailSenders, read: MailRead) ![]u8
 
 /// Whether the user's latest steering in `turn_messages` has no answer yet:
 /// no reply with visible text came after it, and no model step has followed
-/// the result of a `wait` fx held back for it. fx knows that result by its
+/// the result of a `wait` tx held back for it. tx knows that result by its
 /// own record, `held_wait_id`, since a tool result's words alone are data
 /// (R4.4). So every `wait` is held back until the model writes visible text
 /// or a model step follows a held result, whether a step's calls run one by
-/// one or together. After fx resumes an interrupted session it has no
+/// one or together. After tx resumes an interrupted session it has no
 /// record, so it can hold back once more.
 fn userAnswerOwed(turn_messages: []const types.ChatMessage, held_wait_id: ?[]const u8) bool {
     var replied_since = false;
@@ -122,7 +122,7 @@ fn userAnswerOwed(turn_messages: []const types.ChatMessage, held_wait_id: ?[]con
     return false;
 }
 
-/// Whether a tool result is the `wait` fx held back: the call fx recorded,
+/// Whether a tool result is the `wait` tx held back: the call tx recorded,
 /// `subagent`'s own or one toolbox carried, which keeps the call's id, and
 /// the held result itself, since a provider can reuse an id in a later step.
 fn isHeldWait(message: types.ChatMessage, held_wait_id: ?[]const u8) bool {
@@ -161,7 +161,7 @@ pub const ChildRunner = struct {
         domain.AdmissionSnapshot,
         *std.atomic.Value(bool),
     ) execution.ServiceError!execution.RunOutcome = unavailableChildRun,
-    /// Whether fx waits to restart for an upgrade, so no subagent takes a
+    /// Whether tx waits to restart for an upgrade, so no subagent takes a
     /// message. Read on the parent's thread.
     restart_waits_fn: ?*const fn (?*anyopaque) bool = null,
 };
@@ -176,7 +176,7 @@ fn unavailableChildRun(
     return error.ProviderFailed;
 }
 
-/// fx's note from a subagent whose command crossed the quiet limit, as its
+/// tx's note from a subagent whose command crossed the quiet limit, as its
 /// parent reads it. `command` is already one terminal-safe line.
 fn quietNoteText(
     writer: *std.Io.Writer,
@@ -184,7 +184,7 @@ fn quietNoteText(
     quiet_ms: u64,
     activity: quiet_notice.Activity,
 ) std.Io.Writer.Error!void {
-    try writer.print("fx: my command `{s}` has had no output for ", .{command});
+    try writer.print("tx: my command `{s}` has had no output for ", .{command});
     try activity_status.writeElapsed(writer, @intCast(quiet_ms / std.time.ms_per_s));
     if (quiet_notice.activityDetail(activity)) |detail| {
         try writer.print(", {s}. Message me to check on it, or stop me.", .{detail});
@@ -228,8 +228,8 @@ pub const Delivery = union(enum) {
 /// `QueueFull`: the receiving agent's queue already holds
 /// `agent_frame.queue_cap` messages from other agents. Only a message is
 /// refused this way, never a report.
-/// `ReceiverRestarting`: the receiving agent stops its turn for fx's restart
-/// and takes no message before fx exits; the sender puts it in its report.
+/// `ReceiverRestarting`: the receiving agent stops its turn for tx's restart
+/// and takes no message before tx exits; the sender puts it in its report.
 pub const PostReportError = error{ OutOfMemory, AgentGone, QueueFull, ReceiverRestarting };
 
 pub const ProgressSink = struct {
@@ -270,7 +270,7 @@ pub const ApprovalCheck = struct {
 };
 
 /// What a child reads when main's own check could not be made (R4.2).
-const unchecked_approval_feedback = "fx could not check this request against your parent's permissions, so it was refused.";
+const unchecked_approval_feedback = "tx could not check this request against your parent's permissions, so it was refused.";
 
 /// What a subagent reads when its parent stopped it before answering.
 const stopped_approval_feedback = "Your parent stopped you before answering this request. Do not retry it.";
@@ -281,7 +281,7 @@ const parent_closed_approval_feedback = "Your parent closed you before answering
 /// What a subagent reads when the person closed it before its request was answered.
 const user_closed_approval_feedback = "The person closed you before this request was answered. Do not retry it.";
 
-/// What a child reads when fx ask refuses a request main left unanswered.
+/// What a child reads when tx ask refuses a request main left unanswered.
 const unanswered_approval_feedback = "Your parent ended its turn without answering, so this request was refused.";
 
 pub const ExecuteOptions = struct {
@@ -399,7 +399,7 @@ pub const Runtime = struct {
     team_turn: u64 = 0,
     team_mutex: std.Io.Mutex = .init,
     /// What each child that worked used since `trackUsage`, for a run that
-    /// reports it (`fx ask --json`). Off for every other host. Guards itself.
+    /// reports it (`tx ask --json`). Off for every other host. Guards itself.
     usage_ledger: usage_ledger.Ledger = .{},
 
     /// A host over a parent whose children live in its log (D22), returned
@@ -899,7 +899,7 @@ pub const Runtime = struct {
                                 start_test_controls.startWaitBegins(target.child_id);
                                 const limit_ms = start_test_controls.waitLimitMs();
                                 const deadline = io_mod.milliTimestamp() +| @as(i64, @intCast(@min(limit_ms, std.math.maxInt(i64))));
-                                // Main's cancel and fx's wait to restart send no
+                                // Main's cancel and tx's wait to restart send no
                                 // signal, so while either can come the wait looks
                                 // at them again every `start_wait_recheck_ms`.
                                 // Every other change ends it at once
@@ -917,12 +917,12 @@ pub const Runtime = struct {
                                     self.managed.awaitStartChange(seen, .{ .duration = .{ .raw = .fromMilliseconds(wait_ms), .clock = .awake } });
                                     self.admission_mutex.lockUncancelable(io_mod.getIo());
                                     seen = self.managed.startChanges();
-                                    // Main's turn was cancelled, or fx is quitting.
+                                    // Main's turn was cancelled, or tx is quitting.
                                     if (options.cancel_flag) |cancel| if (cancel.load(.seq_cst)) return error.Cancelled;
                                     // The child may have been closed, or a message may
                                     // have queued for it, while the lock was free.
                                     if (start_wait.closed or self.closingIndexLocked(target.child_id) != null) return self.refuse(alloc, .child_closing);
-                                    // Once fx waits to restart, the start is not
+                                    // Once tx waits to restart, the start is not
                                     // waited for: main's turn goes on to its stop.
                                     if (self.restartWaits()) return self.refuse(alloc, .child_restarting);
                                     if (self.hasPendingLocked(target.child_id) or self.inTurnWorkLocked(target.child_id)) {
@@ -1087,8 +1087,8 @@ pub const Runtime = struct {
     }
 
     /// Queues a message behind the child's running turn. A call replayed
-    /// with the same operation is queued once. Once fx waits to restart, it
-    /// refuses: fx would exit without the message. Ctrl+G reads the waiting
+    /// with the same operation is queued once. Once tx waits to restart, it
+    /// refuses: tx would exit without the message. Ctrl+G reads the waiting
     /// messages again under this lock after it asks the turns to stop
     /// (`app_upgrade_runtime` `applyReadyUpgradeWithDeps`), so each one is
     /// either seen there or refused here
@@ -1184,7 +1184,7 @@ pub const Runtime = struct {
     }
 
     /// Whether nothing in this host's tree can still post to its owner:
-    /// no child works and no message waits for one. `fx ask` and ACP finish
+    /// no child works and no message waits for one. `tx ask` and ACP finish
     /// only then.
     pub fn quiet(self: *Runtime) bool {
         return !self.anyWorking();
@@ -1267,10 +1267,10 @@ pub const Runtime = struct {
     pub const TreeWake = enum { mail, quiet, stopped, approvals_unanswered };
     pub const cancel_poll: std.Io.Timeout = .{ .duration = .{ .raw = .fromMilliseconds(50), .clock = .awake } };
 
-    /// For a runtime that finishes only once its tree is quiet, as `fx ask`
-    /// and `fx acp` do: blocks until mail is queued for `worker`, nothing in
+    /// For a runtime that finishes only once its tree is quiet, as `tx ask`
+    /// and `tx acp` do: blocks until mail is queued for `worker`, nothing in
     /// this host can still post, `worker` is stopped, or the only work left is
-    /// noted approval requests (`fx ask` refuses them as `Fallback`, and ACP
+    /// noted approval requests (`tx ask` refuses them as `Fallback`, and ACP
     /// asks the client as `AskClient` in `tests/tla/subagent/ParentApproval.tla`).
     /// A child posts its report before it stops counting as working, so `quiet`
     /// never leaves one behind. A set `cancel` stops it too. It is rechecked
@@ -1323,7 +1323,7 @@ pub const Runtime = struct {
         return true;
     }
 
-    /// fx ask's fallback: refuses every approval request main's turn left
+    /// tx ask's fallback: refuses every approval request main's turn left
     /// unanswered, with the reason the subagents read, and returns how many.
     /// Logged so none is dropped silently (RULES.md R3.8).
     pub fn refuseUnansweredApprovals(self: *Runtime) usize {
@@ -1609,7 +1609,7 @@ pub const Runtime = struct {
     /// parent's next report or notice.
     const UserDrop = struct { child_id: []u8, count: usize, closed: bool = false };
 
-    /// fx is quitting: the works its quit cancels say so in their reports.
+    /// tx is quitting: the works its quit cancels say so in their reports.
     /// Call before the quit stops any of this host's children.
     pub fn noteQuitting(self: *Runtime) void {
         self.managed.noteQuitting();
@@ -1928,7 +1928,7 @@ pub const Runtime = struct {
     /// Posts the reports `session`'s log still owes its owner, oldest first,
     /// as each would have been posted when its work ended: a restart, or an
     /// exit, left them untaken. First it tells the user of each child the
-    /// log lists that this fx can't read (`tellUnread`). Once per open of
+    /// log lists that this tx can't read (`tellUnread`). Once per open of
     /// the session. Call it after the report sink is in place.
     pub fn resumeReports(self: *Runtime, parent: *session_adapter.Session) void {
         self.tellUnread(parent);
@@ -1950,11 +1950,11 @@ pub const Runtime = struct {
     }
 
     /// Tells the user of the children the registry's first load left out
-    /// because this fx can't read their saved lines (`child_state.Unread`),
+    /// because this tx can't read their saved lines (`child_state.Unread`),
     /// each by name in at most `max_unread_notices` lines (`namedUnreadCount`),
     /// through the session store's notice, as an open tells what a v1
     /// conversion left out (D61): the terminal shows it as a session notice
-    /// and `fx ask` writes it to stderr. A host with no notice only traces
+    /// and `tx ask` writes it to stderr. A host with no notice only traces
     /// it. No model hears it, so an open starts no turn, and the parent's
     /// next turn goes on with every other child.
     fn tellUnread(self: *Runtime, parent: *session_adapter.Session) void {
@@ -2002,7 +2002,7 @@ pub const Runtime = struct {
 
     /// Posts `end`'s report. With no `work_id` and no start failure it is the
     /// notice that the user's stop or close dropped `dropped` messages. With a
-    /// start failure and no `work_id` it is the report of messages fx lost and
+    /// start failure and no `work_id` it is the report of messages tx lost and
     /// cannot name. True when the sink took it.
     fn postReportWith(self: *Runtime, end: managed_owner.WorkEnd, dropped: Dropped) bool {
         const sink = self.report_sink orelse {
@@ -2112,7 +2112,7 @@ pub const Runtime = struct {
             .lost => return lost_result,
             .failed => try formatFailedResult(a, if (end.failure) |*failure| failure.view() else null, text),
             .cancelled => try withPartial(a, cancelledSentence(end.end.cause), text),
-            .interrupted => try withPartial(a, "fx stopped before it finished.", text),
+            .interrupted => try withPartial(a, "tx stopped before it finished.", text),
         };
         // Work that ended early says what it already changed, so its parent
         // neither redoes it nor misses it. The list is extra: without it the
@@ -2304,7 +2304,7 @@ pub const Runtime = struct {
     ) ![]u8 {
         const suffix = try session_store.generateSessionId(self.alloc);
         defer self.alloc.free(suffix);
-        const work_id = try alloc.print("{s}:{s}", .{ if (started_by == .user) "fxuser" else "fxwake", suffix });
+        const work_id = try alloc.print("{s}:{s}", .{ if (started_by == .user) "txuser" else "txwake", suffix });
         errdefer alloc.free(work_id);
         var work: TurnWork = .{
             .child_id = try self.alloc.dupe(u8, child_id),
@@ -2694,7 +2694,7 @@ pub const Runtime = struct {
                 .interrupted => "interrupted",
                 .finished => "finished",
                 .idle => "idle",
-                .refusing => "refuses messages until fx restarts",
+                .refusing => "refuses messages until tx restarts",
             };
         }
 
@@ -2721,7 +2721,7 @@ pub const Runtime = struct {
     /// reports as waiting, not working. In the app a child's request waits on
     /// its own agent's worker and the registry says nothing of it, so this
     /// reads the workers: the owner's, for the parent's works, and those of
-    /// the turns the user started on a child's screen. (ACP and `fx ask` keep
+    /// the turns the user started on a child's screen. (ACP and `tx ask` keep
     /// the approval in the registry as `.awaiting_approval`.) Call it under
     /// `admission_mutex` and before taking the state-store lock
     /// (`managed_owner.Owner.userWaits`). The result is in `alloc`, which
@@ -3033,7 +3033,7 @@ pub const Runtime = struct {
                     return self.encodeManaged(alloc, .{
                         .ok = false,
                         .error_code = "approval_not_answered",
-                        .result = try a.print("fx could not answer {s}'s approval request: {s}. Call status, then try again.", .{ agent, @errorName(other) }),
+                        .result = try a.print("tx could not answer {s}'s approval request: {s}. Call status, then try again.", .{ agent, @errorName(other) }),
                     });
                 },
             };
@@ -3047,7 +3047,7 @@ pub const Runtime = struct {
             const text = if (denial) |why|
                 try a.print("Refused {s}'s request: {s}. Your permissions did not allow it: {s}", .{ agent, label, why })
             else
-                try a.print("Refused {s}'s request: {s}. fx cannot check it against your permissions here.", .{ agent, label });
+                try a.print("Refused {s}'s request: {s}. tx cannot check it against your permissions here.", .{ agent, label });
             return self.encodeManaged(alloc, .{ .ok = true, .result = text });
         }
         const resolution = self.approvals.resolve(
@@ -3071,7 +3071,7 @@ pub const Runtime = struct {
                 return self.encodeManaged(alloc, .{
                     .ok = false,
                     .error_code = "approval_not_answered",
-                    .result = try a.print("fx could not answer {s}'s approval request: {s}. Call status, then try again.", .{ agent, @errorName(other) }),
+                    .result = try a.print("tx could not answer {s}'s approval request: {s}. Call status, then try again.", .{ agent, @errorName(other) }),
                 });
             },
         };
@@ -3634,7 +3634,7 @@ pub const Runtime = struct {
         const action = stored[0..live_metrics.storeLabel(&stored, label)];
         var buffer: [live_metrics.max_label_bytes + 384]u8 = undefined;
         var writer = std.Io.Writer.fixed(&buffer);
-        writer.print("fx: I wait for your approval to run: {s}. Answer with the subagent tool, action \"approve\" or \"deny\" and agent \"{s}\"; deny's message tells me why. Ask the user first only when the action is risky or you cannot judge it.", .{ action, name }) catch {
+        writer.print("tx: I wait for your approval to run: {s}. Answer with the subagent tool, action \"approve\" or \"deny\" and agent \"{s}\"; deny's message tells me why. Ask the user first only when the action is risky or you cannot judge it.", .{ action, name }) catch {
             debug_trace.eventf("mailbox", "approval_note_dropped", .{}, "child={s} reason=too_long", .{child_id});
             return false;
         };
@@ -3718,9 +3718,9 @@ pub const Runtime = struct {
         rejected: model_contract.Result,
     };
 
-    /// Loads the profile a new child asks for, from the fx home and the
+    /// Loads the profile a new child asks for, from the tx home and the
     /// session's workspace root (`cache_roots`, the profile cache's), as
-    /// `fx --profile` does in the directory it runs in. The result and any
+    /// `tx --profile` does in the directory it runs in. The result and any
     /// message belong to `arena`.
     fn loadChildProfile(arena: Allocator, cache_roots: authority.ProfileCache.LoadRoots, name: []const u8) !ChildProfile {
         const roots = try profiles.Roots.init(arena, cache_roots.home, cache_roots.workspace_root);
@@ -3915,7 +3915,7 @@ pub const Runtime = struct {
         return admitted;
     }
 
-    /// Whether fx waits to restart for an upgrade. A wasm host never restarts
+    /// Whether tx waits to restart for an upgrade. A wasm host never restarts
     /// itself.
     fn restartWaits(self: *const Runtime) bool {
         const ask = self.child_runner.restart_waits_fn orelse return false;
@@ -3993,10 +3993,10 @@ pub const Runtime = struct {
         switch (request) {
             .wait, .status, .stop, .close, .approve, .deny => unreachable,
             .message => |message| {
-                // While fx waits to restart, no subagent takes a message: a
+                // While tx waits to restart, no subagent takes a message: a
                 // new or unopened one would open a worker no one asked to
                 // stop, and a waiting message or a new work would not start
-                // before fx exits, with nothing to carry it across.
+                // before tx exits, with nothing to carry it across.
                 if (self.restartWaits()) {
                     const existing = if (registry.findPersistent(message.agent)) |child| child.id else null;
                     debug_trace.logf(
@@ -4074,7 +4074,7 @@ pub const Runtime = struct {
                     },
                     else => return err,
                 };
-                // Without one named it runs in fx's own main, which sets
+                // Without one named it runs in tx's own main, which sets
                 // nothing, so it has what its parent has.
                 try registry.setProfile(alloc, child_id, request.override().profile orelse profiles.main_name);
                 if (started_with) |started| if (request.override().profile) |name| try recordStartedWith(alloc, &registry, child_id, name, started);
@@ -4203,7 +4203,7 @@ fn operationIdAlloc(
     var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(invocation_id, &digest, .{});
     const hex = std.fmt.bytesToHex(digest, .lower);
-    return alloc.print("fxop:2:m:{d}:{s}", .{ epoch, &hex });
+    return alloc.print("txop:2:m:{d}:{s}", .{ epoch, &hex });
 }
 
 /// Why a held fixture run ended without its release or its cancel.
@@ -4346,12 +4346,12 @@ const MailboxFixture = struct {
     /// While set, the first run fails once released.
     fail_first: bool = false,
     /// While set, a hosted run's turn begins and the child's worker then
-    /// refuses its message, as the app's does once fx waits to restart for
+    /// refuses its message, as the app's does once tx waits to restart for
     /// an upgrade (`startPost`, `src/core/app/app_agents_runtime.zig`).
     refuses_for_restart: bool = false,
     /// With `refuses_for_restart`, the refusal reaches the slot only once the
     /// quit's teardown has set its cancel and cancelled the turn on the
-    /// child's worker, as when fx's quit begins after the main loop refused
+    /// child's worker, as when tx's quit begins after the main loop refused
     /// the run and before its slot thread saw it. `refusing` is set when a
     /// run starts to wait so, and `refused_after_cancel` once the refusal
     /// went back with the cancel set.
@@ -4359,7 +4359,7 @@ const MailboxFixture = struct {
     refusing: std.Io.Event = .unset,
     refused_after_cancel: std.atomic.Value(bool) = .init(false),
     /// While set, a hosted run's start fails after its turn took the work's
-    /// messages, for a cause other than fx's restart, as the app's does when
+    /// messages, for a cause other than tx's restart, as the app's does when
     /// the child's session does not attach (`startPost`,
     /// `src/core/app/app_agents_runtime.zig`). `start_failing` is set once a
     /// run fails so. The failure reaches the slot only when the test nudges
@@ -4379,7 +4379,7 @@ const MailboxFixture = struct {
     /// What each run waits on the user for, through its worker, before it
     /// goes on: a permission request or a question, as a child's tool call
     /// does in the app, or a request to its parent through the turn's own
-    /// prompter, as a child's tool call does in fx ask and ACP.
+    /// prompter, as a child's tool call does in tx ask and ACP.
     asks: enum { nothing, permission, question, parent_approval } = .nothing,
     /// Set once a `parent_approval` request is answered.
     approval_answered: std.Io.Event = .unset,
@@ -4427,7 +4427,7 @@ const MailboxFixture = struct {
     ends: std.ArrayList(child_state.EndFacts) = .empty,
     /// Whether each report said its subagent is idle, in the same order.
     idles: std.ArrayList(bool) = .empty,
-    /// When set, each report is also posted to this worker, as `fx ask`'s sink does.
+    /// When set, each report is also posted to this worker, as `tx ask`'s sink does.
     worker: ?*worker_runtime.WorkerRuntime = null,
 
     fn deinit(self: *MailboxFixture) void {
@@ -4648,14 +4648,14 @@ fn callToolResult(runtime: *Runtime, arena: Allocator, input: model_contract.Req
 }
 
 /// What a `wait` that a nudge ended returns: a subagent's turn ended without
-/// a report, or fx asked the caller's turn to stop for an upgrade's restart,
+/// a report, or tx asked the caller's turn to stop for an upgrade's restart,
 /// which the subagents pause for too (`WorkerRuntime.requestYield`). A prompt
-/// sent before fx exits puts that restart off and the turn goes on with this
+/// sent before tx exits puts that restart off and the turn goes on with this
 /// result, so it never says the restart is under way (`tests/e2e/tui-resume.test.ts`
-/// "upgrade ctrl-g put off by a prompt does not tell the waiting model that fx is restarting").
+/// "upgrade ctrl-g put off by a prompt does not tell the waiting model that tx is restarting").
 fn nudgedWaitResult(restarting: bool) []const u8 {
     return if (restarting)
-        "An upgrade restart ended this wait early. If fx restarts now, subagents pause and resume after it; if the restart is put off, they keep working. Their reports still arrive either way; wait again to read them."
+        "An upgrade restart ended this wait early. If tx restarts now, subagents pause and resume after it; if the restart is put off, they keep working. Their reports still arrive either way; wait again to read them."
     else
         "A subagent's turn ended without a report. Call status to see where things stand, or wait again.";
 }
@@ -5281,7 +5281,7 @@ fn formatFailedResult(alloc: Allocator, failure: ?[]const u8, partial: ?[]const 
 
 /// How often a message that waits for a starting work's turn asks again.
 /// How often a message waiting for its child's start looks again at main's
-/// cancel and at fx's wait to restart, which send no signal.
+/// cancel and at tx's wait to restart, which send no signal.
 const start_wait_recheck_ms = 50;
 
 /// A continuation work saved at the open whose slot has not started
@@ -5311,7 +5311,7 @@ const Closing = struct {
 };
 
 /// What names a close's work in the log; the child's id follows.
-const close_work_prefix = "fxclose:";
+const close_work_prefix = "txclose:";
 
 const StartWait = struct {
     child_id: []const u8,
@@ -5336,11 +5336,11 @@ const start_failed_result_bytes = 512 + domain.max_agent_name_bytes;
 /// words here is named as it is.
 fn startCauseText(name: []const u8) []const u8 {
     const causes = [_]struct { []const u8, []const u8 }{
-        .{ @errorName(error.ThreadSpawnFailed), "fx could not start a thread for it" },
-        .{ @errorName(error.OutOfMemory), "fx ran out of memory" },
-        .{ @errorName(error.OwnerClosed), "fx is closing" },
+        .{ @errorName(error.ThreadSpawnFailed), "tx could not start a thread for it" },
+        .{ @errorName(error.OutOfMemory), "tx ran out of memory" },
+        .{ @errorName(error.OwnerClosed), "tx is closing" },
         .{ @errorName(error.ChildBusy), "its record still holds an earlier work" },
-        .{ @errorName(error.ReceiverRestarting), "fx is restarting for an upgrade" },
+        .{ @errorName(error.ReceiverRestarting), "tx is restarting for an upgrade" },
     };
     for (causes) |cause| if (std.mem.eql(u8, name, cause[0])) return cause[1];
     return name;
@@ -5362,15 +5362,15 @@ fn startFailedResult(buf: []u8, agent: []const u8, cause: []const u8) []const u8
 
 /// What `startFailedStuckResult` says when its buffer is too small for the
 /// names in it.
-const start_failed_stuck_fallback = "The subagent did not start, and your message did not run. It refuses messages until fx restarts, and a close of it cannot be saved either. Send the work to a subagent with another name, and tell the user that the subagent needs an fx restart.";
+const start_failed_stuck_fallback = "The subagent did not start, and your message did not run. It refuses messages until tx restarts, and a close of it cannot be saved either. Send the work to a subagent with another name, and tell the user that the subagent needs a tx restart.";
 
 /// `message`'s answer when the slot could not start the work and its end
 /// could not be recorded: the registry keeps the work running with no slot, so
-/// the subagent refuses messages until fx restarts, and a close of it cannot
+/// the subagent refuses messages until tx restarts, and a close of it cannot
 /// be saved either. It names what main can do: the work goes to a subagent
-/// with another name, and only the user can restart fx.
+/// with another name, and only the user can restart tx.
 fn startFailedStuckResult(buf: []u8, agent: []const u8, cause: []const u8) []const u8 {
-    return std.mem.print(buf, "{s} did not start: {s}. Your message did not run, and fx could not reset {s}: it refuses messages until fx restarts, and a close of it cannot be saved either. Send the work to a subagent with another name, and tell the user that {s} needs an fx restart.", .{ agent, cause, agent, agent }) catch start_failed_stuck_fallback;
+    return std.mem.print(buf, "{s} did not start: {s}. Your message did not run, and tx could not reset {s}: it refuses messages until tx restarts, and a close of it cannot be saved either. Send the work to a subagent with another name, and tell the user that {s} needs a tx restart.", .{ agent, cause, agent, agent }) catch start_failed_stuck_fallback;
 }
 
 /// A report's text for a work whose slot could not start: its messages never
@@ -5394,7 +5394,7 @@ fn startFailedReport(a: Allocator, cause: []const u8, messages: usize, held: boo
     return a.print("The subagent could not start the work your message made: {s}. It never ran. Send the message again if it is still needed.", .{cause});
 }
 
-/// A failed start's report when fx cannot build `startFailedReport`'s text: it
+/// A failed start's report when tx cannot build `startFailedReport`'s text: it
 /// names no cause and no count, and is true for any of them.
 const start_failed_report_fallback = "The subagent could not start the work you sent it. It never ran. Call status before you send it again.";
 
@@ -5413,15 +5413,15 @@ fn namedUnreadCount(count: usize) usize {
 /// Pure: what the user is told of the `count` children an open left out past
 /// the ones it names (`namedUnreadCount`). `alloc` owns the result.
 fn unreadRestNotice(alloc: Allocator, count: usize) Allocator.Error![]u8 {
-    return alloc.print("fx can't read what this session's log saved for {d} more of its subagents, so it left them out too. Their own logs are still saved.", .{count});
+    return alloc.print("tx can't read what this session's log saved for {d} more of its subagents, so it left them out too. Their own logs are still saved.", .{count});
 }
 
 /// Pure: what the user is told of `child`, which the registry left out
 /// (`Runtime.tellUnread`). It names the child, so a later child of the same
 /// name is not the one it speaks of. `alloc` owns the result.
 fn unreadNotice(alloc: Allocator, child: child_state.Unread) Allocator.Error![]u8 {
-    if (child.agent) |name| return alloc.print("fx can't read what this session's log saved for its subagent {s} ({s}), so it left that subagent out. That subagent's own log is still saved.", .{ name, child.id });
-    return alloc.print("fx can't read what this session's log saved for one of its subagents ({s}), so it left that subagent out. That subagent's own log is still saved.", .{child.id});
+    if (child.agent) |name| return alloc.print("tx can't read what this session's log saved for its subagent {s} ({s}), so it left that subagent out. That subagent's own log is still saved.", .{ name, child.id });
+    return alloc.print("tx can't read what this session's log saved for one of its subagents ({s}), so it left that subagent out. That subagent's own log is still saved.", .{child.id});
 }
 
 /// What decides whether a child is idle once its work's report goes
@@ -5548,7 +5548,7 @@ fn cancelledSentence(cause: ?child_state.Cause) []const u8 {
     const known = cause orelse return "Its turn was cancelled before it finished.";
     return switch (known) {
         .user_stop => "The user stopped its turn before it finished.",
-        .fx_quit => "fx quit before it finished.",
+        .tx_quit => "tx quit before it finished.",
         .user_close => "The user closed it before it finished. A later message to its name starts a new one.",
     };
 }
@@ -5560,7 +5560,7 @@ fn withPartial(a: Allocator, note: []const u8, partial: ?[]const u8) ![]const u8
 }
 
 /// A crash lost the work before the child started it (D33).
-const lost_result = "fx stopped before this message reached the subagent, so it never ran. Send it again if it is still needed.";
+const lost_result = "tx stopped before this message reached the subagent, so it never ran. Send it again if it is still needed.";
 
 fn managedAdmissionReady(
     alloc: Allocator,
@@ -5673,7 +5673,7 @@ fn writeModelOverrideFailureMessage(
                 if (index > 0) try writer.writeAll(", ");
                 try writer.writeAll(candidate);
             }
-            try writer.writeAll(". Retry with an exact catalog model ID from `fx models ls --json`.");
+            try writer.writeAll(". Retry with an exact catalog model ID from `tx models ls --json`.");
         },
         .unknown => {
             try writer.print("unknown model override '{s}'", .{raw_model});
@@ -5687,7 +5687,7 @@ fn writeModelOverrideFailureMessage(
             } else {
                 try writer.writeAll("; no catalog model names match it.");
             }
-            try writer.writeAll(" Run `fx models ls --json` to list the exact IDs, or omit model to inherit the parent's model.");
+            try writer.writeAll(" Run `tx models ls --json` to list the exact IDs, or omit model to inherit the parent's model.");
         },
     }
 }
@@ -6604,15 +6604,15 @@ const needs_user_tail = "Only the user can continue it from their view, so tell 
 /// fixed `reason` of the kind. It carries no question, field value or URL.
 pub fn waitingNoteText(alloc: Allocator, reason: []const u8, resend: bool) ![]u8 {
     if (resend) {
-        return alloc.print("fx: my last request failed and waits for a follow-up ({s}). A message from you sends it again.", .{reason});
+        return alloc.print("tx: my last request failed and waits for a follow-up ({s}). A message from you sends it again.", .{reason});
     }
-    return alloc.print("fx: my last request failed and waits for the user ({s}). {s}", .{ reason, needs_user_tail });
+    return alloc.print("tx: my last request failed and waits for the user ({s}). {s}", .{ reason, needs_user_tail });
 }
 
 /// The note for an item that needs the person without a failed request, such
 /// as an MCP server's question. `reason` names the kind only.
 pub fn needsUserNoteText(alloc: Allocator, reason: []const u8) ![]u8 {
-    return alloc.print("fx: I wait for you ({s}). {s}", .{ reason, needs_user_tail });
+    return alloc.print("tx: I wait for you ({s}). {s}", .{ reason, needs_user_tail });
 }
 
 const SingleShotFailAllocator = struct {

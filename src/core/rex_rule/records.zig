@@ -1,5 +1,5 @@
 //! Reads Rex's answer to `rex block call -b $REX_BLOCK program_resume_records`
-//! and returns the state of fx's own record in it. The answer is outside bytes,
+//! and returns the state of tx's own record in it. The answer is outside bytes,
 //! so every shape is checked before use, and a wrong shape is `.other`.
 //! It imports only `std` and `plan.zig`.
 

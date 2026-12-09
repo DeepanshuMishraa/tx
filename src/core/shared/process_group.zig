@@ -1,37 +1,37 @@
-//! The one door every child fx starts goes through (`spawn`, `runChild`,
-//! `run`), and the one list of the children fx has not reaped yet and of
+//! The one door every child tx starts goes through (`spawn`, `runChild`,
+//! `run`), and the one list of the children tx has not reaped yet and of
 //! its connections to the shared MCP owner.
 //!
 //! Each entry is listed with its owner and with how it stops, until its
 //! caller reaps the child, or closes the connection, and calls `release`:
 //! - `group`: a child that leads a process group of its own is killed with
-//!   its group; `process`: one in another's group, fx's own included, is
+//!   its group; `process`: one in another's group, tx's own included, is
 //!   killed alone, never by group;
 //! - `supervisor`: a command's foreground supervisor gets its force request
 //!   and stops the command's whole tree itself;
 //! - `terminal`: a terminal's launcher is never signalled. Its terminal stops
 //!   by its own stop (hang-up, grace, kill, record marked lost), which the
 //!   terminal client registers (`setTerminalStop`), and only then is the
-//!   launcher reaped. When fx dies, the launcher's watchdog kills the shell's
-//!   group as fx's end closes its pipe;
+//!   launcher reaped. When tx dies, the launcher's watchdog kills the shell's
+//!   group as tx's end closes its pipe;
 //! - `connection`: a connection to the shared MCP owner is shut down, so the
-//!   owner stops the servers only this fx held.
+//!   owner stops the servers only this tx held.
 //!
 //! The owner is the hooks runtime that started a hook, or 0 for a child that
-//! belongs to fx itself. A cancel stops only what the turns own
-//! (`killTurnChildren`), and leaves fx's own children to fx's exit. A close,
+//! belongs to tx itself. A cancel stops only what the turns own
+//! (`killTurnChildren`), and leaves tx's own children to tx's exit. A close,
 //! the end of the client's input, and the window's hang-up while no turn
 //! runs stop every entry, each by how it stops, in the same one pass
-//! (`stopEvery`). A handler that ends fx in signal context stops every child
+//! (`stopEvery`). A handler that ends tx in signal context stops every child
 //! it can by signal (`killLive`) (`tests/tla/recovery/HeadlessClose.tla`
 //! CloseStop, StopsByKind, CancelScope).
 //!
-//! A start takes its slot in one step with the check that fx's end began
+//! A start takes its slot in one step with the check that tx's end began
 //! (`stopEvery`, `stopAll`): once it began, no start spawns. From a close's
-//! save on, a start holds on the close's latch until the closer ends fx. A
+//! save on, a start holds on the close's latch until the closer ends tx. A
 //! stop first waits for the starts that took a slot to list their child
 //! (`HeadlessClose.tla` NoStepAfterClose, ChildrenStopped). A child listed
-//! after the save is stopped at once. A child that must outlive fx, the
+//! after the save is stopped at once. A child that must outlive tx, the
 //! shared MCP owner and the MCP stop helper, starts through
 //! `spawnOutliving`: it holds and is refused the same way, and is not
 //! listed. scripts/check-process-door-boundary.sh refuses a start anywhere
@@ -39,17 +39,17 @@
 //!
 //! `run` runs a child the way `std.process.run` does, but in a process group
 //! of its own, so nothing the child starts outlives the run: when the run
-//! ends, after the child exits, a time limit, a cancel, or an error, fx kills
-//! whatever is left in the group, as `fx doctor` does with its checks.
+//! ends, after the child exits, a time limit, a cancel, or an error, tx kills
+//! whatever is left in the group, as `tx doctor` does with its checks.
 //!
-//! The group also keeps the terminal's signals from the child, so fx kills
+//! The group also keeps the terminal's signals from the child, so tx kills
 //! the group itself when an ending signal (SIGINT, SIGTERM, or SIGHUP) ends
-//! fx. While a run is in flight, such a signal that is at its default goes to
-//! `forwardSignal`, which kills every listed group, and fx then ends by the
+//! tx. While a run is in flight, such a signal that is at its default goes to
+//! `forwardSignal`, which kills every listed group, and tx then ends by the
 //! signal as soon as no run is in flight. Code that handles one of these
 //! signals itself stops first (`stopEvery`, `stopAll`, or `killLive` in
-//! signal context) before it ends fx or puts the signal's default back, and
-//! so does fx's normal exit. A signal fx was started to ignore
+//! signal context) before it ends tx or puts the signal's default back, and
+//! so does tx's normal exit. A signal tx was started to ignore
 //! stays ignored. `tests/tla/process_group/ProcessGroup.tla` models this.
 
 const std = @import("std");
@@ -57,7 +57,7 @@ const builtin = @import("builtin");
 const debug_trace = @import("debug_trace.zig");
 const close_latch = @import("close_latch.zig");
 
-/// The `std.process.RunOptions` fields that fx's callers set.
+/// The `std.process.RunOptions` fields that tx's callers set.
 pub const Options = struct {
     argv: []const []const u8,
     cwd: std.process.Child.Cwd = .inherit,
@@ -69,7 +69,7 @@ pub const Options = struct {
 };
 
 /// Like `std.process.run`: the caller owns the result's `stdout` and `stderr`.
-/// Fails with `error.Canceled`, and starts no child, once fx is ending.
+/// Fails with `error.Canceled`, and starts no child, once tx is ending.
 pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) std.process.RunError!std.process.RunResult {
     const deadline = options.timeout.toDeadline(io);
     try enter(io);
@@ -140,8 +140,8 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) std.process.Run
 
 /// How a listed entry stops, fixed when it is listed.
 pub const Stop = enum(u3) {
-    /// It runs in fx's own process group, or in another's: only its pid is
-    /// killed, so a signal never reaches fx's own group.
+    /// It runs in tx's own process group, or in another's: only its pid is
+    /// killed, so a signal never reaches tx's own group.
     process = 1,
     /// It leads a process group of its own (spawned with `pgid = 0`): its
     /// whole group is killed.
@@ -154,17 +154,17 @@ pub const Stop = enum(u3) {
     /// A terminal's launcher. It leads the terminal's session, and the shell
     /// runs in a group of its own, so killing the launcher would lose the
     /// terminal and leave its command running: its terminal stops by its own
-    /// stop (`setTerminalStop`), and no signal from fx reaches it.
+    /// stop (`setTerminalStop`), and no signal from tx reaches it.
     terminal = 4,
     /// A connection to the shared MCP owner, by its descriptor: it is shut
-    /// down. In signal context nothing is done, since fx's end closes it.
+    /// down. In signal context nothing is done, since tx's end closes it.
     connection = 5,
 };
 
 /// The signal a foreground supervisor takes as its force request.
 pub const supervisor_stop_signal = std.posix.SIG.USR1;
 
-/// Who started a child, for `killOwned`: a hooks runtime, or 0 for fx itself.
+/// Who started a child, for `killOwned`: a hooks runtime, or 0 for tx itself.
 pub const Owner = u32;
 
 /// Owners fit the list's entries, which keep 28 bits for them.
@@ -196,14 +196,14 @@ pub const Spawned = struct {
 };
 
 pub const SpawnError = std.process.SpawnError || error{
-    /// Every entry of the list is taken, so the child does not start: fx
+    /// Every entry of the list is taken, so the child does not start: tx
     /// starts no child it could not stop.
     TooManyChildren,
 };
 
 /// Starts a child, as `std.process.spawn` does with `options`, and lists it
 /// until the caller reaps it and calls `release`. From a close's save on,
-/// the calling thread holds here until the closer ends fx, and once fx's end
+/// the calling thread holds here until the closer ends tx, and once tx's end
 /// began it fails with `error.Canceled` and spawns nothing. A child listed
 /// after the save, or once a signal's stop began, is stopped at once; its
 /// caller reaps it as any other.
@@ -242,8 +242,8 @@ fn spawnListed(io: std.Io, options: std.process.SpawnOptions, how: How) SpawnErr
 }
 
 /// Takes a start's place in the door's word, in one step with the check
-/// that fx's end began (`stopAll`), so a start after it spawns nothing. From
-/// a close's save on it holds instead, until the closer ends fx: a start
+/// that tx's end began (`stopAll`), so a start after it spawns nothing. From
+/// a close's save on it holds instead, until the closer ends tx: a start
 /// that took its place before the save sees the latch after it and leaves,
 /// or the closer's pass sees the start and waits for it to list its child
 /// (`HeadlessClose.tla` reserve_then_check, wait_skips_reserved).
@@ -257,7 +257,7 @@ fn takeStart() error{Canceled}!void {
         }
         if (!close_latch.isClosing()) return;
         // The save came between the hold and the place: hold now. Outside
-        // tests the hold lasts until fx ends.
+        // tests the hold lasts until tx ends.
         endStart();
     }
 }
@@ -277,16 +277,16 @@ pub fn release(slot: Slot) void {
     _ = entries[slot.index].cmpxchgStrong(slot.value, 0, .seq_cst, .seq_cst);
 }
 
-/// Why a child that `spawnOutliving` starts must outlive fx.
+/// Why a child that `spawnOutliving` starts must outlive tx.
 pub const Outlives = enum {
-    /// The shared MCP owner serves every fx on the profile; it stops the
+    /// The shared MCP owner serves every tx on the profile; it stops the
     /// servers only a session held when that session's connection ends.
     mcp_owner,
-    /// The MCP stop helper stops the servers that are left once fx is gone.
+    /// The MCP stop helper stops the servers that are left once tx is gone.
     mcp_stop_helper,
 };
 
-/// Starts a child that must outlive fx, as `std.process.spawn` does. It
+/// Starts a child that must outlive tx, as `std.process.spawn` does. It
 /// holds from a close's save as `spawn` does, and is not listed, so no stop
 /// reaches it.
 pub fn spawnOutliving(io: std.Io, options: std.process.SpawnOptions, why: Outlives) std.process.SpawnError!std.process.Child {
@@ -348,10 +348,10 @@ pub fn runChild(gpa: std.mem.Allocator, io: std.Io, options: std.process.RunOpti
     return .{ .stdout = stdout_slice, .stderr = stderr_slice, .term = term };
 }
 
-/// Stops every listed child that a signal stops: for a handler that ends fx
+/// Stops every listed child that a signal stops: for a handler that ends tx
 /// in signal context, where `stopEvery` cannot wait. A terminal is left to
-/// its launcher's watchdog, which kills the shell's group once fx's end
-/// closes its pipe, and a connection closes with fx. Async-signal-safe:
+/// its launcher's watchdog, which kills the shell's group once tx's end
+/// closes its pipe, and a connection closes with tx. Async-signal-safe:
 /// atomic loads and kill(2).
 pub fn killLive() void {
     for (&entries) |*entry| stopEntry(entry.load(.seq_cst));
@@ -368,8 +368,8 @@ pub fn killOwned(owner: Owner) void {
 }
 
 /// For a cancel: stops the listed children the turns own, the hooks their
-/// runtimes started, and none that belongs to fx itself, such as a terminal
-/// or a server, which fx's exit ends by its own stop
+/// runtimes started, and none that belongs to tx itself, such as a terminal
+/// or a server, which tx's exit ends by its own stop
 /// (`tests/tla/recovery/HeadlessClose.tla` CancelScope). Signal-safe as
 /// `killLive`.
 pub fn killTurnChildren() void {
@@ -388,7 +388,7 @@ pub fn hasRoom() bool {
     return false;
 }
 
-/// Every stop of fx's children before fx gives back its terminal and its
+/// Every stop of tx's children before tx gives back its terminal and its
 /// signals: a close after its save, the end of the client's input (through
 /// the closer), and the window's hang-up while no turn runs. In one pass it
 /// closes the door, so no start spawns from here on, a SessionEnd hook of
@@ -398,7 +398,7 @@ pub fn hasRoom() bool {
 /// terminals stop by their own stop; then waits for every child to be
 /// released, which its caller does once it reaped it, and for the runs in
 /// flight to leave. All the waits share `wait_ms`. Returns how much of what
-/// it waits for (`liveCount`) was left at the bound; fx ends anyway
+/// it waits for (`liveCount`) was left at the bound; tx ends anyway
 /// (`HeadlessClose.tla` CloseStop, StopsByKind, ChildrenStopped,
 /// `ProcessGroup.tla` HangupStop). Not for signal context.
 pub fn stopEvery(wait_ms: u32) usize {
@@ -422,7 +422,7 @@ pub fn stopEvery(wait_ms: u32) usize {
 /// supervisor ends the command's whole tree within it.
 pub const stop_every_wait_ms: u32 = 2_000;
 
-/// The terminal client's stop of every terminal fx runs, which `stopEvery`
+/// The terminal client's stop of every terminal tx runs, which `stopEvery`
 /// calls. A terminal's launcher is listed as `Stop.terminal`.
 pub fn setTerminalStop(stop: *const fn () void) void {
     terminal_stop.store(stop, .release);
@@ -430,7 +430,7 @@ pub fn setTerminalStop(stop: *const fn () void) void {
 
 /// What a stop waits for: the children still listed, a start's slot
 /// included, the starts in flight, and the runs in flight, which leave once
-/// they killed their group. Connections end with fx and are not waited for.
+/// they killed their group. Connections end with tx and are not waited for.
 fn liveCount() usize {
     var count: usize = startsInFlight() + in_flight.load(.seq_cst);
     for (&entries) |*entry| {
@@ -442,14 +442,14 @@ fn liveCount() usize {
 }
 
 fn pause() void {
-    // A plain nanosleep: fx's normal exit stops from atexit, when its
+    // A plain nanosleep: tx's normal exit stops from atexit, when its
     // `std.Io` may be gone.
     const time: std.c.timespec = .{ .sec = 0, .nsec = stop_poll_ms * std.time.ns_per_ms };
     _ = std.c.nanosleep(&time, null);
 }
 
-/// Takes a connection's place before fx connects to the shared MCP owner:
-/// it holds from a close's save and is refused once fx's end began, as a
+/// Takes a connection's place before tx connects to the shared MCP owner:
+/// it holds from a close's save and is refused once tx's end began, as a
 /// child's start is. On success the caller lists the connection
 /// (`listConnection`) or gives the place back (`abandonConnection`).
 pub fn beginConnection() error{Canceled}!void {
@@ -460,9 +460,9 @@ pub fn abandonConnection() void {
     endStart();
 }
 
-/// Lists a connection fx opened to the shared MCP owner until the caller
+/// Lists a connection tx opened to the shared MCP owner until the caller
 /// releases it (`releaseConnection`), before it closes the descriptor. One
-/// listed after a close's save, or once fx's end began, is shut down at
+/// listed after a close's save, or once tx's end began, is shut down at
 /// once: the close's pass may have passed it. Null when every entry is
 /// taken; the caller then closes the connection.
 pub fn listConnection(fd: std.posix.fd_t) ?Slot {
@@ -517,8 +517,8 @@ fn unlockConnections() void {
     connection_lock.store(false, .release);
 }
 
-/// For code that ends fx because of an ending signal it handles itself, and
-/// for fx's normal exit: no run starts any more, every listed child is
+/// For code that ends tx because of an ending signal it handles itself, and
+/// for tx's normal exit: no run starts any more, every listed child is
 /// stopped, and it waits up to `stop_wait_ms` for the runs in flight to
 /// leave, which they do once their child is gone (`ProcessGroup.tla`
 /// `OwnerStop`, `OwnerEnd`). Not for signal context, since it waits.
@@ -543,11 +543,11 @@ pub fn resetStopForTest() void {
 const stop_wait_ms = 500;
 const stop_poll_ms = 5;
 
-/// The ending signals fx passes on to the groups of its runs, as doctor does.
+/// The ending signals tx passes on to the groups of its runs, as doctor does.
 const ending_signals = [_]std.posix.SIG{ .INT, .TERM, .HUP };
 const SigInt = @typeInfo(std.posix.SIG).@"enum".tag_type;
 
-/// The children fx started and has not released: each entry packs a pid, its
+/// The children tx started and has not released: each entry packs a pid, its
 /// stop, and its owner in one word, so a signal handler never reads one
 /// child's pid with another's stop; 0 is free, and `reserved` holds an entry
 /// for a start that has not spawned yet.
@@ -593,7 +593,7 @@ fn stopBegun() bool {
 
 /// A run enters before its spawn. The first one in takes each ending signal
 /// that is at its default; one ignored or handled elsewhere is left alone
-/// (`ProcessGroup.tla` `IgnoredStaysIgnored`). No run starts once fx is
+/// (`ProcessGroup.tla` `IgnoredStaysIgnored`). No run starts once tx is
 /// ending.
 fn enter(io: std.Io) error{Canceled}!void {
     forward_mutex.lockUncancelable(io);
@@ -617,7 +617,7 @@ fn enter(io: std.Io) error{Canceled}!void {
 
 /// A run leaves after its group is killed. The last one out puts back the
 /// default of each signal the forwarder took and still holds
-/// (`ProcessGroup.tla` `ForeignKept`), then ends fx by the signal the
+/// (`ProcessGroup.tla` `ForeignKept`), then ends tx by the signal the
 /// forwarder took, if any (`Ends`).
 fn leave(io: std.Io) void {
     forward_mutex.lockUncancelable(io);
@@ -636,9 +636,9 @@ fn leave(io: std.Io) void {
 }
 
 /// Takes an ending signal at its default while runs are in flight: kills
-/// every listed group, and ends fx by the signal unless a run is still in
+/// every listed group, and ends tx by the signal unless a run is still in
 /// flight; then the last run to leave does, after it killed its group, so a
-/// child spawned but not yet listed cannot outlive fx (`ProcessGroup.tla`
+/// child spawned but not yet listed cannot outlive tx (`ProcessGroup.tla`
 /// `NoGroupAfterEnd`). Async-signal-safe: atomics, kill(2), sigaction(2),
 /// sigprocmask(2), raise(3), and _exit(2).
 fn forwardSignal(sig: std.posix.SIG) callconv(.c) void {
@@ -647,7 +647,7 @@ fn forwardSignal(sig: std.posix.SIG) callconv(.c) void {
     if (in_flight.load(.seq_cst) == 0) endBySignal(@fromBackingInt(pending.load(.seq_cst)));
 }
 
-/// Ends fx as the signal does at its default.
+/// Ends tx as the signal does at its default.
 fn endBySignal(sig: std.posix.SIG) noreturn {
     const default = actionOf(std.posix.SIG.DFL);
     std.posix.sigaction(sig, &default, null);
@@ -655,7 +655,7 @@ fn endBySignal(sig: std.posix.SIG) noreturn {
     std.posix.sigaddset(&unblock, sig);
     std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &unblock, null);
     _ = std.c.raise(sig);
-    // Reached only when the signal could not end fx: end with the status it
+    // Reached only when the signal could not end tx: end with the status it
     // gives.
     std.c._exit(128 + @as(c_int, @intCast(@backingInt(sig))));
 }
@@ -700,7 +700,7 @@ fn reserve() ?usize {
 /// Stops one listed child by its stop. Signal-safe: kill(2) only. A child
 /// already gone makes kill fail with no such process, which leaves nothing
 /// to do. A group kill reaches only a child that leads its own group, so
-/// never fx's own.
+/// never tx's own.
 fn stopEntry(value: Word) void {
     // With no start, no entry is ever listed.
     if (comptime can_start) stopListed(value);
@@ -713,7 +713,7 @@ fn stopListed(value: Word) void {
         .group => _ = std.c.kill(-pid, std.c.SIG.KILL),
         .process => _ = std.c.kill(pid, std.c.SIG.KILL),
         .supervisor => _ = std.c.kill(pid, supervisor_stop_signal),
-        // Never a signal: the terminal's own stop and fx's end stop these.
+        // Never a signal: the terminal's own stop and tx's end stop these.
         .terminal, .connection => {},
     }
 }

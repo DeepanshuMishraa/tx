@@ -8,7 +8,7 @@ const url_authority = @import("../shared/url_authority.zig");
 const Allocator = std.mem.Allocator;
 
 // Sign in with Vercel supports exactly openid, email, profile and offline_access,
-// and silently filters anything else. fx only needs identity plus a refresh token,
+// and silently filters anything else. tx only needs identity plus a refresh token,
 // so it asks for those two and nothing more. An earlier `use:ai-gateway` entry was
 // never a real scope: it was dropped on every grant and bought nothing.
 pub const default_scope = "openid offline_access";
@@ -133,8 +133,8 @@ pub const TokenTypeHint = enum {
 /// Whether a refresh forced by a 401 for `rejected_token` rotates a saved
 /// login that holds `saved_access_token`, and is `saved_expired` when past
 /// its refresh deadline: only while it still holds the rejected token or is
-/// past that deadline. Otherwise another fx already replaced it, and rotating
-/// again would make the token every other fx holds fail too
+/// past that deadline. Otherwise another tx already replaced it, and rotating
+/// again would make the token every other tx holds fail too
 /// (`tests/tla/auth/SharedLoginRefresh.tla` NoRedundantRotation).
 pub fn rejectedLoginRotates(saved_access_token: []const u8, rejected_token: []const u8, saved_expired: bool) bool {
     return saved_expired or std.mem.eql(u8, saved_access_token, rejected_token);

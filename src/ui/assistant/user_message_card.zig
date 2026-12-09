@@ -30,9 +30,9 @@ const osc8_close = osc8_prefix ++ osc8_terminator;
 // The fill behind a sent message's text, for terminals without truecolor.
 const dark_fill_fallback = "\x1b[48;5;236m";
 const light_fill_fallback = "\x1b[48;5;255m";
-// Without the terminal's background color, fx only guesses its side, so the
+// Without the terminal's background color, tx only guesses its side, so the
 // gray brings its own text color: the text stays readable when the guess is
-// wrong, such as FX_THEME=dark in a light terminal.
+// wrong, such as TX_THEME=dark in a light terminal.
 const guessed_dark_fill = dark_fill_fallback ++ "\x1b[38;5;255m";
 const guessed_light_fill = light_fill_fallback ++ "\x1b[38;5;235m";
 // How far the truecolor fill moves from the terminal's own background:
@@ -76,8 +76,8 @@ const CardStyles = struct {
 
 var styles_mutex: std.Io.Mutex = .init;
 var active_styles: CardStyles = .init(
-    shared_theme.fx_dark.user_card_marker_style,
-    shared_theme.fx_dark.user_card_accent_style,
+    shared_theme.tx_dark.user_card_marker_style,
+    shared_theme.tx_dark.user_card_accent_style,
     dark_fill_fallback,
 );
 

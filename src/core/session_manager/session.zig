@@ -44,13 +44,13 @@ const Options = struct {
     /// The index is rewritten with one line per id past this size, once at
     /// least half its lines are stale.
     index_compact_bytes: u64 = 1 << 20,
-    /// The item types that are messages, such as fx's `user`, `assistant`
+    /// The item types that are messages, such as tx's `user`, `assistant`
     /// and `steering`. A session's `updated_ms` is the time of its newest
     /// item of one of these types (D110). The host names them; the manager
     /// only compares names (D17). Must outlive the manager.
     message_types: []const []const u8 = &.{},
     /// The item types that mark a turn as continuing an earlier one, such
-    /// as fx's `turn_continued`. The list counts the earlier turn and not
+    /// as tx's `turn_continued`. The list counts the earlier turn and not
     /// the turn that continues it (D111). The host names them; the manager
     /// only compares names (D17). Must outlive the manager.
     continuation_types: []const []const u8 = &.{},
@@ -190,7 +190,7 @@ const Phase = union(enum) {
 
 /// The last written seq, which `syncThrough` reads without `mutex` so that
 /// appends go on during an fsync. A 64-bit atomic where the target has one;
-/// on 32-bit targets such as fx's wasm build, a value behind its own brief
+/// on 32-bit targets such as tx's wasm build, a value behind its own brief
 /// lock (never held across an fsync).
 const SeqCell = if (@bitSizeOf(usize) >= 64) struct {
     value: std.atomic.Value(u64) = .init(0),
@@ -427,7 +427,7 @@ pub const Session = struct {
         /// The batch holds the open turn's first message, after a start
         /// that held none, as a prompt too large to inline is written. The
         /// index takes it once, so `-c` credits the host with the message's
-        /// time even if fx dies before the turn ends (D104, D110).
+        /// time even if tx dies before the turn ends (D104, D110).
         first_message: bool,
     };
 
@@ -1164,7 +1164,7 @@ pub const Session = struct {
     }
 };
 
-/// Blobs above this size are refused; the adapter keeps fx's own, smaller limits.
+/// Blobs above this size are refused; the adapter keeps tx's own, smaller limits.
 pub const max_blob_bytes: usize = 512 << 20;
 
 /// An I/O fault as one byte, so a sync on another thread can hand its cause
@@ -1335,11 +1335,11 @@ fn hasTurnStart(bodies: []const schema.Body) bool {
 /// Durability points (`tests/tla/session_manager/system-design.md` "Durable State And Schema").
 fn needsSync(bodies: []const schema.Body) bool {
     for (bodies) |body| switch (body) {
-        // A cancel mark is synced before fx says the turn is cancelled (D108).
+        // A cancel mark is synced before tx says the turn is cancelled (D108).
         .turn_committed, .turn_interrupted, .turn_cancelling, .child_spawned, .child_finished => return true,
-        // Usage is durable before fx clears its usage-recovery marker
+        // Usage is durable before tx clears its usage-recovery marker
         // (`tests/tla/session_manager/Wiring.tla` UsageNeverSilent).
-        // fx removes the side folder only once the move is durable (D47).
+        // tx removes the side folder only once the move is durable (D47).
         // Compactor records need no sync of their own: the compaction line
         // that cites them comes later in the log, which keeps a prefix (D50).
         .set => |s| switch (s.key) {
@@ -1634,7 +1634,7 @@ fn loadFolded(env: *const Env, arena_state: *std.heap.ArenaAllocator, file: stor
             error.BadBody => error.Corrupt,
         };
         state = decoded.state;
-        // A snapshot an older fx wrote does not say how many turns continue
+        // A snapshot an older tx wrote does not say how many turns continue
         // earlier ones: count them once from the lines before it (D111).
         // With no continuation types named, no turn continues another.
         if (!decoded.counts_continued and env.options.continuation_types.len > 0) {
@@ -1677,10 +1677,10 @@ fn loadFolded(env: *const Env, arena_state: *std.heap.ArenaAllocator, file: stor
 }
 
 /// The ended turns that continue earlier ones, from `from` to `end`, and
-/// whether the turn open at `end` does: for a snapshot an older fx wrote
+/// whether the turn open at `end` does: for a snapshot an older tx wrote
 /// without the count (D111). Open never reads these lines otherwise, so
 /// damage among them is not the open's: it gives none, which counts such
-/// turns twice, as an older fx did (D37).
+/// turns twice, as an older tx did (D37).
 const Continued = struct { continued: u64, open_turn_continues: bool };
 
 fn countContinued(env: *const Env, file: storage.File, from: u64, end: u64) error{OutOfMemory}!Continued {
@@ -2071,7 +2071,7 @@ fn blobIsWhole(env: *const Env, id_: []const u8, hash: []const u8) (error{OutOfM
 pub const ForkPoint = union(enum) {
     /// The end of this turn; 0 means before the first turn.
     turn: u64,
-    /// The last turn that ended before any damage (`fx session recover`, D15).
+    /// The last turn that ended before any damage (`tx session recover`, D15).
     last_good,
 };
 
@@ -2087,7 +2087,7 @@ const ForkOptions = struct {
 pub const ChildCopy = struct {
     /// The source's child session.
     id: []const u8,
-    /// The copy's registration in the fork; `data` is fx's, byte for byte.
+    /// The copy's registration in the fork; `data` is tx's, byte for byte.
     work_id: []const u8,
     outcome: schema.Outcome,
     spawn_data: ?[]const u8 = null,
@@ -2902,7 +2902,7 @@ pub fn verifySession(env: *const Env, id_: []const u8, options: VerifyOptions) O
                 };
                 var decoded = read.state;
                 defer decoded.deinit(gpa);
-                // A snapshot an older fx wrote holds no continued count; open
+                // A snapshot an older tx wrote holds no continued count; open
                 // counts it from the lines before, as this replay did (D111).
                 if (!read.counts_continued) {
                     decoded.continued = state.continued;

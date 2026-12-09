@@ -1,15 +1,15 @@
 //! When a running turn stops for its host.
 //!
-//! fx reports each save of a running turn between steps through `step`, and
+//! tx reports each save of a running turn between steps through `step`, and
 //! `step` answers `.proceed` or `.yield`. The turn then sends its model
-//! request or stops there. The module decides and fx acts.
+//! request or stops there. The module decides and tx acts.
 //!
 //! A turn yields only at the save right before a model request, and only after
 //! the prompt has sent its first request, so every prompt makes progress
 //! however late it starts. A compaction or a paused retry finishes where it
 //! is.
 //!
-//! The libfx journal stops a durable turn at its host's time (`yieldAt`); the
+//! The libtx journal stops a durable turn at its host's time (`yieldAt`); the
 //! TUI stops every turn for an upgrade's restart (Ctrl+G).
 //!
 //! The module performs no I/O, reads no clock, starts no thread, keeps no
@@ -28,7 +28,7 @@ pub const State = struct {
     sent: bool = false,
 };
 
-/// What fx reports.
+/// What tx reports.
 pub const Event = union(enum) {
     /// A prompt starts.
     start: Start,
@@ -41,7 +41,7 @@ pub const Start = struct {
 };
 
 pub const Boundary = struct {
-    /// The wall clock now, in milliseconds since the epoch. fx reads it;
+    /// The wall clock now, in milliseconds since the epoch. tx reads it;
     /// the module never does.
     now_ms: i64,
     /// The host asked the turn to stop at its next boundary, as Ctrl+G does.

@@ -23,17 +23,17 @@ const pending_tool_review_result_text = "Tool call has not executed; it is pendi
 
 /// Marks a system message as the end of a cacheable prefix. AI Gateway passes
 /// it to the provider alongside its own `caching: "auto"` markers; Anthropic
-/// accepts at most four markers per request, and fx adds at most two.
+/// accepts at most four markers per request, and tx adds at most two.
 const anthropic_cache_breakpoint = ",\"providerOptions\":{\"anthropic\":{\"cacheControl\":{\"type\":\"ephemeral\"}}}";
 
 /// The same mark for OpenAI GPT-5.6 and later: an explicit breakpoint beside
 /// the implicit one. A request makes at most four cache writes, the implicit
-/// breakpoint takes one, and fx adds at most two.
+/// breakpoint takes one, and tx adds at most two.
 const openai_cache_breakpoint = ",\"providerOptions\":{\"openai\":{\"promptCacheBreakpoint\":{\"mode\":\"explicit\"}}}";
 
 /// The same mark for Amazon Nova, as a Bedrock cache point. Nova caches only
 /// behind an explicit point: its implicit caching is not billed or reported as
-/// cache reads. A request takes at most four, and fx adds at most two.
+/// cache reads. A request takes at most four, and tx adds at most two.
 const bedrock_cache_breakpoint = ",\"providerOptions\":{\"bedrock\":{\"cachePoint\":{\"type\":\"default\"}}}";
 
 pub fn roleName(role: ChatRole) []const u8 {

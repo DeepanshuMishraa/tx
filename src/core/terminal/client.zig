@@ -1,4 +1,4 @@
-//! In-process owner of the `tty=true` terminals one fx process starts.
+//! In-process owner of the `tty=true` terminals one tx process starts.
 //!
 //! Requests are admitted without I/O, then run on worker threads against a
 //! native session registry and durable profile store that are created on the
@@ -497,7 +497,7 @@ pub const Runtime = struct {
     }
 
     /// Waits until `timeout_ms` for backend threads that the exit close left
-    /// draining, so a test can free the backend. fx's own exit never waits
+    /// draining, so a test can free the backend. tx's own exit never waits
     /// past its budget, and keeps such a backend allocated instead.
     pub fn joinExitDrainForTest(self: *Runtime, timeout_ms: i64) void {
         const zio = io_mod.getIo();
@@ -825,7 +825,7 @@ fn execute(
 
 /// Force-closes the terminal a cancelled start created. The caller only
 /// learns `.cancelled`, never the session id, so without this the command
-/// would run unseen until fx exits. Only `start` creates a session; every
+/// would run unseen until tx exits. Only `start` creates a session; every
 /// other action works on one its caller already holds.
 fn closeCancelledStart(
     alloc: Allocator,
@@ -990,7 +990,7 @@ fn fileDescriptorLimitTarget(current: u64, maximum: u64) ?u64 {
 }
 
 /// Drives one real terminal through the in-process runtime. The launcher is
-/// the installed fx binary that `zig build test` provides.
+/// the installed tx binary that `zig build test` provides.
 const LiveTerminalFixture = struct {
     const owner_session_id = "terminal-client-owner";
     const action_executor = @import("action_executor.zig");
@@ -1016,9 +1016,9 @@ const LiveTerminalFixture = struct {
             .{ .iterate = true, .follow_symlinks = false },
         ) };
         defer root.close();
-        var fx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&root, ".fx");
-        defer fx_dir.close();
-        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&fx_dir, "sessions");
+        var tx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&root, ".tx");
+        defer tx_dir.close();
+        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&tx_dir, "sessions");
         defer sessions.close();
         var owner = try io_mod.openOrCreateVerifiedPrivateDir(&sessions, owner_session_id);
         owner.close();

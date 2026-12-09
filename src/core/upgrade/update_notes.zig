@@ -16,11 +16,7 @@ pub const Destination = struct {
 
     pub fn writeUrl(self: Destination, writer: *std.Io.Writer) !void {
         switch (self.channel) {
-            .stable => try fmt_rt.print(
-                writer,
-                "https://fx.sh/changelog#v{s}",
-                .{update_target.normalizeVersion(self.version)},
-            ),
+            .stable => try writer.writeAll("https://github.com/DeepanshuMishraa/tx/blob/main/CHANGELOG.md"),
             .dev => {
                 const revision = self.revision orelse return error.InvalidRevision;
                 if (!update_target.isValidRevision(revision)) return error.InvalidRevision;
@@ -29,7 +25,7 @@ pub const Destination = struct {
                     if (!update_target.revisionsEqual(previous, revision)) {
                         try fmt_rt.print(
                             writer,
-                            "https://github.com/vercel-labs/fx/compare/{s}...{s}",
+                            "https://github.com/DeepanshuMishraa/tx/compare/{s}...{s}",
                             .{ previous, revision },
                         );
                         return;
@@ -37,7 +33,7 @@ pub const Destination = struct {
                 }
                 try fmt_rt.print(
                     writer,
-                    "https://github.com/vercel-labs/fx/commit/{s}",
+                    "https://github.com/DeepanshuMishraa/tx/commit/{s}",
                     .{revision},
                 );
             },

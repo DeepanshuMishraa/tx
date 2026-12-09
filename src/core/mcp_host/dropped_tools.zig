@@ -1,7 +1,7 @@
-//! The tools of a server's list that fx leaves out of what the model gets, counted by reason. The engine checks the
+//! The tools of a server's list that tx leaves out of what the model gets, counted by reason. The engine checks the
 //! structure of a listed tool, a plain name and an `inputSchema` that is an object, and counts what `Store.addPage`
 //! skips (`Server.droppedTools`). This owns the host's reading of what a tool means: `read` decides whether a listed
-//! tool is kept or left out and why, and `Catalog.build` (what the model gets), `reading` (how many tools `fx mcp show`
+//! tool is kept or left out and why, and `Catalog.build` (what the model gets), `reading` (how many tools `tx mcp show`
 //! and the `/mcp` screen count, and how many they say are left out) and `Runtime.copyTools` (which tools they list) all
 //! go through it, so none of them can differ.
 //!

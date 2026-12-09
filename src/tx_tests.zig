@@ -127,7 +127,7 @@ test "a completed run is not done while its reply still streams" {
 
 // --- tool rows ---
 
-test "provider tools map onto FX tool rows" {
+test "provider tools map onto Tx tool rows" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -474,15 +474,15 @@ test "the Rex plugin defines the palette action" {
 
 // --- thread resume record ---
 
-test "a thread's resume record carries FX_T3_THREAD and changes only with the thread" {
+test "a thread's resume record carries TX_T3_THREAD and changes only with the thread" {
     const token = "abcdefghijklmnopqrstuvwxyz012345";
     var reporter: program_resume.Reporter = .{};
     const process: program_resume.Reporter.Process = .{ .pid = 42, .time_s = 1_800_000_000, .executable = "tx", .cwd = "/repo" };
-    const argv = [_][]const u8{ "/usr/bin/env", "FX_T3_THREAD=t-1", "tx" };
+    const argv = [_][]const u8{ "/usr/bin/env", "TX_T3_THREAD=t-1", "tx" };
     const report = reporter.updateArgv(token, process, "t-1", &argv) orelse return error.NoReport;
     try testing.expect(std.mem.startsWith(u8, report, "\x1b]7577;pid=42:time=1800000000:argv="));
     var encoded: [64]u8 = undefined;
-    const thread_arg = std.base64.standard.Encoder.encode(&encoded, "FX_T3_THREAD=t-1");
+    const thread_arg = std.base64.standard.Encoder.encode(&encoded, "TX_T3_THREAD=t-1");
     try testing.expect(std.mem.indexOf(u8, report, thread_arg) != null);
     try testing.expect(reporter.reported);
 
@@ -490,7 +490,7 @@ test "a thread's resume record carries FX_T3_THREAD and changes only with the th
     try testing.expect(reporter.updateArgv(token, process, "t-2", &argv) != null);
 }
 
-test "a provider's Skill and ToolSearch calls show as FX toolbox rows" {
+test "a provider's Skill and ToolSearch calls show as Tx toolbox rows" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();

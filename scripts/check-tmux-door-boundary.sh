@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every tmux command fx runs goes through src/ui/tmux_command.zig. In a test
+# Every tmux command tx runs goes through src/ui/tmux_command.zig. In a test
 # build it reaches only a server of the test's own, by a socket in the test's
 # tmp folder, and never the default server or the one TMUX names, so a test
 # never touches the developer's tmux. No other file under src/, tests

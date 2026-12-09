@@ -43,7 +43,7 @@ pub const CredentialRefreshMode = enum {
     /// it recently, as after the user signs in. Refreshes only an expired one.
     reload,
     /// Reads the stored credential as saved and never calls the issuer, as a
-    /// request that waits for a sign-in does to notice a login another fx
+    /// request that waits for a sign-in does to notice a login another tx
     /// process saved. With `rejected_token`, a stored credential that still
     /// holds that token counts as none.
     stored,
@@ -52,7 +52,7 @@ pub const CredentialRefreshMode = enum {
 const credential_source_order = [_]credentials.Source{
     .vercel_oidc_token,
     .ai_gateway_api_key,
-    .fx_login,
+    .tx_login,
     .stored_key,
     .chatgpt_subscription,
     .grok_subscription,
@@ -291,8 +291,8 @@ pub fn requestPathCredentialVerifiedRecently(source: credentials.Source) bool {
 /// Returns one complete owned credential after a provider-specific refresh.
 /// The caller owns every field and must call `Credential.deinit`.
 /// `rejected_token` is the access token the provider just answered 401 for.
-/// With `.force` the saved fx, Codex, or Grok login then rotates only while
-/// it still holds that token, so a login another fx already refreshed is used
+/// With `.force` the saved tx, Codex, or Grok login then rotates only while
+/// it still holds that token, so a login another tx already refreshed is used
 /// as it is (`oauth.rejectedLoginRotates`). With `.stored` a saved login that
 /// still holds it is returned as none.
 pub fn refreshCredentialForAccount(
@@ -353,14 +353,14 @@ pub fn refreshCredentialForAccount(
 }
 
 /// The sign-in a background request, such as a session title or the model
-/// list, sends with: a source fx can refresh, with its account and team. Every
-/// fx process shares one stored copy of it.
+/// list, sends with: a source tx can refresh, with its account and team. Every
+/// tx process shares one stored copy of it.
 pub const SharedSignIn = struct {
     source: credentials.Source,
     account_id: ?[]const u8 = null,
     team: ?[]const u8 = null,
 
-    /// The shared sign-in for `source`, or null when fx stores none for it.
+    /// The shared sign-in for `source`, or null when tx stores none for it.
     pub fn forSource(source: ?credentials.Source, account_id: ?[]const u8, team: ?[]const u8) ?SharedSignIn {
         const active = source orelse return null;
         if (!credentials.sourceRefreshable(active)) return null;
@@ -368,7 +368,7 @@ pub const SharedSignIn = struct {
     }
 
     /// Whether `stored` signs in as this sign-in: the same source, account,
-    /// and team. Another fx process can sign in to another team, and its token
+    /// and team. Another tx process can sign in to another team, and its token
     /// must not carry this request.
     fn accepts(self: SharedSignIn, stored: credentials.Credential) bool {
         return stored.source == self.source and
@@ -384,12 +384,12 @@ fn optionalBytesEqual(left: ?[]const u8, right: ?[]const u8) bool {
 }
 
 /// Reads the stored credential for a background request before it sends.
-/// Another fx process may have refreshed the shared sign-in after this one
+/// Another tx process may have refreshed the shared sign-in after this one
 /// read it, so the copy in memory can be rejected while the store already
 /// holds a newer token (tests/tla/session_title/SessionTitle.tla
 /// TitleFirstSendUsesStore). It never calls the issuer and never proves the
 /// request path's copy (`requestPathCredentialVerifiedRecently`): only the
-/// main turn refreshes the sign-in all fx processes share
+/// main turn refreshes the sign-in all tx processes share
 /// (tests/tla/session_title/SessionTitle.tla BackgroundNeverRefreshes). Null
 /// when nothing usable is stored, or when the stored sign-in belongs to
 /// another account or team, and the caller keeps the token it has. The caller
@@ -410,7 +410,7 @@ pub fn readStoredCredential(alloc: Allocator, sign_in: SharedSignIn) Allocator.E
 }
 
 /// The stored credential to send once more after the gateway rejected
-/// `rejected` with 401: only when another fx process has already replaced it
+/// `rejected` with 401: only when another tx process has already replaced it
 /// (tests/tla/session_title/SessionTitle.tla TitleGivesUpOnlyWhenUnrecoverable).
 /// Null when the store still holds `rejected`, as `readStoredCredential`
 /// returns null otherwise. The caller owns the result.
@@ -432,9 +432,9 @@ fn loadCredentialForRefresh(
     rejected_token: ?[]const u8,
 ) !?credentials.Credential {
     return switch (source) {
-        .fx_login => switch (mode) {
-            .if_needed, .reload => credentials.loadFxLoginCredential(alloc, transport),
-            .force => credentials.refreshFxLoginCredential(alloc, transport, rejected_token),
+        .tx_login => switch (mode) {
+            .if_needed, .reload => credentials.loadTxLoginCredential(alloc, transport),
+            .force => credentials.refreshTxLoginCredential(alloc, transport, rejected_token),
             .stored => credentials.loadStoredSource(alloc, source),
         },
         .chatgpt_subscription => switch (mode) {
@@ -511,7 +511,7 @@ pub fn prepareCredential(
             },
         );
         break :failure credentials.Resolution{ .failure = .{
-            .source = requestedSource(provider, preferred) orelse .fx_login,
+            .source = requestedSource(provider, preferred) orelse .tx_login,
             .err = err,
         } };
     };
@@ -551,7 +551,7 @@ fn prepareResolvedCredential(
             if (preparationError(classifyCredentialFailure(failure.source, failure.err))) |err| return err;
             return null;
         }
-        if (resolution.fx_login_status == .unavailable or resolution.stored_key_status == .unavailable) {
+        if (resolution.tx_login_status == .unavailable or resolution.stored_key_status == .unavailable) {
             return error.CredentialStorageUnavailable;
         }
         return null;
@@ -561,7 +561,7 @@ fn prepareResolvedCredential(
     const blocked = (credential.token.len == 0 and !(provider == .configured and credential.source == .configured)) or
         !model_provider.authorizesCredential(provider, credential.source) or
         credential.needsRefreshAt(now_ms) or
-        (credential.source == .fx_login and
+        (credential.source == .tx_login and
             (credential.gatewayTeam() == null or
                 !types.validGatewayTeam(credential.gatewayTeam().?))) or
         ((provider == .codex or provider == .grok or credential.source == .google_subscription) and
@@ -936,7 +936,7 @@ pub const PromptCredentialRefreshPoll = union(enum) {
 /// Refreshes the prompt's credential on its own thread. A refresh is never
 /// cut off once it starts (`oauth_transport.Request` `outlives_cancel`): an
 /// issuer that rotates the refresh token has already retired the stored one,
-/// so a dropped answer would sign out every fx process that shares the login.
+/// so a dropped answer would sign out every tx process that shares the login.
 /// A prompt that stops waiting hands the task to the runtime, which keeps it
 /// until the refresh ends and saves the new login
 /// (`Runtime.cancelPromptCredentialRefresh`).
@@ -1036,7 +1036,7 @@ const PromptCredentialRefreshTask = struct {
 /// The tokens of a session the user signed out of, to revoke at its issuer.
 pub const RemoteRevocation = union(enum) {
     /// Owned; allocated with `std.heap.c_allocator`.
-    fx_login: oauth_session.Session,
+    tx_login: oauth_session.Session,
     /// The Grok refresh token. Owned; allocated with `std.heap.c_allocator`.
     grok: []u8,
     /// The Codex refresh token. Owned; allocated with `std.heap.c_allocator`.
@@ -1046,7 +1046,7 @@ pub const RemoteRevocation = union(enum) {
 
     pub fn source(self: RemoteRevocation) credentials.Source {
         return switch (self) {
-            .fx_login => .fx_login,
+            .tx_login => .tx_login,
             .grok => .grok_subscription,
             .codex => .chatgpt_subscription,
             .google => .google_subscription,
@@ -1055,7 +1055,7 @@ pub const RemoteRevocation = union(enum) {
 
     fn keptSource(self: RemoteRevocation) pending_revocation.Source {
         return switch (self) {
-            .fx_login => .fx_login,
+            .tx_login => .tx_login,
             .grok => .grok,
             .codex => .codex,
             .google => .google,
@@ -1071,7 +1071,7 @@ pub const RemoteRevocation = union(enum) {
         const refresh_copy = try alloc.dupe(u8, refresh);
         errdefer secret.zeroAndFree(alloc, refresh_copy);
         return switch (sign_in_source) {
-            .fx_login => fx_login: {
+            .tx_login => tx_login: {
                 const access = try alloc.dupe(u8, discarded.access_token);
                 errdefer secret.zeroAndFree(alloc, access);
                 const issuer = try alloc.dupe(u8, discarded.issuer);
@@ -1080,7 +1080,7 @@ pub const RemoteRevocation = union(enum) {
                 errdefer alloc.free(client_id);
                 const scope = try alloc.dupe(u8, "");
                 errdefer alloc.free(scope);
-                break :fx_login .{ .fx_login = .{
+                break :tx_login .{ .tx_login = .{
                     .issuer = issuer,
                     .client_id = client_id,
                     .access_token = access,
@@ -1103,7 +1103,7 @@ pub const RemoteRevocation = union(enum) {
     /// What `pending_revocation` keeps to revoke the tokens later.
     fn keptTokens(self: RemoteRevocation) pending_revocation.Tokens {
         return switch (self) {
-            .fx_login => |session| .{
+            .tx_login => |session| .{
                 .refresh_token = session.refresh_token,
                 .access_token = session.access_token,
                 .issuer = session.issuer,
@@ -1116,7 +1116,7 @@ pub const RemoteRevocation = union(enum) {
     /// Identifies the sign-out in `pending_revocation`.
     fn refreshToken(self: RemoteRevocation) []const u8 {
         return switch (self) {
-            .fx_login => |session| session.refresh_token,
+            .tx_login => |session| session.refresh_token,
             .grok, .codex, .google => |token| token,
         };
     }
@@ -1124,15 +1124,15 @@ pub const RemoteRevocation = union(enum) {
     pub fn deinit(self: *RemoteRevocation) void {
         const alloc = std.heap.c_allocator;
         switch (self.*) {
-            .fx_login => |*session| session.deinit(alloc),
+            .tx_login => |*session| session.deinit(alloc),
             .grok, .codex, .google => |token| secret.zeroAndFree(alloc, token),
         }
         self.* = undefined;
     }
 
     /// Frees a revocation that will not be sent, and gives back `kept`, this
-    /// fx's lease on its kept tokens, or null when they are not kept: no
-    /// request sends them now, so the next retry, in another fx too, sends
+    /// tx's lease on its kept tokens, or null when they are not kept: no
+    /// request sends them now, so the next retry, in another tx too, sends
     /// them while this one stays open.
     pub fn abandon(self: *RemoteRevocation, kept: ?pending_revocation.Lease) void {
         if (kept) |lease| pending_revocation.release(std.heap.c_allocator, self.keptSource(), self.refreshToken(), lease);
@@ -1143,10 +1143,10 @@ pub const RemoteRevocation = union(enum) {
 pub const RemoteRevocationOutcome = struct {
     source: credentials.Source,
     failed: bool,
-    /// The failed revocation's tokens are kept, and fx revokes them later.
+    /// The failed revocation's tokens are kept, and tx revokes them later.
     retry_kept: bool,
     /// A cancelled sign-in's revocation, which the person did not ask for,
-    /// so fx says nothing about it.
+    /// so tx says nothing about it.
     quiet: bool = false,
 };
 
@@ -1162,7 +1162,7 @@ const RemoteRevocationTask = struct {
     cancel: std.atomic.Value(bool) = .init(false),
     /// Written only by the worker; read only after `future.await`.
     failed: bool = false,
-    /// This fx's lease on `target`'s tokens, kept to revoke later
+    /// This tx's lease on `target`'s tokens, kept to revoke later
     /// (`pending_revocation`), or null when they are not kept: a confirmed
     /// revocation forgets them, and any other end leaves them for a later
     /// retry. Set before the worker starts and never changed, so shutdown
@@ -1187,7 +1187,7 @@ const RemoteRevocationTask = struct {
         const alloc = std.heap.c_allocator;
         var transport: oauth_transport.Cancellable = .{ .inner = self.transport, .cancel_flag = &self.cancel };
         const revoked: anyerror!void = switch (self.target) {
-            .fx_login => |session| login_flow.revokeLoggedOutSession(alloc, transport.provider(), session),
+            .tx_login => |session| login_flow.revokeLoggedOutSession(alloc, transport.provider(), session),
             .grok => |token| grok_oauth.revokeToken(alloc, transport.provider(), token),
             .codex => |token| chatgpt_oauth.revokeToken(alloc, transport.provider(), token),
             .google => |token| google_oauth.revokeToken(alloc, transport.provider(), token),
@@ -1203,8 +1203,8 @@ const RemoteRevocationTask = struct {
 
     /// The revocation failed with `err`. One that a retry could never send is
     /// forgotten. Any other stays kept, and its lease goes back, since no
-    /// request sends it now: the next retry, in another fx too, sends it while
-    /// this one stays open. On shutdown's cancel, the lease ends with this fx.
+    /// request sends it now: the next retry, in another tx too, sends it while
+    /// this one stays open. On shutdown's cancel, the lease ends with this tx.
     fn keepFailed(self: *RemoteRevocationTask, alloc: Allocator, err: anyerror, lease: pending_revocation.Lease) void {
         if (!pending_revocation.retryable(err)) {
             pending_revocation.forget(alloc, self.target.keptSource(), self.target.refreshToken());
@@ -1238,7 +1238,7 @@ const KeptSignOutRetryTask = struct {
     transport: oauth_transport.Provider,
     future: std.Io.Future(void) = undefined,
     cancel: std.atomic.Value(bool) = .init(false),
-    /// Sign-outs of every source that were dropped before fx could revoke
+    /// Sign-outs of every source that were dropped before tx could revoke
     /// them, set by the worker when it ends and taken once by the main
     /// thread (`takeDropped`).
     dropped: std.atomic.Value(u32) = .init(0),
@@ -1246,7 +1246,7 @@ const KeptSignOutRetryTask = struct {
     /// before it ends, and `stop` reads them after it joins the worker.
     outcomes: [sources.len]pending_revocation.RetryOutcome = @splat(.{}),
 
-    const sources = [_]pending_revocation.Source{ .codex, .grok, .google, .fx_login, .mcp };
+    const sources = [_]pending_revocation.Source{ .codex, .grok, .google, .tx_login, .mcp };
 
     fn start(transport: oauth_transport.Provider) !*KeptSignOutRetryTask {
         const alloc = std.heap.c_allocator;
@@ -1276,7 +1276,7 @@ const KeptSignOutRetryTask = struct {
         }
         self.dropped.store(dropped, .release);
         if (revoked == 0 and !failed and dropped == 0) return;
-        debug_trace.logf("auth", "kept sign-outs retried at start codex={d} grok={d} google={d} fx_login={d} mcp={d} failed={} dropped={d}", .{
+        debug_trace.logf("auth", "kept sign-outs retried at start codex={d} grok={d} google={d} tx_login={d} mcp={d} failed={} dropped={d}", .{
             self.outcomes[0].revoked,
             self.outcomes[1].revoked,
             self.outcomes[2].revoked,
@@ -1292,7 +1292,7 @@ const KeptSignOutRetryTask = struct {
             .codex => chatgpt_oauth.retryKeptSignOuts(alloc, transport, null),
             .grok => grok_oauth.retryKeptSignOuts(alloc, transport, null),
             .google => google_oauth.retryKeptSignOuts(alloc, transport, null),
-            .fx_login => login_flow.retryKeptSignOuts(alloc, transport, null),
+            .tx_login => login_flow.retryKeptSignOuts(alloc, transport, null),
             .mcp => if (io_mod.homeDir()) |home| mcp_kept_sign_outs.retry(alloc, home, transport, null) else .{},
         };
     }
@@ -1694,7 +1694,7 @@ const InventoryRefreshTask = struct {
 /// asked for it.
 const TeamListPurpose = enum { change_team, provider_picker };
 
-/// Asks AI Gateway for one team's model list, the request that tells fx
+/// Asks AI Gateway for one team's model list, the request that tells tx
 /// whether it can use the team (`login_flow.checkTeams`).
 pub const GatewayTeamCheck = struct {
     catalog_provider: model_catalog.Provider,
@@ -1730,7 +1730,7 @@ pub const GatewayTeamCheck = struct {
 };
 
 /// A team sign-in in progress: the team it is for, and the old login's
-/// teams with what fx knew about them, so fx can name the teams the new
+/// teams with what tx knew about them, so tx can name the teams the new
 /// login loses (`team_readiness.lostWithNewLogin`).
 pub const TeamSignInRequest = struct {
     target: login_flow.Team,
@@ -1790,7 +1790,7 @@ pub fn answerOfCatalogFailure(failure: model_catalog.Failure) team_readiness.Ans
     };
 }
 
-/// Lists the fx login's Vercel teams off the input loop, then checks each
+/// Lists the tx login's Vercel teams off the input loop, then checks each
 /// team with AI Gateway. Listing can renew the session first, and every
 /// step talks to the network.
 const TeamListTask = struct {
@@ -1902,14 +1902,14 @@ pub const PickerView = struct {
     active_provider: model_provider.ProviderId = .gateway,
     include_skip: bool,
     stage: PickerStage = .root,
-    fx_login_session_available: bool = false,
+    tx_login_session_available: bool = false,
     /// A team list is loading in the background for a picker.
     team_list_loading: bool = false,
     teams: []const login_flow.Team = &.{},
     current_team: ?[]const u8 = null,
     team_query: []const u8 = &.{},
     sign_in: login_flow.SignInSnapshot = .{},
-    sign_in_source: credentials.Source = .fx_login,
+    sign_in_source: credentials.Source = .tx_login,
     sign_in_code_visible: bool = false,
     sign_in_code_mask_count: usize = 0,
     api_key_mask_count: usize = 0,
@@ -2051,7 +2051,7 @@ pub const PickerView = struct {
             .source => |source| if (self.active_source == source) "current" else "available",
             .action => |action| switch (action) {
                 .connections => "",
-                .login => if (self.fx_login_session_available) "connected" else "",
+                .login => if (self.tx_login_session_available) "connected" else "",
                 .chatgpt_login => if (self.available_sources.contains(.chatgpt_subscription)) "connected" else "",
                 .grok_login => if (self.available_sources.contains(.grok_subscription)) "connected" else "",
                 .google_login => if (self.available_sources.contains(.google_subscription)) "connected" else "",
@@ -2060,13 +2060,13 @@ pub const PickerView = struct {
                 .automatic => "use the first available source",
                 .change_team => if (self.team_list_loading)
                     team_list_loading_label
-                else if (self.fx_login_session_available)
+                else if (self.tx_login_session_available)
                     "choose a team"
                 else
                     "sign in first",
             },
             .team => |index| teamDetail: {
-                // Why fx cannot use a team says more than "current".
+                // Why tx cannot use a team says more than "current".
                 if (index < self.teams.len) {
                     const mark = team_readiness.rowMark(self.teams[index].state);
                     if (mark.len > 0) break :teamDetail mark;
@@ -2078,7 +2078,7 @@ pub const PickerView = struct {
 
     pub fn choiceEnabled(self: PickerView, choice: Choice) bool {
         return switch (choice) {
-            .action => |action| (action != .change_team or self.fx_login_session_available) and
+            .action => |action| (action != .change_team or self.tx_login_session_available) and
                 (action != .chatgpt_login or !host_target.is_wasm) and
                 (action != .grok_login or !host_target.is_wasm) and
                 (action != .google_login or !host_target.is_wasm) and
@@ -2137,7 +2137,7 @@ fn connectionChoiceAt(index: usize) ?Choice {
     return if (index < actions.len) .{ .action = actions[index] } else null;
 }
 
-/// Teams match by name or slug, and keep their order, as every fx menu
+/// Teams match by name or slug, and keep their order, as every tx menu
 /// filters (`fuzzy_match.Filter`).
 const TeamMatches = struct {
     teams: []const login_flow.Team,
@@ -2178,7 +2178,7 @@ pub const StatusSnapshot = struct {
     team: ?[]const u8 = null,
     owned_team: ?[]u8 = null,
     stored_key_status: credentials.StoredKeyReadStatus = .not_attempted,
-    fx_login_status: credentials.FxLoginReadStatus = .not_attempted,
+    tx_login_status: credentials.TxLoginReadStatus = .not_attempted,
     failure: ?CredentialFailure = null,
     gateway_connected: bool = false,
     chatgpt_connected: bool = false,
@@ -2206,7 +2206,7 @@ pub const StatusSnapshot = struct {
         if (self.active_source != null) return null;
         if (self.stored_key_status == .unavailable) {
             if (self.required_source == .stored_key) return switch (surface) {
-                .cli => "The selected stored API key could not be read from " ++ credentials.stored_key_backend_label ++ ". Start fx and open /provider to choose an available credential; no other credential was selected.",
+                .cli => "The selected stored API key could not be read from " ++ credentials.stored_key_backend_label ++ ". Start tx and open /provider to choose an available credential; no other credential was selected.",
                 .interactive => "The selected stored API key could not be read from " ++ credentials.stored_key_backend_label ++ ". Run /provider to choose an available credential; no other credential was selected.",
             };
             return credentials.unreadable_store_message;
@@ -2226,21 +2226,21 @@ pub const StatusSnapshot = struct {
         };
         const required_source = self.required_source orelse return automatic_help;
         return switch (required_source) {
-            .vercel_oidc_token => "VERCEL_OIDC_TOKEN is selected but unavailable. Set VERCEL_OIDC_TOKEN before starting fx; no other credential was selected.",
-            .ai_gateway_api_key => "AI_GATEWAY_API_KEY is selected but unavailable. Set AI_GATEWAY_API_KEY before starting fx; no other credential was selected.",
+            .vercel_oidc_token => "VERCEL_OIDC_TOKEN is selected but unavailable. Set VERCEL_OIDC_TOKEN before starting tx; no other credential was selected.",
+            .ai_gateway_api_key => "AI_GATEWAY_API_KEY is selected but unavailable. Set AI_GATEWAY_API_KEY before starting tx; no other credential was selected.",
             .stored_key => switch (surface) {
-                .cli => "A stored API key is selected but unavailable. Start fx and open /provider to choose an available credential; no other credential was selected.",
+                .cli => "A stored API key is selected but unavailable. Start tx and open /provider to choose an available credential; no other credential was selected.",
                 .interactive => "A stored API key is selected but unavailable. Run /provider to choose an available credential; no other credential was selected.",
             },
-            .fx_login => switch (surface) {
-                .cli => if (self.fx_login_status == .unavailable)
-                    "The saved fx login could not be loaded. Run fx login to repair this source; no other credential was selected."
+            .tx_login => switch (surface) {
+                .cli => if (self.tx_login_status == .unavailable)
+                    "The saved tx login could not be loaded. Run tx login to repair this source; no other credential was selected."
                 else
-                    "fx login is selected but unavailable. Run fx login to reconnect; no other credential was selected.",
-                .interactive => if (self.fx_login_status == .unavailable)
-                    "The saved fx login could not be loaded. Run /login to repair this source; no other credential was selected."
+                    "tx login is selected but unavailable. Run tx login to reconnect; no other credential was selected.",
+                .interactive => if (self.tx_login_status == .unavailable)
+                    "The saved tx login could not be loaded. Run /login to repair this source; no other credential was selected."
                 else
-                    "fx login is selected but unavailable. Run /login to reconnect; no other credential was selected.",
+                    "tx login is selected but unavailable. Run /login to reconnect; no other credential was selected.",
             },
             .chatgpt_subscription => switch (surface) {
                 .cli => credentials.missing_chatgpt_credential_message,
@@ -2253,7 +2253,7 @@ pub const StatusSnapshot = struct {
             .gemini_api_key => "Gemini API key is unavailable. Set GEMINI_API_KEY; no other credential was selected.",
             .google_subscription => "Google AI Ultra plan is not signed in; no other credential was selected.",
             .host_managed => automatic_help,
-            .configured => "The configured provider credential is unavailable. Check the connection's auth in ~/.fx/settings.json; no other provider was selected.",
+            .configured => "The configured provider credential is unavailable. Check the connection's auth in ~/.tx/settings.json; no other provider was selected.",
         };
     }
 
@@ -2356,7 +2356,7 @@ pub fn loadStatusSnapshotForProvider(
     const gateway_probe_required = (provider != null and (provider.? == .codex or provider.? == .grok or provider.? == .google)) or
         resolved_source == .chatgpt_subscription or resolved_source == .grok_subscription or resolved_source == .gemini_api_key or resolved_source == .google_subscription;
     if (gateway_probe_required) {
-        for ([_]credentials.Source{ .vercel_oidc_token, .ai_gateway_api_key, .fx_login, .stored_key }) |source| {
+        for ([_]credentials.Source{ .vercel_oidc_token, .ai_gateway_api_key, .tx_login, .stored_key }) |source| {
             if (credentials.sourceExists(alloc, secret_store, source) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => false,
@@ -2376,7 +2376,7 @@ pub fn loadStatusSnapshotForProvider(
             .team = owned_team,
             .owned_team = owned_team,
             .stored_key_status = resolution.stored_key_status,
-            .fx_login_status = resolution.fx_login_status,
+            .tx_login_status = resolution.tx_login_status,
             .gateway_connected = gateway_connected,
             .chatgpt_connected = chatgpt_connected,
             .grok_connected = grok_connected,
@@ -2387,7 +2387,7 @@ pub fn loadStatusSnapshotForProvider(
     return .{
         .required_source = if (provider) |selected_provider| requestedSource(selected_provider, preferred) else preferred,
         .stored_key_status = resolution.stored_key_status,
-        .fx_login_status = resolution.fx_login_status,
+        .tx_login_status = resolution.tx_login_status,
         .failure = if (resolution.failure) |failure| classifyCredentialFailure(failure.source, failure.err) else null,
         .gateway_connected = gateway_connected,
         .chatgpt_connected = chatgpt_connected,
@@ -2402,7 +2402,7 @@ pub const View = struct {
     selected_team: ?[]const u8,
     refreshable: bool,
     stored_key_status: credentials.StoredKeyReadStatus,
-    fx_login_status: credentials.FxLoginReadStatus,
+    tx_login_status: credentials.TxLoginReadStatus,
     onboarding_skipped: bool,
 
     pub fn activeSourceLabel(self: View) []const u8 {
@@ -2419,9 +2419,9 @@ pub const GatewayCredential = struct {
     api_key: ?[]const u8,
     gateway_team: ?[]const u8,
     source: credentials.Source,
-    /// The fx login account, when the credential carries one.
+    /// The tx login account, when the credential carries one.
     account: ?[]const u8 = null,
-    /// The fx login team's slug, for display.
+    /// The tx login team's slug, for display.
     team_slug: ?[]const u8 = null,
 };
 
@@ -2454,7 +2454,7 @@ pub const Runtime = struct {
     source_inventory: SourceSet = .empty,
     unavailable_sources: SourceSet = .empty,
     stored_key_status: credentials.StoredKeyReadStatus = .not_attempted,
-    fx_login_status: credentials.FxLoginReadStatus = .not_attempted,
+    tx_login_status: credentials.TxLoginReadStatus = .not_attempted,
     onboarding_skipped: bool = false,
     picker_active: bool = false,
     /// Runs each time the picker opens from closed, before it shows, so the
@@ -2466,11 +2466,11 @@ pub const Runtime = struct {
     picker_include_skip: bool = false,
     picker_stage: PickerStage = .root,
     provider_picker_active: model_provider.ProviderId = .gateway,
-    fx_login_session_available: bool = false,
+    tx_login_session_available: bool = false,
     team_selection: ?login_flow.TeamSelection = null,
     team_query: std.ArrayList(u8) = .empty,
     sign_in_flow: login_flow.SignInRuntime = .{},
-    sign_in_source: credentials.Source = .fx_login,
+    sign_in_source: credentials.Source = .tx_login,
     sign_in_returns_to_root: bool = false,
     sign_in_code_visible: bool = false,
     sign_in_code_input: std.ArrayList(u8) = .empty,
@@ -2565,7 +2565,7 @@ pub const Runtime = struct {
         storage.source_inventory = .empty;
         storage.unavailable_sources = .empty;
         storage.stored_key_status = .not_attempted;
-        storage.fx_login_status = .not_attempted;
+        storage.tx_login_status = .not_attempted;
         storage.onboarding_skipped = false;
         storage.picker_active = false;
         storage.picker_opening = null;
@@ -2573,11 +2573,11 @@ pub const Runtime = struct {
         storage.picker_include_skip = false;
         storage.picker_stage = .root;
         storage.provider_picker_active = .gateway;
-        storage.fx_login_session_available = false;
+        storage.tx_login_session_available = false;
         storage.team_selection = null;
         storage.team_query = .empty;
         storage.sign_in_flow = .{};
-        storage.sign_in_source = .fx_login;
+        storage.sign_in_source = .tx_login;
         storage.sign_in_returns_to_root = false;
         storage.sign_in_code_visible = false;
         storage.sign_in_code_input = .empty;
@@ -2690,7 +2690,7 @@ pub const Runtime = struct {
         if (credential.needsRefreshAt(now_ms)) {
             if (freshness == .current or !credentials.sourceRefreshable(credential.source)) return null;
         }
-        if (credential.source == .fx_login) {
+        if (credential.source == .tx_login) {
             const team = credential.gatewayTeam() orelse return null;
             if (!types.validGatewayTeam(team)) return null;
         }
@@ -2721,7 +2721,7 @@ pub const Runtime = struct {
     }
 
     /// The selected sign-in as a background request sends with it, or null
-    /// when fx stores none for it.
+    /// when tx stores none for it.
     pub fn backgroundSignIn(self: *const Self) ?SharedSignIn {
         return SharedSignIn.forSource(self.credentialSource(), self.accountId(), self.gatewayTeam());
     }
@@ -2805,7 +2805,7 @@ pub const Runtime = struct {
         };
         const gateway_connected = self.source_inventory.contains(.vercel_oidc_token) or
             self.source_inventory.contains(.ai_gateway_api_key) or
-            self.source_inventory.contains(.fx_login) or
+            self.source_inventory.contains(.tx_login) or
             self.source_inventory.contains(.stored_key);
         const chatgpt_connected = self.source_inventory.contains(.chatgpt_subscription);
         const grok_connected = self.source_inventory.contains(.grok_subscription);
@@ -2818,7 +2818,7 @@ pub const Runtime = struct {
             else
                 null,
             .stored_key_status = if (provider == .gateway) self.stored_key_status else .not_attempted,
-            .fx_login_status = if (provider == .gateway) self.fx_login_status else .not_attempted,
+            .tx_login_status = if (provider == .gateway) self.tx_login_status else .not_attempted,
             .gateway_connected = gateway_connected,
             .chatgpt_connected = chatgpt_connected,
             .grok_connected = grok_connected,
@@ -2846,7 +2846,7 @@ pub const Runtime = struct {
             .selected_team = if (self.selected_credential) |credential| credential.gatewayTeam() else null,
             .refreshable = if (active_source) |source| credentials.sourceRefreshable(source) else false,
             .stored_key_status = self.stored_key_status,
-            .fx_login_status = self.fx_login_status,
+            .tx_login_status = self.tx_login_status,
             .onboarding_skipped = self.onboarding_skipped,
         };
     }
@@ -2854,12 +2854,12 @@ pub const Runtime = struct {
     pub fn recordStartupStatus(
         self: *Self,
         stored_key_status: credentials.StoredKeyReadStatus,
-        fx_login_status: credentials.FxLoginReadStatus,
+        tx_login_status: credentials.TxLoginReadStatus,
         load_failure: ?credentials.LoadFailure,
         onboarding_skipped: bool,
     ) void {
         self.stored_key_status = stored_key_status;
-        self.fx_login_status = fx_login_status;
+        self.tx_login_status = tx_login_status;
         self.onboarding_skipped = onboarding_skipped;
         if (self.auth_mode == .local and self.selected_credential == null) {
             self.credential_failure = if (load_failure) |failure| .{
@@ -3026,7 +3026,7 @@ pub const Runtime = struct {
         return .{ .ready = task.action };
     }
 
-    /// Starts listing the fx login's teams in a `std.Io` task, unless one is
+    /// Starts listing the tx login's teams in a `std.Io` task, unless one is
     /// loading; `takeTeamList` returns the result once to the screen that
     /// asked for it.
     pub fn beginTeamList(self: *Self, alloc: Allocator, purpose: TeamListPurpose, check: ?GatewayTeamCheck) !void {
@@ -3098,13 +3098,13 @@ pub const Runtime = struct {
     fn applySourceInventory(self: *Self, inventory: SourceInventory) void {
         self.source_inventory = inventory.available;
         self.unavailable_sources = inventory.unavailable;
-        self.fx_login_session_available = inventory.available.contains(.fx_login);
+        self.tx_login_session_available = inventory.available.contains(.tx_login);
         self.setGooglePlanEmail(inventory.googleEmail());
         if (!inventory.available.contains(.stored_key) and !inventory.unavailable.contains(.stored_key)) {
             self.stored_key_status = .not_found;
         }
-        if (!inventory.available.contains(.fx_login) and !inventory.unavailable.contains(.fx_login)) {
-            self.fx_login_status = .absent;
+        if (!inventory.available.contains(.tx_login) and !inventory.unavailable.contains(.tx_login)) {
+            self.tx_login_status = .absent;
         }
         if (self.credentialSource()) |source| {
             if (source != .host_managed and !inventory.unavailable.contains(source)) self.source_inventory.insert(source);
@@ -3162,7 +3162,7 @@ pub const Runtime = struct {
             .active_provider = self.provider_picker_active,
             .include_skip = self.picker_include_skip,
             .stage = self.picker_stage,
-            .fx_login_session_available = self.fx_login_session_available,
+            .tx_login_session_available = self.tx_login_session_available,
             .team_list_loading = self.team_list_task != null,
             .teams = if (self.team_selection) |*selection| selection.teams.items else &.{},
             .current_team = if (self.team_selection) |*selection|
@@ -3357,11 +3357,11 @@ pub const Runtime = struct {
     }
 
     pub fn openSignInPicker(self: *Self, alloc: Allocator) !bool {
-        return self.openSignInPickerWithParent(alloc, false, .fx_login);
+        return self.openSignInPickerWithParent(alloc, false, .tx_login);
     }
 
     pub fn openSignInPickerFromRoot(self: *Self, alloc: Allocator) !bool {
-        return self.openSignInPickerWithParent(alloc, true, .fx_login);
+        return self.openSignInPickerWithParent(alloc, true, .tx_login);
     }
 
     pub fn openChatGptSignInPickerFromRoot(self: *Self, alloc: Allocator) !bool {
@@ -3402,7 +3402,7 @@ pub const Runtime = struct {
     ) !bool {
         self.exitSignInStage(alloc);
         const started = switch (source) {
-            .fx_login => try self.sign_in_flow.start(alloc, self.oauth_transport),
+            .tx_login => try self.sign_in_flow.start(alloc, self.oauth_transport),
             .chatgpt_subscription => try chatgpt_oauth.startSignIn(&self.sign_in_flow, alloc, self.oauth_transport),
             .grok_subscription => try grok_oauth.startSignIn(&self.sign_in_flow, alloc, self.oauth_transport),
             .google_subscription => try google_oauth.startSignIn(&self.sign_in_flow, alloc, self.oauth_transport),
@@ -3420,7 +3420,7 @@ pub const Runtime = struct {
         return true;
     }
 
-    /// Starts Vercel's sign-in for one team of the fx login, such as a team
+    /// Starts Vercel's sign-in for one team of the tx login, such as a team
     /// with SAML single sign-on, on the sign-in screen
     /// (`login_flow.SignInRuntime.startTeamSignIn`). Takes `request`, also
     /// when the sign-in does not start. `check` checks the teams with the
@@ -3449,7 +3449,7 @@ pub const Runtime = struct {
         self.activatePicker();
         self.picker_stage = .sign_in;
         self.picker_selection = null;
-        self.sign_in_source = .fx_login;
+        self.sign_in_source = .tx_login;
         self.sign_in_returns_to_root = false;
         self.sign_in_code_visible = false;
         self.team_sign_in = owned;
@@ -3914,7 +3914,7 @@ pub const Runtime = struct {
         credential.team_slug = null;
         self.source_inventory.insert(source);
         self.unavailable_sources.remove(source);
-        if (source == .fx_login) self.fx_login_session_available = true;
+        if (source == .tx_login) self.tx_login_session_available = true;
         if (source == .stored_key) self.stored_key_status = .not_attempted;
         return change;
     }
@@ -3970,7 +3970,7 @@ pub const Runtime = struct {
         ) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             return .{ .failed = .{
-                .source = requestedSource(provider, preferred) orelse .fx_login,
+                .source = requestedSource(provider, preferred) orelse .tx_login,
                 .err = err,
             } };
         };
@@ -4048,7 +4048,7 @@ pub const Runtime = struct {
     /// Revokes a signed-out session's tokens on a worker and takes ownership
     /// of `target`. Returns false, after abandoning `target`, when the worker
     /// cannot start; the revocation then did not happen, and the tokens stay
-    /// kept for a retry. `kept` is this fx's lease on `target`'s tokens, kept
+    /// kept for a retry. `kept` is this tx's lease on `target`'s tokens, kept
     /// to revoke later (`pending_revocation`), or null when they are not kept.
     pub fn beginRemoteRevocation(self: *Self, target: RemoteRevocation, kept: ?pending_revocation.Lease) bool {
         return self.startRemoteRevocation(target, kept, false);
@@ -4085,7 +4085,7 @@ pub const Runtime = struct {
         };
     }
 
-    /// How many kept sign-outs the start retry found dropped before fx could
+    /// How many kept sign-outs the start retry found dropped before tx could
     /// revoke them, once; 0 until that retry ends.
     pub fn takeKeptSignOutsDropped(self: *Self) u32 {
         const task = self.kept_sign_out_retry_task orelse return 0;
@@ -4226,8 +4226,8 @@ pub const Runtime = struct {
         return was_active or was_available;
     }
 
-    pub fn reconcileAfterFxLoginLogout(self: *Self, alloc: Allocator) !bool {
-        return self.reconcileAfterFxLoginLogoutWithDeps(
+    pub fn reconcileAfterTxLoginLogout(self: *Self, alloc: Allocator) !bool {
+        return self.reconcileAfterTxLoginLogoutWithDeps(
             alloc,
             self,
             probeCredentialSource,
@@ -4235,14 +4235,14 @@ pub const Runtime = struct {
         );
     }
 
-    fn reconcileAfterFxLoginLogoutWithDeps(
+    fn reconcileAfterTxLoginLogoutWithDeps(
         self: *Self,
         alloc: Allocator,
         ctx: ?*anyopaque,
         probe: SourceProbeFn,
         loader: CredentialLoaderFn,
     ) !bool {
-        const login_was_active = self.credentialSource() == .fx_login;
+        const login_was_active = self.credentialSource() == .tx_login;
         if (login_was_active) {
             if (self.selected_credential) |*credential| credential.deinit(alloc);
             self.selected_credential = null;
@@ -4271,7 +4271,7 @@ pub const Runtime = struct {
         return null;
     }
 
-    /// The row the team list offers first: the saved team when fx can use
+    /// The row the team list offers first: the saved team when tx can use
     /// it, else the first team it can use (`team_readiness.defaultIndex`).
     fn defaultTeamChoice(self: *const Self) ?Choice {
         const teams = self.pickerView().teams;

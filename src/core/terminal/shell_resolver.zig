@@ -27,7 +27,7 @@ pub fn shellKind(path: []const u8) ?ShellKind {
 }
 
 /// Candidates for the shell that runs when the login shell is neither Bash nor
-/// Zsh, in the order fx tries them. Only fixed system paths belong here: the
+/// Zsh, in the order tx tries them. Only fixed system paths belong here: the
 /// login shell's directory and `PATH` are never searched (`RULES.md` R4.4).
 /// The last entry covers NixOS hosts without `/bin/bash`.
 const bash_fallbacks = [_][]const u8{
@@ -45,7 +45,7 @@ fn fallbackCandidates() []const []const u8 {
     return if (builtin.target.os.tag == .macos) &zsh_fallbacks else &bash_fallbacks;
 }
 
-/// Reports whether `path` names a file that fx can run as a shell.
+/// Reports whether `path` names a file that tx can run as a shell.
 const FallbackProbe = *const fn (path: []const u8) bool;
 
 /// Returns the first candidate that `is_executable` accepts. When none does,
@@ -236,8 +236,8 @@ pub fn profileShell(
 const captured_zsh_user_prelude = "\\builtin trap - TERM; ";
 
 /// A startup file can define a function named `builtin`, and zsh and bash run
-/// a function before a builtin of the same name, so every `\builtin` line fx
-/// adds would run the user's function instead. fx removes such a function
+/// a function before a builtin of the same name, so every `\builtin` line tx
+/// adds would run the user's function instead. tx removes such a function
 /// before its own lines. The zsh test runs no command when there is no such
 /// function, so it can't fail under `errexit`; bash's `unset -f` succeeds
 /// either way.
@@ -255,7 +255,7 @@ const zsh_command_prelude = zsh_unshadow_builtin ++ "\\builtin unsetopt equals; 
 const runner_launch_shell = "/bin/sh";
 
 /// The runner launch kind (spec L3): `/bin/sh -c` without `-l`. A non-interactive
-/// POSIX shell reads no startup file, and the runner keeps fx's own environment, so
+/// POSIX shell reads no startup file, and the runner keeps tx's own environment, so
 /// there is no clean start, no zsh prelude and no snapshot replay.
 pub fn runnerLaunch(command: []const u8) Invocation {
     var invocation = Invocation{ .path = runner_launch_shell };
@@ -302,7 +302,7 @@ pub fn capturedInvocation(
 
 /// Stderr marker, followed by a nonce, that a snapshot bootstrap writes with
 /// exit status 125 when the replay stopped before the command could start.
-pub const snapshot_replay_failure_prefix = "fx-shell-snapshot-replay-failed:";
+pub const snapshot_replay_failure_prefix = "tx-shell-snapshot-replay-failed:";
 
 /// Builds the clean-shell argv for a snapshot run. The shell sources the
 /// replay and the command from stdin, so no snapshot text or command appears
@@ -351,11 +351,11 @@ pub fn snapshotInvocation(
     errdefer bootstrap.deinit(alloc);
     try bootstrap.appendSlice(alloc, park_stderr);
     try bootstrap.appendSlice(alloc, load_replay);
-    try bootstrap.appendSlice(alloc, "__fx_snapshot_status=$?; ");
+    try bootstrap.appendSlice(alloc, "__tx_snapshot_status=$?; ");
     try bootstrap.appendSlice(alloc, restore_stderr);
     try bootstrap.appendSlice(
         alloc,
-        "if [[ -z ${__fx_snapshot_restored-} ]]; then \\builtin printf '%s' ",
+        "if [[ -z ${__tx_snapshot_restored-} ]]; then \\builtin printf '%s' ",
     );
     try appendShellWord(&bootstrap, alloc, failure_marker);
     // Re-raise the common termination signals so the supervisor reports a
@@ -363,9 +363,9 @@ pub fn snapshotInvocation(
     try bootstrap.appendSlice(
         alloc,
         " >&2; \\builtin exit 125; fi; " ++
-            "case $__fx_snapshot_status in 129|130|137|143) " ++
-            "\\builtin kill -$((__fx_snapshot_status - 128)) $$;; esac; " ++
-            "\\builtin exit $__fx_snapshot_status",
+            "case $__tx_snapshot_status in 129|130|137|143) " ++
+            "\\builtin kill -$((__tx_snapshot_status - 128)) $$;; esac; " ++
+            "\\builtin exit $__tx_snapshot_status",
     );
     invocation.setCommand(try bootstrap.toOwnedSlice(alloc));
     return invocation;
@@ -388,7 +388,7 @@ pub fn snapshotScript(
     errdefer output.deinit(alloc);
     try output.appendSlice(alloc, replay);
     if (replay.len != 0 and replay[replay.len - 1] != '\n') try output.append(alloc, '\n');
-    try output.appendSlice(alloc, "__fx_snapshot_restored=1\n");
+    try output.appendSlice(alloc, "__tx_snapshot_restored=1\n");
     if (kind == .zsh) try output.appendSlice(alloc, zsh_command_prelude);
     try output.appendSlice(alloc, "\\builtin eval -- ");
     try appendShellWord(&output, alloc, command);
@@ -398,7 +398,7 @@ pub fn snapshotScript(
 
 /// Payload section markers written by `snapshotCaptureScript`. Each marker is
 /// followed by `:` and the capture nonce.
-pub const snapshot_marker_prefix = "FXSNAP:";
+pub const snapshot_marker_prefix = "TXSNAP:";
 
 // The replay starts by removing every alias. zsh starts with default aliases
 // such as `run-help`, and a startup file that replaces one with a function,
@@ -452,7 +452,7 @@ pub fn buildBootstrap(
 
     try output.appendSlice(alloc, "set +x; ");
     // The shell's startup files run before this text, so each value here
-    // wins over one they set, and a value fx has none for is unset.
+    // wins over one they set, and a value tx has none for is unset.
     for (child_env.variables(identity)) |variable| {
         if (variable.value) |value| {
             try output.appendSlice(alloc, "export ");
@@ -466,7 +466,7 @@ pub fn buildBootstrap(
         try output.appendSlice(alloc, "; ");
     }
     if (command_path) |path| {
-        try output.appendSlice(alloc, "fx_terminal_command=$(< ");
+        try output.appendSlice(alloc, "tx_terminal_command=$(< ");
         try appendShellWord(&output, alloc, path);
         try output.appendSlice(alloc, ") || exit 125; ");
     }
@@ -488,8 +488,8 @@ pub fn buildBootstrap(
         });
         try output.appendSlice(
             alloc,
-            "builtin eval -- \"$fx_terminal_command\"; " ++
-                "fx_terminal_status=$?; exit \"$fx_terminal_status\"\n",
+            "builtin eval -- \"$tx_terminal_command\"; " ++
+                "tx_terminal_status=$?; exit \"$tx_terminal_status\"\n",
         );
     } else {
         try output.appendSlice(alloc, " || exit 125\n");
@@ -519,7 +519,7 @@ fn appendMarker(
 ) Allocator.Error!void {
     try appendShellWord(output, alloc, executable);
     inline for (.{
-        "--fx-internal-terminal-control",
+        "--tx-internal-terminal-control",
         control_path,
         nonce,
         event,

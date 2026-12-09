@@ -1,5 +1,5 @@
 //! Whether a terminal hung up: a read or write error, end of input, or a
-//! poll that shows the terminal closed, was revoked, or lost fx's process
+//! poll that shows the terminal closed, was revoked, or lost tx's process
 //! group from the foreground (`tests/tla/terminal_hangup/TerminalHangup.tla`
 //! and `tests/tla/cli_hangup/CliHangup.tla` `GoneIsQuiet`). The terminal app,
 //! the CLI commands, sign-in, and MCP prompts ask it, so it imports nothing
@@ -100,7 +100,7 @@ fn fdIsTerminal(fd: std.posix.fd_t) bool {
 }
 
 /// Whether `err` on terminal `fd` happened because the terminal hung up, was
-/// revoked, or no longer has fx's process group in the foreground
+/// revoked, or no longer has tx's process group in the foreground
 /// (`tests/tla/terminal_hangup/TerminalHangup.tla` `GoneIsQuiet`).
 pub fn terminalGone(fd: std.posix.fd_t, err: anyerror) bool {
     if (err != error.InputOutput) return false;

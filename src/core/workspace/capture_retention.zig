@@ -1,7 +1,7 @@
 //! Retention of workspace captures: captures stay while
 //! their session exists, within one budget for the whole profile.
 //!
-//! Before a capture writes, `check` reads the space `~/.fx/captures` takes
+//! Before a capture writes, `check` reads the space `~/.tx/captures` takes
 //! and never runs maintenance, so a turn never waits for it. When the space
 //! is over the budget and maintenance is due, or the measure ran out of
 //! time, `check` refuses the capture with `Admission.due` set, and the
@@ -708,7 +708,7 @@ fn collect(arena: Allocator, io: std.Io, ready: safe_git.StoreReady, store_dir: 
 
 /// The store command that packs and prunes, pruning only unreachable
 /// objects older than `locked_unix_seconds`, when maintenance took the
-/// store's every capture lock. A prune still running after fx dies, its locks
+/// store's every capture lock. A prune still running after tx dies, its locks
 /// gone, then never deletes an object a new capture wrote.
 fn gcCommand(locked_unix_seconds: i64) safe_git.StoreCommand {
     return .{ .gc_locked = .{ .locked_unix = locked_unix_seconds } };

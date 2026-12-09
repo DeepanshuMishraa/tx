@@ -11,7 +11,7 @@
 //! refuses a second until the first is taken.
 //!
 //! `tests/tla/clipboard_read/ClipboardRead.tla` models the read, and
-//! `tests/tla/drivers/clipboard_read/driver.ts` checks the built fx against it.
+//! `tests/tla/drivers/clipboard_read/driver.ts` checks the built tx against it.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -67,7 +67,7 @@ pub const Finished = struct {
 };
 
 /// Exports the clipboard image within a budget. `supported` is false where
-/// fx cannot read clipboard images, which makes `start` a silent no-op.
+/// tx cannot read clipboard images, which makes `start` a silent no-op.
 pub const Loader = struct {
     ctx: ?*anyopaque = null,
     load: *const fn (?*anyopaque, Allocator, CaptureBudget) anyerror!ClipboardImageAttachment,

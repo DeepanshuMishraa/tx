@@ -1,6 +1,6 @@
 //! In-memory record of auto-mode safety reviews, for `/trace`.
 //!
-//! In auto mode a reviewer model decides whether fx runs an action, and fx
+//! In auto mode a reviewer model decides whether tx runs an action, and tx
 //! wrote that decision only to the debug log, which is off by default. This
 //! keeps the last 64 reviews, and apart from them the last 32 that did not
 //! clear, so a session of cleared commands can't push out the one that was
@@ -55,14 +55,14 @@ pub const Attempt = struct {
 };
 
 pub const Outcome = enum(u8) {
-    /// The reviewer cleared the action, and fx ran it.
+    /// The reviewer cleared the action, and tx ran it.
     clear,
-    /// The reviewer cautioned, and fx held the action.
+    /// The reviewer cautioned, and tx held the action.
     caution,
     /// No decision: no reviewer, no review context, a spent review budget,
-    /// or a reviewer request that failed. fx held the action.
+    /// or a reviewer request that failed. tx held the action.
     unavailable,
-    /// The reviewer couldn't check the evidence, and fx held the action.
+    /// The reviewer couldn't check the evidence, and tx held the action.
     held,
     /// The review ended with an error, such as a cancel.
     @"error",
@@ -79,7 +79,7 @@ pub const Review = struct {
     outcome: Outcome = .clear,
     risk: Risk = .none,
     origin: Origin = .root,
-    /// A hold fx reused from an earlier review in the same turn.
+    /// A hold tx reused from an earlier review in the same turn.
     reused: bool = false,
     call_id_buf: [max_call_id_len]u8 = @splat(0),
     call_id_len: u8 = 0,
@@ -151,7 +151,7 @@ pub const Record = struct {
     at_ms: i64,
 };
 
-/// Reviews this session, kept or not. `reviews` counts the reviews fx made or
+/// Reviews this session, kept or not. `reviews` counts the reviews tx made or
 /// tried; the outcome counts split them. A reused hold counts only in
 /// `reused`.
 pub const Counts = struct {

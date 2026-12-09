@@ -27,4 +27,4 @@ jobs:
       - name: Smoke test
         run: ./zig-out/bin/tx --version
       - name: Unit tests
-        run: zig build test-fx
+        run: zig build test-tx

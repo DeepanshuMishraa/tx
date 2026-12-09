@@ -13,7 +13,7 @@
 const std = @import("std");
 const debug_trace = @import("../shared/debug_trace.zig");
 
-/// The deepest value fx accepts from a server: 128 levels of arrays and objects, where `{}` is one level.
+/// The deepest value tx accepts from a server: 128 levels of arrays and objects, where `{}` is one level.
 /// `std.json.Stringify` holds 256 levels, and a writer wraps the value it writes in at most 4 more
 /// (headroom: none adds more than 2, the model's envelope), so 128 leaves room.
 /// `tests/tla/mcp/WireDepth.tla` `NoWriterOverflow`: whatever an entry point accepts, every writer behind

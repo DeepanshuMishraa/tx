@@ -16,7 +16,7 @@ const types = @import("../shared/types.zig");
 /// How a provider is authenticated. Subscription providers expose no methods;
 /// choosing one acts directly instead of opening the method column.
 pub const Method = enum {
-    /// Browser sign-in that yields an fx login session.
+    /// Browser sign-in that yields a tx login session.
     oauth,
     /// Browser sign-in for Google AI Ultra plan.
     plan,
@@ -27,7 +27,7 @@ pub const Method = enum {
 pub const max_provider_options = provider_catalog.entries.len + configured_provider.max_providers;
 const max_method_options = 2;
 /// The team column lists at most this many teams: the 10 pages of 20 teams
-/// that fx reads from `/v2/teams` (`login_flow.max_team_pages`). A longer
+/// that tx reads from `/v2/teams` (`login_flow.max_team_pages`). A longer
 /// list shows its first 200, and the default row is one of them.
 pub const max_team_options = 200;
 pub const max_column_options = @max(max_team_options, @max(max_provider_options, max_method_options));
@@ -59,11 +59,11 @@ pub fn writeKeyField(out: *[max_key_field_bytes]u8, mask_count: usize) []const u
 /// The distinction is who supplies the key, not where the secret sleeps: an
 /// `env` key may well live in a password manager the user's shell reads.
 pub const KeySource = enum {
-    /// AI_GATEWAY_API_KEY handed to fx through the environment.
+    /// AI_GATEWAY_API_KEY handed to tx through the environment.
     env,
-    /// The key fx saved itself when one was pasted.
+    /// The key tx saved itself when one was pasted.
     saved,
-    /// Paste a key fx does not have yet.
+    /// Paste a key tx does not have yet.
     new,
 };
 
@@ -80,7 +80,7 @@ pub fn keySourceSlug(source: KeySource) []const u8 {
 pub fn keySourceAnnotation(source: KeySource, current: bool) []const u8 {
     return switch (source) {
         .env => if (current) "AI_GATEWAY_API_KEY · current" else "AI_GATEWAY_API_KEY",
-        .saved => if (current) "saved by fx · current" else "saved by fx",
+        .saved => if (current) "saved by tx · current" else "saved by tx",
         .new => "paste a key",
     };
 }
@@ -142,7 +142,7 @@ pub const visible_providers_without_google: []const model_provider.ProviderId = 
 };
 
 /// The providers this process offers, in catalog order. Every provider list
-/// reads it: `/provider`, `/login`, the `fx login` question, the setup picker,
+/// reads it: `/provider`, `/login`, the `tx login` question, the setup picker,
 /// and ACP. While `experimental.google` is off, Google is left out as the WASM
 /// host leaves it out.
 pub fn offeredProviders() []const model_provider.ProviderId {
@@ -168,7 +168,7 @@ pub fn providerMethods(id: model_provider.ProviderId) []const Method {
 /// method covers every key origin, not just the environment variable.
 pub fn methodMatchesSource(method: Method, source: types.CredentialSource) bool {
     return switch (method) {
-        .oauth => source == .fx_login or source == .vercel_oidc_token,
+        .oauth => source == .tx_login or source == .vercel_oidc_token,
         .plan => source == .google_subscription,
         .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key,
     };

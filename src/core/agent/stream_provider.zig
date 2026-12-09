@@ -312,7 +312,7 @@ pub fn validate_prompt_lanes(
 /// permission feedback, so the rules ride on the message that reached them
 /// and no provider sees a system message inside the conversation. Every
 /// carried tag in tool output (`model_context_encoding.writeCarriedEscaped`)
-/// starts with `&lt;` instead, so only fx can open those blocks there. The
+/// starts with `&lt;` instead, so only tx can open those blocks there. The
 /// note itself is not escaped: its writers escape the text they take in. A note with no tool result before it joins the user
 /// message right before it: the note a resumed turn starts with joins that
 /// turn's own message, and a saved turn rebuilds the same order, so a resume
@@ -439,7 +439,7 @@ pub const FailureKind = enum {
     request_too_large,
     rate_limited,
     /// A 429 whose body names a used-up quota or spend cap: waiting does not
-    /// restore it, so fx does not resend.
+    /// restore it, so tx does not resend.
     quota_exhausted,
     server_error,
     bad_gateway,
@@ -656,7 +656,7 @@ pub const Provider = struct {
 
     /// A reply `model` wrote keeps its reasoning only after the exact
     /// messages it was written after, for any model whose replies a session
-    /// on this provider may hold, so fx's own summary keeps no such reply.
+    /// on this provider may hold, so tx's own summary keeps no such reply.
     pub fn bindsReasoning(self: Provider, model: []const u8) bool {
         if (self.binds_reasoning_fn) |binds| return binds(model);
         return self.providerCompaction(model) != null;

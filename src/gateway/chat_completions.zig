@@ -221,7 +221,7 @@ const LoadedModels = struct {
     /// Owned entries: the declared models in the settings' order, then
     /// the ones only the server lists, in its order.
     entries: std.ArrayList(catalog.ModelCatalogEntry),
-    /// Why the server's list is missing, when fx asked for it.
+    /// Why the server's list is missing, when tx asked for it.
     failure: ?transport.ModelsFailure = null,
 };
 

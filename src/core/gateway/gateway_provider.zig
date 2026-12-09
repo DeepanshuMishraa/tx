@@ -497,7 +497,7 @@ pub const CapabilityResolver = struct {
 };
 
 /// Hands an AI Gateway catalog's Token Pass marks to `token_pass_team`, for
-/// `fx ask` and ACP, which resolve models through this catalog. Another
+/// `tx ask` and ACP, which resolve models through this catalog. Another
 /// provider's catalog says nothing about the AI Gateway team.
 fn publishTokenPassModels(provider: model_catalog.Provider, entries: []const model_catalog.ModelCatalogEntry) void {
     if (provider.provider_id != .gateway) return;

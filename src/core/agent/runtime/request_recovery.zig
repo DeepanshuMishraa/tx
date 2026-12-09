@@ -24,13 +24,13 @@
 //! newest one to resume the request (`tests/tla/recovery/Resume.tla`). Every
 //! request that keeps a record registers for `closeActive`, which SIGHUP and
 //! SIGTERM call from the closer thread, and a terminal that hangs up calls
-//! from the main thread. One fx process runs main, its subagents and other
+//! from the main thread. One tx process runs main, its subagents and other
 //! instances, and each can have a request in flight.
 //!
 //! Without a retry budget (`retry_budget_ms == null`), the module retries every
 //! transient failure for as long as it lasts, except for unreadable replies and
 //! OS errors that Zig has no name for: only Esc ends a request whose other
-//! failures keep coming. `fx ask` sets `retry_budget_ms` (5 minutes from the
+//! failures keep coming. `tx ask` sets `retry_budget_ms` (5 minutes from the
 //! request's first failure), after which transient failures end the request on
 //! its error.
 
@@ -65,7 +65,7 @@ const ticker_interval_ns: i96 = if (builtin.is_test) 5 * std.time.ns_per_ms else
 /// The virtual boot clock tests start at.
 const test_epoch_ms: u64 = 1_000_000;
 
-/// The module's failure kind for each of fx's transient causes, and null for
+/// The module's failure kind for each of tx's transient causes, and null for
 /// a cause that never reaches it. Every failure site in the turn loop reports
 /// through this.
 pub fn failureKind(cause: types.ModelRecoveryCause) ?Failure.Kind {
@@ -91,14 +91,14 @@ const max_unreadable_replies = 3;
 const max_unnamed_os_errors = 3;
 
 /// Whether the store now holds a login the waiting request can send, other
-/// than the one the provider refused, as another fx process that signs in
+/// than the one the provider refused, as another tx process that signs in
 /// saves.
 const SignInRenewed = struct {
     ctx: *anyopaque,
     check: *const fn (ctx: *anyopaque) bool,
 };
 
-/// Told after each failure whether fx sends the request again on its own:
+/// Told after each failure whether tx sends the request again on its own:
 /// when it does not, the turn loop shows the failed call's Ctrl+O line as a
 /// final error at once.
 pub const FailureNoted = struct {
@@ -115,12 +115,12 @@ pub const RequestRecovery = struct {
     /// end the turn instead (`canAskUser`).
     continue_flag: ?*std.atomic.Value(bool) = null,
     /// Optional retry budget in milliseconds from a request's first failure.
-    /// Only `fx ask` sets this; null keeps retrying without a time cap.
+    /// Only `tx ask` sets this; null keeps retrying without a time cap.
     retry_budget_ms: ?u64 = null,
     /// Set by the same host when the sign-in it opened for this request
     /// closes without a new login (`recovery.Event.sign_in_closed`).
     sign_in_closed_flag: ?*std.atomic.Value(bool) = null,
-    /// Set by fx while the request waits for a sign-in. Asked about once a
+    /// Set by tx while the request waits for a sign-in. Asked about once a
     /// second; a new login answers the wait as the user's continue does.
     sign_in_renewed: ?SignInRenewed = null,
     failure_noted: ?FailureNoted = null,
@@ -144,7 +144,7 @@ pub const RequestRecovery = struct {
     state: recovery.State = .{},
     /// Sends the module asked for in this process, including the first.
     attempts: u16 = 0,
-    /// The try number of the request's latest send, counted across the fx
+    /// The try number of the request's latest send, counted across the tx
     /// processes it ran in (`recovery.currentTry`), or of the try a resume
     /// cut off while it asks the user first. Kept after the module ends the
     /// request, so `recovered` and `failed` name the try the status line
@@ -166,7 +166,7 @@ pub const RequestRecovery = struct {
     /// other send, including a sign-in wait's own resend, since the request
     /// still waits for the user, and the resend after the user signs in. The
     /// turn loop's next send takes it (`takeOwnResend`), so a resend of
-    /// fx's own inside it, such as after a compaction, is none, and the
+    /// tx's own inside it, such as after a compaction, is none, and the
     /// send's failure, answer or cancel drops one no send took.
     own_resend: ?types.OwnResend = null,
     /// The kind of this request's last failed send (`failed`), reported with every status after it.
@@ -188,7 +188,7 @@ pub const RequestRecovery = struct {
     /// A record on disk says a send is or was in flight; a completed
     /// response or the request's end clears it.
     record_live: bool = false,
-    /// `closeActive` saved the record marked clean: fx is exiting, and
+    /// `closeActive` saved the record marked clean: tx is exiting, and
     /// nothing after that may replace it.
     closed: bool = false,
     /// What `closeForYield` replaced, so a cancelled restart can put the
@@ -312,7 +312,7 @@ pub const RequestRecovery = struct {
         return written;
     }
 
-    /// Takes this request's lock for a reopen once fx is not closing, and
+    /// Takes this request's lock for a reopen once tx is not closing, and
     /// returns with the lock held. The close is checked with the lock held:
     /// `closeActive` sets the latch before it takes this lock, so a close
     /// that starts after the check finds the request open and closes it, and
@@ -344,7 +344,7 @@ pub const RequestRecovery = struct {
         if (self.closed) return false;
         // The person cancelled this turn: its cancel mark, which the close
         // writes next, decides the next launch, and a clean record would say
-        // fx closed it instead (D108).
+        // tx closed it instead (D108).
         if (self.deps.cancel_intent) |flag| if (flag.load(.seq_cst)) {
             self.closed = true;
             debug_trace.eventf("recovery", "closed", self.trace_ctx, "record_written=false reason=cancelled", .{});
@@ -410,7 +410,7 @@ pub const RequestRecovery = struct {
     /// record and this fails, so no send goes out without its record.
     /// Called on the request's own thread.
     pub fn reopenAfterYield(self: *RequestRecovery) ReopenError!void {
-        // A restart cancelled while fx closes reopens nothing: its send's
+        // A restart cancelled while tx closes reopens nothing: its send's
         // record would replace the clean one the close saved.
         self.lockForReopen();
         defer self.mutex.unlock(io_mod.getIo());
@@ -438,7 +438,7 @@ pub const RequestRecovery = struct {
     /// request it belongs to (`tests/tla/recovery/Resume.tla` CancelRestart).
     /// Writes nothing. Called on the request's own thread.
     pub fn reopenForRebuild(self: *RequestRecovery) ReopenError!void {
-        // As in `reopenAfterYield`: a restart cancelled while fx closes reopens
+        // As in `reopenAfterYield`: a restart cancelled while tx closes reopens
         // nothing, or the rebuilt request's send record would replace the clean
         // one the close kept (`tests/tla/recovery/HeadlessClose.tla` NoStepAfterClose).
         self.lockForReopen();
@@ -458,7 +458,7 @@ pub const RequestRecovery = struct {
     /// then ends it as any other request and clears what it shows. Called on
     /// the request's own thread.
     pub fn reopenToCancel(self: *RequestRecovery) void {
-        // As in `reopenAfterYield`: while fx closes, the cancel must not end the
+        // As in `reopenAfterYield`: while tx closes, the cancel must not end the
         // request over the clean record the close kept, which resumes the turn.
         self.lockForReopen();
         defer self.mutex.unlock(io_mod.getIo());
@@ -480,7 +480,7 @@ pub const RequestRecovery = struct {
         return !self.closed and self.record_live;
     }
 
-    /// Whether fx closed this request for a closed window, leaving its turn
+    /// Whether tx closed this request for a closed window, leaving its turn
     /// open with a clean record for the next launch to resume
     /// (`tests/tla/recovery/Resume.tla` Close).
     pub fn isClosed(self: *RequestRecovery) bool {
@@ -508,7 +508,7 @@ pub const RequestRecovery = struct {
             debug_trace.eventf("recovery", "answer_dropped", self.trace_ctx, "event=sign_in_closed origin=failed_send reason=the_failed_send_tried_the_saved_login", .{});
         };
         const send = try self.event(.{ .failed = failure });
-        // fx compacts a request before it reports it too long, so the turn
+        // tx compacts a request before it reports it too long, so the turn
         // loop reports a compacted send's failure again at once
         // (`orchestrator.zig` waitForUser), and the hook hears that answer.
         if (send) |planned| if (planned.compact_first) return send;
@@ -527,7 +527,7 @@ pub const RequestRecovery = struct {
     }
 
     /// Whether the host can answer a request that needs the user. Hosts that
-    /// cannot keep fx's own handling and end the turn.
+    /// cannot keep tx's own handling and end the turn.
     pub fn canAskUser(self: *const RequestRecovery) bool {
         return self.continue_flag != null;
     }
@@ -624,8 +624,8 @@ pub const RequestRecovery = struct {
         _ = try self.event(.user_cancel);
     }
 
-    /// fx's own terminal status replaces the module's on the host. Terminal
-    /// failures keep fx's handling and wording in this change. The terminal
+    /// tx's own terminal status replaces the module's on the host. Terminal
+    /// failures keep tx's handling and wording in this change. The terminal
     /// status is the request's result, so nothing reports over it.
     pub fn replaceStatus(self: *RequestRecovery, status: types.RouteRecoveryStatus) !void {
         const io = io_mod.getIo();
@@ -640,7 +640,7 @@ pub const RequestRecovery = struct {
     }
 
     /// The request ended on an error with no success, cancel, or terminal
-    /// status of fx's own, for example an HTTP error after a retry or a
+    /// status of tx's own, for example an HTTP error after a retry or a
     /// resend that never reached the transport. After the host showed a
     /// status, hosts that report a result get `failed`, which also clears the
     /// TUI's status line; otherwise a module status still shown is cleared.
@@ -711,9 +711,9 @@ pub const RequestRecovery = struct {
 
     /// For a send the turn loop makes now: its try number and cause when it
     /// is the module's own resend after a failure, and null when it is the
-    /// first send, the user's answer, a resume, or a resend of fx's own
+    /// first send, the user's answer, a resume, or a resend of tx's own
     /// inside the module's send. A call's record keeps them, so a replay can
-    /// tell a failure fx retried from one it did not, and name it as the
+    /// tell a failure tx retried from one it did not, and name it as the
     /// status line did.
     pub fn takeOwnResend(self: *RequestRecovery) ?types.OwnResend {
         const io = io_mod.getIo();
@@ -724,7 +724,7 @@ pub const RequestRecovery = struct {
         return taken;
     }
 
-    /// The try number of the request's latest send, counted across the fx
+    /// The try number of the request's latest send, counted across the tx
     /// processes it ran in, as the status line names it
     /// (`recovery.currentTry`). `attempt` counts this process's sends only.
     pub fn tryNumber(self: *RequestRecovery) u16 {
@@ -749,7 +749,7 @@ pub const RequestRecovery = struct {
     /// refresh the sign-in status the turn loop already published for it
     /// (`recovery.zig` `onTick`, phase `sending`): no clear, no send. Until
     /// `endSend`, every other route status for the request also comes from
-    /// this file under `mutex` (`responding`'s clear), and fx's terminal
+    /// this file under `mutex` (`responding`'s clear), and tx's terminal
     /// statuses go through `replaceStatus` only after the stream returns.
     /// The turn loop keeps calling the host's other callbacks meanwhile, and
     /// each host takes a status from another thread safely:
@@ -757,12 +757,12 @@ pub const RequestRecovery = struct {
     /// - TUI (`app_callbacks.agentPushRouteRecoveryStatus`): copies the event
     ///   with `std.heap.c_allocator` and queues it under `worker_mutex`.
     /// - ACP (`AcpContext.sendModelRecoveryStatus`): formats into a local
-    ///   writer and writes one frame under `jsonrpc.Writer.mutex`; libfx's
+    ///   writer and writes one frame under `jsonrpc.Writer.mutex`; libtx's
     ///   writer callback queues under its own mutex. The allocator is the
-    ///   server loop's (`processAllocator()` for `fx acp`, `c_allocator` for
-    ///   libfx, and `state.alloc` for subagent children), never an arena, and
+    ///   server loop's (`processAllocator()` for `tx acp`, `c_allocator` for
+    ///   libtx, and `state.alloc` for subagent children), never an arena, and
     ///   the loop thread already shares it with the prompt thread.
-    /// - `fx ask` (`pushRouteRecoveryStatus`): writes only its three recovery
+    /// - `tx ask` (`pushRouteRecoveryStatus`): writes only its three recovery
     ///   fields. During a send their only other writer is the clear from
     ///   `responding`, under `mutex`, and the result reads them after the
     ///   ticker is joined. It prints only when the kind or the attempt
@@ -868,12 +868,12 @@ pub const RequestRecovery = struct {
             .failed => |failure| self.last_failure = failure.kind,
             else => {},
         }
-        // fx is exiting with the clean record saved; nothing replaces it.
+        // tx is exiting with the clean record saved; nothing replaces it.
         if (self.closed) return null;
         const now_ms = self.nowMs();
         const plan = recovery.step(&self.state, value, now_ms);
         // A failure, an answer or a cancel ends the latest send, and with it
-        // a resend of fx's own that no send of the turn loop took.
+        // a resend of tx's own that no send of the turn loop took.
         switch (value) {
             .failed, .succeeded, .user_cancel => self.own_resend = null,
             else => {},
@@ -923,7 +923,7 @@ pub const RequestRecovery = struct {
                 self.recovery_shown = false;
                 self.stopped_by_crash_loop = true;
             },
-            // The retry budget passed (`fx ask`): drop any saved record and
+            // The retry budget passed (`tx ask`): drop any saved record and
             // keep `recovery_shown` set so `endWithError` emits `failed` even
             // when the first failure exceeded the budget.
             .failed => {
@@ -972,7 +972,7 @@ pub const RequestRecovery = struct {
     fn showLocked(self: *RequestRecovery, status: recovery.Status) !void {
         // After a content filter's last resend, a host that cannot ask has
         // nobody to answer the question, and the turn loop ends the request
-        // on fx's own content-filter status next, so the question never
+        // on tx's own content-filter status next, so the question never
         // reaches it.
         if (status.need == .content_filter and !self.canAskUser()) {
             debug_trace.eventf("recovery", "status_not_shown", self.trace_ctx, "need=content_filter reason=host_cannot_ask", .{});

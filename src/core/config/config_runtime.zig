@@ -1,12 +1,12 @@
 const std = @import("std");
 const build_options = @import("build_options");
-const command_auth = if (build_options.libfx) struct {} else @import("../auth/command_auth.zig");
-const mods = if (build_options.libfx) struct {} else @import("../mods/mods.zig");
+const command_auth = if (build_options.libtx) struct {} else @import("../auth/command_auth.zig");
+const mods = if (build_options.libtx) struct {} else @import("../mods/mods.zig");
 const debug_trace = @import("../shared/debug_trace.zig");
 const experiments = @import("experiments.zig");
 const io_mod = @import("../shared/io.zig");
 const host_target = @import("../hosts/target.zig");
-const net_proxy = if (build_options.libfx) struct {} else @import("../shared/net_proxy.zig");
+const net_proxy = if (build_options.libtx) struct {} else @import("../shared/net_proxy.zig");
 const gateway_base_url = @import("../shared/gateway_base_url.zig");
 const provider_order = @import("../shared/provider_order.zig");
 const profile_paths = @import("../shared/profile_paths.zig");
@@ -37,7 +37,7 @@ pub const Paths = struct {
     home_dir: ?[]u8 = null,
     user_settings: ?[]u8 = null,
     workspace_settings: []u8,
-    home_fx_dir: ?[]u8 = null,
+    home_tx_dir: ?[]u8 = null,
     sessions_dir: ?[]u8 = null,
     workspace_root: []u8,
 
@@ -45,7 +45,7 @@ pub const Paths = struct {
         if (self.home_dir) |path| alloc.free(path);
         if (self.user_settings) |path| alloc.free(path);
         alloc.free(self.workspace_settings);
-        if (self.home_fx_dir) |path| alloc.free(path);
+        if (self.home_tx_dir) |path| alloc.free(path);
         if (self.sessions_dir) |path| alloc.free(path);
         alloc.free(self.workspace_root);
         self.* = undefined;
@@ -85,7 +85,7 @@ pub const Settings = struct {
     slash_menu_categories: ?bool = null,
     collapse_tool_calls: ?bool = null,
     auto_upgrade: ?bool = null,
-    /// Whether fx adds its resume command to Rex. Profile-only.
+    /// Whether tx adds its resume command to Rex. Profile-only.
     rex_resume_rule: ?bool = null,
     update_channel: ?update_target.Channel = null,
     theme: ?[]const u8 = null,
@@ -99,7 +99,7 @@ pub const Settings = struct {
     /// leaves the team to the Vercel CLI. Profile-only.
     sandbox_team: ?[]const u8 = null,
     /// Vercel project name the remote runner copies a repository into, owned.
-    /// Null uses `fx-sandbox`. Profile-only.
+    /// Null uses `tx-sandbox`. Profile-only.
     sandbox_project: ?[]const u8 = null,
     statusline_context: ?bool = null,
     statusline_session: ?bool = null,
@@ -275,7 +275,7 @@ pub const ConfigDiagnosticCause = enum {
     invalid_shortcuts,
     invalid_additional_directories,
     invalid_skill_symlink_authorities,
-    /// An `FX_*` variable holds a value startup refuses, one cause for each
+    /// An `TX_*` variable holds a value startup refuses, one cause for each
     /// `types.RefusedEnvOverride`, named after it (`refusedCause`).
     invalid_ultrafast_mode_override,
     invalid_provider_order_override,
@@ -310,13 +310,13 @@ pub const ConfigDiagnostic = struct {
     /// A one-line note for the user instead of a configuration issue.
     pub fn note(self: ConfigDiagnostic) ?[]const u8 {
         return switch (self.cause) {
-            .private_state_permissions_tightened => profile_paths.displayText("Other users could write to ~/.fx, so fx took that access away. " ++
-                "If you didn't write ~/.fx/settings.json yourself, check it."),
+            .private_state_permissions_tightened => profile_paths.displayText("Other users could write to ~/.tx, so tx took that access away. " ++
+                "If you didn't write ~/.tx/settings.json yourself, check it."),
             else => self.message,
         };
     }
 
-    /// The `FX_*` override this diagnostic refuses, or null when it is about
+    /// The `TX_*` override this diagnostic refuses, or null when it is about
     /// something else, such as a settings file.
     pub fn refusedEnvOverride(self: ConfigDiagnostic) ?types.RefusedEnvOverride {
         inline for (comptime std.enums.values(types.RefusedEnvOverride)) |override| {
@@ -333,7 +333,7 @@ pub const ConfigDiagnostic = struct {
     }
 };
 
-/// The diagnostic cause that records a refused `FX_*` override.
+/// The diagnostic cause that records a refused `TX_*` override.
 fn refusedCause(override: types.RefusedEnvOverride) ConfigDiagnosticCause {
     return switch (override) {
         inline else => |known| @field(ConfigDiagnosticCause, "invalid_" ++ @tagName(known) ++ "_override"),
@@ -358,7 +358,7 @@ pub fn writeDiagnosticMetadata(writer: *std.Io.Writer, diagnostic: ConfigDiagnos
         try writer.writeAll("; tool_placement keys must be built-in tools that can move (" ++ tool_placement.movable_list ++ ") with the value \"toolbox\" or \"direct\"");
     }
     if (diagnostic.cause == .invalid_shortcuts) {
-        try writer.print("; the shortcuts map is ignored; other settings still load; bind each key to a command or a model preset (see fx config schema); at most {d} shortcuts", .{shortcut_rules.max_entries});
+        try writer.print("; the shortcuts map is ignored; other settings still load; bind each key to a command or a model preset (see tx config schema); at most {d} shortcuts", .{shortcut_rules.max_entries});
     }
     if (diagnostic.cause == .invalid_additional_directories) {
         try writer.print(
@@ -384,7 +384,7 @@ pub const DetailedSettings = struct {
     model_source: ?ModelSource = null,
     sources: ConfigSources = .{},
     /// The provider the settings files name, bound to its connection, before
-    /// `FX_PROVIDER`; null when they name none or one that does not bind.
+    /// `TX_PROVIDER`; null when they name none or one that does not bind.
     profile_provider: ?model_provider.ProviderId = null,
     /// Process-only override; null leaves the profile preference in effect.
     ultrafast_mode_env_override: ?bool = null,
@@ -415,14 +415,14 @@ pub fn discoverPathsFromHome(alloc: Allocator, home_dir: []const u8, workspace_r
 }
 
 pub fn providerEnvOverride() ?[]const u8 {
-    const raw = io_mod.getenv("FX_PROVIDER") orelse return null;
+    const raw = io_mod.getenv("TX_PROVIDER") orelse return null;
     if (std.mem.trim(u8, raw, " \t\r\n").len == 0) return null;
     return raw;
 }
 
-/// Trimmed FX_MODEL, or null when unset or blank. Borrows process environment storage.
+/// Trimmed TX_MODEL, or null when unset or blank. Borrows process environment storage.
 pub fn modelEnvOverride() ?[]const u8 {
-    const raw = io_mod.getenv("FX_MODEL") orelse return null;
+    const raw = io_mod.getenv("TX_MODEL") orelse return null;
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
     return if (trimmed.len > 0) trimmed else null;
 }
@@ -435,7 +435,7 @@ pub const ModelSelectionError = error{
 
 /// Chooses the provider and the model it persists as its preference. A saved
 /// model wins. Gateway falls back to `default_model`, and Google to its fixed
-/// default; `run_model` (--model or FX_MODEL) wins over the Google default for
+/// default; `run_model` (--model or TX_MODEL) wins over the Google default for
 /// this run. Codex, Grok, and custom connections have no default and accept
 /// `run_model` only. The result borrows from its arguments.
 pub fn selectProviderModel(
@@ -454,7 +454,7 @@ pub fn selectProviderModel(
 }
 
 /// Why a run on `provider` has no model when nothing names one, or null when
-/// fx has a model of its own for it (`model_provider.hasDefaultModel`).
+/// tx has a model of its own for it (`model_provider.hasDefaultModel`).
 pub fn modelNotSelectedError(provider: model_provider.ProviderId) ?ModelSelectionError {
     if (model_provider.hasDefaultModel(provider)) return null;
     return switch (provider) {
@@ -464,22 +464,22 @@ pub fn modelNotSelectedError(provider: model_provider.ProviderId) ?ModelSelectio
     };
 }
 
-/// What fx says about a provider name that isn't built in and isn't defined
-/// under "providers". `fx provider` and `fx ask --provider` both print it.
+/// What tx says about a provider name that isn't built in and isn't defined
+/// under "providers". `tx provider` and `tx ask --provider` both print it.
 pub fn unknownProviderMessage(alloc: Allocator, name: []const u8) ![]u8 {
     return alloc.print(
         "unknown provider {s}; expected " ++ provider_catalog.provider_name_list ++ ", or a name under \"providers\" in {s}",
-        .{ name, profile_paths.displayText("~/.fx/settings.json") },
+        .{ name, profile_paths.displayText("~/.tx/settings.json") },
     );
 }
 
 /// User-facing guidance for a `ModelSelectionError`, or null for any other error.
 pub fn modelNotSelectedMessage(err: anyerror) ?[]const u8 {
-    const for_this_run = "or set a model for this run with --model or FX_MODEL";
+    const for_this_run = "or set a model for this run with --model or TX_MODEL";
     return switch (err) {
-        error.CodexModelNotSelected => "no Codex model is selected; run `fx provider codex` to choose one, " ++ for_this_run,
-        error.GrokModelNotSelected => "no Grok model is selected; run `fx provider grok` to choose one, " ++ for_this_run,
-        error.ConfiguredModelNotSelected => profile_paths.displayText("no model is selected for this connection; save one under \"models\" in ~/.fx/settings.json, " ++ for_this_run),
+        error.CodexModelNotSelected => "no Codex model is selected; run `tx provider codex` to choose one, " ++ for_this_run,
+        error.GrokModelNotSelected => "no Grok model is selected; run `tx provider grok` to choose one, " ++ for_this_run,
+        error.ConfiguredModelNotSelected => profile_paths.displayText("no model is selected for this connection; save one under \"models\" in ~/.tx/settings.json, " ++ for_this_run),
         else => null,
     };
 }
@@ -506,15 +506,15 @@ pub fn loadConfiguredProviders(alloc: Allocator) !configured_provider.Registry {
             settings_reg = try configured_provider.Registry.parse(alloc, definitions);
         }
     }
-    if (comptime build_options.libfx) return settings_reg orelse .{};
+    if (comptime build_options.libtx) return settings_reg orelse .{};
     const mods_root = try modsDirFromPaths(alloc, paths);
     defer if (mods_root) |path| alloc.free(path);
     return (try mergeProfileAndModProviders(alloc, settings_reg, mods_root, null)) orelse .{};
 }
 
 fn modsDirFromPaths(alloc: Allocator, paths: Paths) !?[]u8 {
-    if (paths.home_fx_dir) |fx_dir| {
-        return try std.Io.Dir.path.join(alloc, &.{ fx_dir, "mods" });
+    if (paths.home_tx_dir) |tx_dir| {
+        return try std.Io.Dir.path.join(alloc, &.{ tx_dir, "mods" });
     }
     if (paths.user_settings) |settings_path| {
         if (std.Io.Dir.path.dirname(settings_path)) |dir| {
@@ -534,7 +534,7 @@ fn mergeProfileAndModProviders(
     mods_root_path: ?[]const u8,
     diagnostics: ?*std.ArrayList(ConfigDiagnostic),
 ) !?configured_provider.Registry {
-    if (comptime build_options.libfx) return settings_providers;
+    if (comptime build_options.libtx) return settings_providers;
     var settings_reg = settings_providers;
     errdefer if (settings_reg) |*reg| reg.deinit(alloc);
 
@@ -603,7 +603,7 @@ fn mergeProfileAndModProviders(
             if (diagnostics) |diag_list| {
                 try appendModDiagnostic(alloc, diag_list, try alloc.print(
                     "mod {s}: provider {s} is already in {s}; using settings.",
-                    .{ entry.mod_name, id, profile_paths.displayText("~/.fx/settings.json") },
+                    .{ entry.mod_name, id, profile_paths.displayText("~/.tx/settings.json") },
                 ));
             }
             continue;
@@ -634,7 +634,7 @@ fn mergeProfileAndModProviders(
         if (merged.items.len >= configured_provider.max_providers) {
             if (diagnostics) |diag_list| {
                 try appendModDiagnostic(alloc, diag_list, try alloc.print(
-                    "mod {s}: provider {s} skipped; fx supports at most {d} custom connections.",
+                    "mod {s}: provider {s} skipped; tx supports at most {d} custom connections.",
                     .{ entry.mod_name, id, configured_provider.max_providers },
                 ));
             }
@@ -708,23 +708,23 @@ fn formatModClashDiagnostic(
 /// (`tests/tla/configured_provider/ConfiguredResume.tla`).
 pub fn sessionConnectionNotice(err: anyerror) ?[]const u8 {
     return switch (err) {
-        error.ConfiguredProviderChanged => profile_paths.displayText("This session's custom connection changed in ~/.fx/settings.json or its mod after the session was saved: its protocol, base_url, or auth. Change it back, or start a new session."),
-        error.ConfiguredProviderRemoved => profile_paths.displayText("This session's custom connection is no longer in ~/.fx/settings.json or an installed mod. Add it back, or start a new session."),
+        error.ConfiguredProviderChanged => profile_paths.displayText("This session's custom connection changed in ~/.tx/settings.json or its mod after the session was saved: its protocol, base_url, or auth. Change it back, or start a new session."),
+        error.ConfiguredProviderRemoved => profile_paths.displayText("This session's custom connection is no longer in ~/.tx/settings.json or an installed mod. Add it back, or start a new session."),
         else => null,
     };
 }
 
-/// fx's words when `/provider` picks a custom connection that changed or went
-/// away in the settings after fx loaded them, or null for any other error.
+/// tx's words when `/provider` picks a custom connection that changed or went
+/// away in the settings after tx loaded them, or null for any other error.
 pub fn switchConnectionNotice(err: anyerror) ?[]const u8 {
     return switch (err) {
-        error.ConfiguredProviderChanged => profile_paths.displayText("This custom connection changed in ~/.fx/settings.json or its mod after fx started: its protocol, base_url, or auth. Restart fx to use it."),
-        error.ConfiguredProviderRemoved => profile_paths.displayText("This custom connection is no longer in ~/.fx/settings.json or an installed mod. Restart fx to update the list."),
+        error.ConfiguredProviderChanged => profile_paths.displayText("This custom connection changed in ~/.tx/settings.json or its mod after tx started: its protocol, base_url, or auth. Restart tx to use it."),
+        error.ConfiguredProviderRemoved => profile_paths.displayText("This custom connection is no longer in ~/.tx/settings.json or an installed mod. Restart tx to update the list."),
         else => null,
     };
 }
 
-/// fx's words for an error a custom connection's settings caused: the file,
+/// tx's words for an error a custom connection's settings caused: the file,
 /// the setting's path, and what to do, the header whose environment variable
 /// cannot be sent, or a saved session's changed or removed connection. Null
 /// for any other error, and when the settings no longer show it. Reads the
@@ -736,15 +736,15 @@ pub fn configuredProviderMessage(alloc: Allocator, err: anyerror) Allocator.Erro
         const refusal = (try refusedProviderSetting(alloc, &at)) orelse return null;
         if (refusal.err != err) return null;
         const path = at.text();
-        if (path.len == 0) return try alloc.print("{s}: providers: {s}", .{ profile_paths.displayText("~/.fx/settings.json"), advice });
-        return try alloc.print("{s}: providers.{s}: {s}", .{ profile_paths.displayText("~/.fx/settings.json"), path, advice });
+        if (path.len == 0) return try alloc.print("{s}: providers: {s}", .{ profile_paths.displayText("~/.tx/settings.json"), advice });
+        return try alloc.print("{s}: providers.{s}: {s}", .{ profile_paths.displayText("~/.tx/settings.json"), path, advice });
     }
     if (err == error.MissingConfiguredProviderHeader or err == error.InvalidConfiguredProviderHeader) return headerVariableMessage(alloc);
     if (err == error.ConfiguredCommandAuthLimit) {
-        return try alloc.dupe(u8, "fx hit its custom-connection limit; restart fx to clear older connections");
+        return try alloc.dupe(u8, "tx hit its custom-connection limit; restart tx to clear older connections");
     }
     if (err == error.ConfiguredCommandAuthFailed) {
-        if (comptime build_options.libfx) return null;
+        if (comptime build_options.libtx) return null;
         return commandAuthFailureMessage(alloc);
     }
     return null;
@@ -804,7 +804,7 @@ fn headerVariableMessage(alloc: Allocator) Allocator.Error!?[]u8 {
         defer only = null;
         return only.?;
     }
-    const advice = profile_paths.displayText("Set or fix each variable, or remove its header from ~/.fx/settings.json or its mod");
+    const advice = profile_paths.displayText("Set or fix each variable, or remove its header from ~/.tx/settings.json or its mod");
     const unlisted = count -| max_listed_headers;
     if (unlisted == 0) return try alloc.print("{d} headers can't be sent: {s}. {s}", .{ count, listed.items, advice });
     return try alloc.print("{d} headers can't be sent: {s} ({d} more). {s}", .{ count, listed.items, unlisted, advice });
@@ -824,8 +824,8 @@ fn commandAuthFailureMessage(alloc: Allocator) Allocator.Error!?[]u8 {
     var only: ?[]u8 = null;
     defer if (only) |message| alloc.free(message);
     var count: usize = 0;
-    const settings_path = profile_paths.displayText("~/.fx/settings.json");
-    const settings_or_mod = profile_paths.displayText("~/.fx/settings.json or its mod");
+    const settings_path = profile_paths.displayText("~/.tx/settings.json");
+    const settings_or_mod = profile_paths.displayText("~/.tx/settings.json or its mod");
     for (registry.definitions) |definition| {
         const argv = switch (definition.auth) {
             .command => |value| value,
@@ -880,7 +880,7 @@ fn headerProblem(state: configured_provider.HeaderValue) []const u8 {
 /// the header from the mod its connection comes from, or from settings.json.
 /// Caller owns the text.
 fn headerFixText(alloc: Allocator, state: configured_provider.HeaderValue, mod_name: ?[]const u8) Allocator.Error![]u8 {
-    const where = if (mod_name) |name| try alloc.print("mod {s}", .{name}) else try alloc.dupe(u8, profile_paths.displayText("~/.fx/settings.json"));
+    const where = if (mod_name) |name| try alloc.print("mod {s}", .{name}) else try alloc.dupe(u8, profile_paths.displayText("~/.tx/settings.json"));
     defer alloc.free(where);
     return switch (state) {
         .usable => alloc.dupe(u8, "which can be sent"),
@@ -909,10 +909,10 @@ pub fn loadProfileSettingsFromHome(alloc: Allocator, home_dir: []const u8, works
     return loadProfileSettingsFromPaths(alloc, paths);
 }
 
-pub fn loadProfileSettingsFromFxHome(alloc: Allocator, fx_home: []const u8, workspace_root: []const u8) !Settings {
+pub fn loadProfileSettingsFromTxHome(alloc: Allocator, tx_home: []const u8, workspace_root: []const u8) !Settings {
     const trimmed_workspace = normalizeWorkspaceRoot(workspace_root);
     if (trimmed_workspace.len == 0) return error.InvalidWorkspaceRoot;
-    const settings_path = try std.Io.Dir.path.join(alloc, &.{ fx_home, "settings.json" });
+    const settings_path = try std.Io.Dir.path.join(alloc, &.{ tx_home, "settings.json" });
     defer alloc.free(settings_path);
     return loadProfileSettingsFromPaths(alloc, .{
         .user_settings = settings_path,
@@ -1065,7 +1065,7 @@ fn loadMergedSettingsDetailedWithOptionalHome(
         }
     }
 
-    const project_path = try std.Io.Dir.path.join(alloc, &.{ workspace_root, ".fx.json" });
+    const project_path = try std.Io.Dir.path.join(alloc, &.{ workspace_root, ".tx.json" });
     defer alloc.free(project_path);
     const project_text = readOptionalFile(alloc, project_path) catch |err| blk: {
         if (err == error.OutOfMemory) return err;
@@ -1171,7 +1171,7 @@ fn loadMergedSettingsDetailedWithOptionalHome(
         }
     }
 
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         const mods_root = if (home_dir) |home| try profile_paths.modsDir(alloc, home) else null;
         defer if (mods_root) |path| alloc.free(path);
         settings.providers = try mergeProfileAndModProviders(alloc, settings.providers, mods_root, &diagnostics);
@@ -1193,18 +1193,18 @@ fn loadMergedSettingsDetailedWithOptionalHome(
     var refused = try applyEnvSettingOverrides(alloc, &settings);
     const ultrafast_mode_env_override = ultrafastModeEnvOverride() catch |err| blk: {
         refused.insert(.ultrafast_mode);
-        debug_trace.logf("config", "invalid FX_ULTRAFAST value err={t}", .{err});
+        debug_trace.logf("config", "invalid TX_ULTRAFAST value err={t}", .{err});
         break :blk null;
     };
     if (permissionModeEnvOverride() == .invalid) {
-        debug_trace.logf("config", "refusing invalid FX_PERMISSION_MODE value", .{});
+        debug_trace.logf("config", "refusing invalid TX_PERMISSION_MODE value", .{});
         refused.insert(.permission_mode);
     }
     var refused_overrides = refused.iterator();
     while (refused_overrides.next()) |override| {
         try diagnostics.append(alloc, .{ .layer = .user, .cause = refusedCause(override) });
     }
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         if (try net_proxy.ignoredProxyNote(alloc, io_mod.getenv)) |text| {
             errdefer alloc.free(text);
             try diagnostics.append(alloc, .{ .layer = .user, .cause = .unsupported_proxy, .message = text });
@@ -1229,7 +1229,7 @@ fn loadMergedSettingsDetailedWithOptionalHome(
     };
 }
 
-/// The startup warning for a refused `FX_GATEWAY_BASE_URL`, or null when the variable is unset or accepted.
+/// The startup warning for a refused `TX_GATEWAY_BASE_URL`, or null when the variable is unset or accepted.
 fn refusedGatewayBaseUrlWarning(alloc: Allocator) error{OutOfMemory}!?[]u8 {
     const value = io_mod.getenv(gateway_base_url.env_name);
     return switch (gateway_base_url.decide(value)) {
@@ -1248,7 +1248,7 @@ pub const UltrafastModeEnvError = error{InvalidUltrafastMode};
 /// Reads the process-only paid lane override using the repository's standard
 /// environment-boolean vocabulary. A malformed value cannot widen cost.
 pub fn ultrafastModeEnvOverride() UltrafastModeEnvError!?bool {
-    const raw = io_mod.getenv("FX_ULTRAFAST") orelse return null;
+    const raw = io_mod.getenv("TX_ULTRAFAST") orelse return null;
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
     return parseEnvBool(trimmed) orelse error.InvalidUltrafastMode;
 }
@@ -1560,20 +1560,20 @@ pub const PermissionModeEnv = union(enum) {
     invalid,
 };
 
-/// `FX_PERMISSION_MODE`, trimmed. Every reader of the variable goes through
+/// `TX_PERMISSION_MODE`, trimmed. Every reader of the variable goes through
 /// it, so the loader refuses exactly the values the session would not use.
 pub fn permissionModeEnvOverride() PermissionModeEnv {
-    const raw = io_mod.getenv("FX_PERMISSION_MODE") orelse return .unset;
+    const raw = io_mod.getenv("TX_PERMISSION_MODE") orelse return .unset;
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
     if (trimmed.len == 0) return .unset;
     const mode = parsePermissionMode(trimmed) orelse return .invalid;
     return .{ .mode = mode };
 }
 
-/// The permission mode a run uses: `FX_PERMISSION_MODE`, else `configured`,
-/// the saved mode, else the default. Startup refuses an `FX_PERMISSION_MODE`
-/// that names no mode, so only a diagnostic command, such as `fx status` or
-/// `fx doctor`, goes past one to the saved mode.
+/// The permission mode a run uses: `TX_PERMISSION_MODE`, else `configured`,
+/// the saved mode, else the default. Startup refuses an `TX_PERMISSION_MODE`
+/// that names no mode, so only a diagnostic command, such as `tx status` or
+/// `tx doctor`, goes past one to the saved mode.
 pub fn resolvePermissionMode(configured: ?types.PermissionMode) types.PermissionMode {
     return switch (permissionModeEnvOverride()) {
         .mode => |mode| mode,
@@ -1780,8 +1780,8 @@ fn discoverPathsWithOptionalHome(alloc: Allocator, home_dir: ?[]const u8, worksp
         paths.home_dir = try alloc.dupe(u8, home);
         errdefer alloc.free(paths.home_dir.?);
 
-        paths.home_fx_dir = try profile_paths.rootDir(alloc, home);
-        errdefer alloc.free(paths.home_fx_dir.?);
+        paths.home_tx_dir = try profile_paths.rootDir(alloc, home);
+        errdefer alloc.free(paths.home_tx_dir.?);
 
         paths.user_settings = try profile_paths.settingsPath(alloc, home);
         errdefer alloc.free(paths.user_settings.?);
@@ -1790,7 +1790,7 @@ fn discoverPathsWithOptionalHome(alloc: Allocator, home_dir: ?[]const u8, worksp
         errdefer alloc.free(paths.sessions_dir.?);
     }
 
-    paths.workspace_settings = try std.Io.Dir.path.join(alloc, &.{ trimmed_workspace, ".fx.json" });
+    paths.workspace_settings = try std.Io.Dir.path.join(alloc, &.{ trimmed_workspace, ".tx.json" });
     errdefer alloc.free(paths.workspace_settings);
 
     return paths;
@@ -1814,7 +1814,7 @@ pub fn loadMergedSettingsFromPaths(alloc: Allocator, paths: Paths) !Settings {
         try mergeSettingsFile(&settings, alloc, paths.workspace_settings);
     }
 
-    if (comptime !build_options.libfx) {
+    if (comptime !build_options.libtx) {
         const mods_root = try modsDirFromPaths(alloc, paths);
         defer if (mods_root) |path| alloc.free(path);
         settings.providers = try mergeProfileAndModProviders(alloc, settings.providers, mods_root, null);
@@ -1923,15 +1923,15 @@ pub const SettingOverride = struct {
     value: std.json.Value,
 };
 
-/// The `FX_*` overrides the loader applies to merged settings:
-/// `FX_PROVIDER_ORDER`, `FX_PROVIDER_STRICT`, and `FX_REVIEW_MODEL`. They beat
-/// every settings layer, including `fx ask --config`, so
-/// `applySettingOverrides` runs them again after its merge. A value fx cannot
+/// The `TX_*` overrides the loader applies to merged settings:
+/// `TX_PROVIDER_ORDER`, `TX_PROVIDER_STRICT`, and `TX_REVIEW_MODEL`. They beat
+/// every settings layer, including `tx ask --config`, so
+/// `applySettingOverrides` runs them again after its merge. A value tx cannot
 /// use never applies; the set it returns names each one, and the loader
 /// records it for startup to refuse.
 fn applyEnvSettingOverrides(alloc: Allocator, settings: *Settings) !std.EnumSet(types.RefusedEnvOverride) {
     var refused: std.EnumSet(types.RefusedEnvOverride) = .empty;
-    if (io_mod.getenv("FX_PROVIDER_ORDER")) |order_override| {
+    if (io_mod.getenv("TX_PROVIDER_ORDER")) |order_override| {
         switch (try provider_order.parse(alloc, order_override)) {
             .unset => {},
             .list => |order| {
@@ -1939,28 +1939,28 @@ fn applyEnvSettingOverrides(alloc: Allocator, settings: *Settings) !std.EnumSet(
                 settings.provider_order = order;
             },
             .invalid => {
-                debug_trace.logf("config", "refusing invalid FX_PROVIDER_ORDER value", .{});
+                debug_trace.logf("config", "refusing invalid TX_PROVIDER_ORDER value", .{});
                 refused.insert(.provider_order);
             },
         }
     }
-    if (io_mod.getenv("FX_PROVIDER_STRICT")) |strict_override| {
+    if (io_mod.getenv("TX_PROVIDER_STRICT")) |strict_override| {
         const trimmed = std.mem.trim(u8, strict_override, " \t\r\n");
         if (parseEnvBool(trimmed)) |strict| {
             settings.provider_strict = strict;
         } else if (trimmed.len > 0) {
-            debug_trace.logf("config", "refusing invalid FX_PROVIDER_STRICT value", .{});
+            debug_trace.logf("config", "refusing invalid TX_PROVIDER_STRICT value", .{});
             refused.insert(.provider_strict);
         }
     }
-    if (io_mod.getenv("FX_REVIEW_MODEL")) |review_override| {
+    if (io_mod.getenv("TX_REVIEW_MODEL")) |review_override| {
         const trimmed = std.mem.trim(u8, review_override, " \t\r\n");
         if (trimmed.len > 0) {
             if (settings_store.validateModel(trimmed)) |_| {
                 if (settings.review_model) |old| alloc.free(old);
                 settings.review_model = try alloc.dupe(u8, trimmed);
             } else |_| {
-                debug_trace.logf("config", "refusing invalid FX_REVIEW_MODEL value", .{});
+                debug_trace.logf("config", "refusing invalid TX_REVIEW_MODEL value", .{});
                 refused.insert(.review_model);
             }
         }
@@ -1969,7 +1969,7 @@ fn applyEnvSettingOverrides(alloc: Allocator, settings: *Settings) !std.EnumSet(
 }
 
 /// Applies one run's `--config` values as the top settings layer, above every
-/// settings file. Flags and FX_* variables are resolved later, so they still
+/// settings file. Flags and TX_* variables are resolved later, so they still
 /// win, as they do over the files. A later override for a key replaces an
 /// earlier one. Nothing is saved.
 pub fn applySettingOverrides(alloc: Allocator, settings: *Settings, overrides: []const SettingOverride) !void {
@@ -1992,12 +1992,12 @@ pub fn applySettingOverrides(alloc: Allocator, settings: *Settings, overrides: [
     var incoming = try parseSettingsValueForLayer(alloc, .{ .object = root }, .profile, true);
     defer incoming.deinit(alloc);
     try mergeSettings(settings, &incoming, alloc);
-    // Like git's GIT_* variables over -c, an FX_* override still wins. The
+    // Like git's GIT_* variables over -c, an TX_* override still wins. The
     // loader recorded any value it refused, which never applies.
     _ = try applyEnvSettingOverrides(alloc, settings);
 }
 
-/// Reads and parses one settings file for inspection, such as `fx doctor`'s
+/// Reads and parses one settings file for inspection, such as `tx doctor`'s
 /// unknown-key check, with the same size limit as loading. Null when the file
 /// is absent. Caller deinits the result, which owns all of its strings.
 pub fn readSettingsFileJson(alloc: Allocator, path: []const u8) !?std.json.Parsed(std.json.Value) {
@@ -2269,7 +2269,7 @@ fn parseProfileOnlyFields(
     }
 
     // `status_line` and `sound` are read as they are saved. A value that isn't
-    // an object is ignored, as fx ignores any key it doesn't use.
+    // an object is ignored, as tx ignores any key it doesn't use.
     if (root.object.get("status_line")) |value| {
         if (value != .object) {
             debug_trace.logf("config", "ignoring status_line: not an object", .{});

@@ -40,7 +40,7 @@ pub const ProjectMcpAction = union(enum) {
     approve: []const u8,
     reject: []const u8,
     approve_all,
-    /// Takes back `approve_all` (`fx hook untrust`): every server waits for approval again, except one the person
+    /// Takes back `approve_all` (`tx hook untrust`): every server waits for approval again, except one the person
     /// approved or rejected by itself, which keeps that choice.
     revoke_all,
     reset,
@@ -75,7 +75,7 @@ pub const WorkspaceDiagnosticCause = enum {
     approved_rejected_overlap,
     /// Under "mcpServers" in a profile that also has "mcp".
     ignored_alias,
-    /// A key the server sets that fx doesn't act on.
+    /// A key the server sets that tx doesn't act on.
     ignored_key,
     /// A profile key that looks like a misspelling of its servers key.
     misspelled_key,
@@ -83,7 +83,7 @@ pub const WorkspaceDiagnosticCause = enum {
     mod_clash,
 };
 
-/// The keys fx reads but doesn't act on.
+/// The keys tx reads but doesn't act on.
 pub const IgnoredKey = enum { required, restart_limit };
 
 pub const WorkspaceEnvironmentField = enum {
@@ -93,7 +93,7 @@ pub const WorkspaceEnvironmentField = enum {
     http_header,
 };
 
-/// Why an entry fx can't read was skipped, for its note. The
+/// Why an entry tx can't read was skipped, for its note. The
 /// field ones are named by their JSON key.
 pub const EntryProblem = enum {
     not_object,
@@ -110,7 +110,7 @@ pub const EntryProblem = enum {
     /// A scheme that is neither https nor http.
     url_scheme,
     headers,
-    /// A token written into an `Authorization` header, which fx won't send.
+    /// A token written into an `Authorization` header, which tx won't send.
     authorization,
     oauth,
     env,
@@ -128,7 +128,7 @@ pub const EntryProblem = enum {
     other,
 };
 
-/// Notes `name` as skipped because fx can't read it.
+/// Notes `name` as skipped because tx can't read it.
 fn noteInvalidEntry(alloc: Allocator, notes: *std.ArrayList(WorkspaceDiagnostic), profile: bool, name: []const u8, err: anyerror, value: std.json.Value) Allocator.Error!void {
     const owned = try alloc.dupe(u8, name);
     errdefer alloc.free(owned);
@@ -182,7 +182,7 @@ fn entryProblem(err: anyerror) EntryProblem {
 }
 
 pub const WorkspaceDiagnostic = struct {
-    /// About `~/.fx/mcp.json` rather than `.mcp.json`.
+    /// About `~/.tx/mcp.json` rather than `.mcp.json`.
     profile: bool = false,
     mod_name: ?[]u8 = null,
     mod_list: ?[]u8 = null,
@@ -243,7 +243,7 @@ pub fn renderWorkspaceDiagnostic(
     }
     if (diagnostic.cause == .ignored_key) return fmt_rt.allocPrint(
         alloc,
-        "{s} server '{s}' sets \"{s}\", which fx ignores; remove it.",
+        "{s} server '{s}' sets \"{s}\", which tx ignores; remove it.",
         .{ file, encoded_server.bytes, @tagName(diagnostic.ignored_key orelse .required) },
     );
     if (diagnostic.cause == .misspelled_key) {
@@ -259,7 +259,7 @@ pub fn renderWorkspaceDiagnostic(
     );
     // Every reason is a constant, so this is the one `print` there is.
     const why: []const u8 = if (diagnostic.cause == .invalid_entry) entryProblemWords(diagnostic.problem orelse .other) else if (diagnostic.cause == .ignored_alias)
-        "the file has both \"mcp\" and \"mcpServers\", and fx reads only \"mcp\"; merge them into one"
+        "the file has both \"mcp\" and \"mcpServers\", and tx reads only \"mcp\"; merge them into one"
     else
         @tagName(diagnostic.cause);
     return fmt_rt.allocPrint(
@@ -269,28 +269,28 @@ pub fn renderWorkspaceDiagnostic(
     );
 }
 
-/// Why fx skips an entry, in words that end a sentence such as "skipped: ..."
-/// or "Couldn't add NAME to FILE: ...". The skip note and `fx mcp add` use these.
+/// Why tx skips an entry, in words that end a sentence such as "skipped: ..."
+/// or "Couldn't add NAME to FILE: ...". The skip note and `tx mcp add` use these.
 pub fn entryProblemWords(problem: EntryProblem) []const u8 {
     return switch (problem) {
         .not_object => "it isn't a JSON object",
         .url_without_type => "it has a \"url\" but no \"type\"; add \"type\": \"http\"",
         .command => "it needs a \"command\", with any \"args\" as strings",
         .variable => "a ${...} in it isn't valid",
-        .name => "its name has a character fx won't print",
-        .authorization => "fx won't send its Authorization header; put the token in \"bearer_token_env\", or sign in with login",
-        .url_insecure => "fx uses plain http only for localhost, 127.0.0.1 and [::1]; use https",
+        .name => "its name has a character tx won't print",
+        .authorization => "tx won't send its Authorization header; put the token in \"bearer_token_env\", or sign in with login",
+        .url_insecure => "tx uses plain http only for localhost, 127.0.0.1 and [::1]; use https",
         .url_credentials => "its \"url\" has a user name or password in it; remove it",
         .url_fragment => "its \"url\" has a #fragment; remove it",
         .url_space_or_control => "its \"url\" has a space or control character in it; remove it, or write a space as %20",
         .url_no_host => "its \"url\" has no host name",
         .url_scheme => "its \"url\" must start with https:// (or http:// for localhost)",
-        .other => "fx can't read it",
+        .other => "tx can't read it",
         inline else => |field| "its \"" ++ @tagName(field) ++ "\" isn't valid",
     };
 }
 
-/// A note for each key a server sets that fx doesn't act on: `required`, and
+/// A note for each key a server sets that tx doesn't act on: `required`, and
 /// a `restart_limit` other than the default.
 pub fn noteIgnoredKeys(
     alloc: Allocator,
@@ -318,7 +318,7 @@ fn diagnosticFileAlloc(alloc: Allocator, diagnostic: WorkspaceDiagnostic) Alloca
         defer encoded_mod.deinit(alloc);
         return fmt_rt.allocPrint(alloc, "{s}/mods/{s}/mod.json", .{ profile_paths.displayRoot(), encoded_mod.bytes });
     }
-    return alloc.dupe(u8, if (diagnostic.profile) profile_paths.displayText("~/.fx/mcp.json") else ".mcp.json");
+    return alloc.dupe(u8, if (diagnostic.profile) profile_paths.displayText("~/.tx/mcp.json") else ".mcp.json");
 }
 
 pub const WorkspaceParseResult = struct {
@@ -354,14 +354,14 @@ const max_profile_key_bytes: usize = mcp_contract.max_profile_config_warning_key
 const max_misspelled_key_words_bytes: usize = 160;
 
 /// A profile key that looks like a misspelling of the servers key, with the key
-/// fx reads in that file. The key's text is bounded, and untrusted: print it
+/// tx reads in that file. The key's text is bounded, and untrusted: print it
 /// terminal-safe. A key longer than the bound is kept only up to the last whole
 /// character that fits, and `cut` says so: the words name such a key by how it
 /// starts (`misspelledWords`).
 pub const MisspelledKey = struct {
     key_bytes: [max_profile_key_bytes]u8 = undefined,
     key_len: u8 = 0,
-    /// The profile has "mcp", which fx reads; else the key it writes and reads is "mcpServers".
+    /// The profile has "mcp", which tx reads; else the key it writes and reads is "mcpServers".
     real_is_mcp: bool = false,
     /// The file's key is longer than `key()`.
     cut: bool = false,
@@ -389,7 +389,7 @@ pub const MisspelledKey = struct {
 };
 
 /// Names a misspelled key and says how to fix it, with no full stop at the end:
-/// the one text of the skip note and of the refusal of `fx mcp add` and `remove`.
+/// the one text of the skip note and of the refusal of `tx mcp add` and `remove`.
 /// The key is the file's text, so it is made terminal-safe. A key that is not
 /// shown whole, because it is longer than `MisspelledKey` keeps or its encoding
 /// is cut, is named as "the key that starts with ...", and never as a key the
@@ -400,12 +400,12 @@ pub fn misspelledWords(alloc: Allocator, misspelled: MisspelledKey) Allocator.Er
     const real = misspelled.real();
     if (misspelled.cut or encoded.truncated) return fmt_rt.allocPrint(
         alloc,
-        "the key that starts with \"{s}\" looks like a misspelling of \"{s}\", so fx doesn't read it. Move its servers into \"{s}\", then delete that key",
+        "the key that starts with \"{s}\" looks like a misspelling of \"{s}\", so tx doesn't read it. Move its servers into \"{s}\", then delete that key",
         .{ encoded.bytes, real, real },
     );
     return fmt_rt.allocPrint(
         alloc,
-        "the key \"{s}\" looks like a misspelling of \"{s}\", so fx doesn't read it. Move its servers into \"{s}\", then delete \"{s}\"",
+        "the key \"{s}\" looks like a misspelling of \"{s}\", so tx doesn't read it. Move its servers into \"{s}\", then delete \"{s}\"",
         .{ encoded.bytes, real, real, encoded.bytes },
     );
 }
@@ -419,7 +419,7 @@ const SuspiciousKeyScan = union(enum) {
     indeterminate,
 };
 
-/// The profile's servers. With `skipped`, an entry fx can't read is left out
+/// The profile's servers. With `skipped`, an entry tx can't read is left out
 /// and noted there instead of failing the file.
 pub fn parseProfileServers(alloc: Allocator, json_text: []const u8, skipped: ?*std.ArrayList(WorkspaceDiagnostic)) !std.ArrayList(McpServerConfig) {
     var result = try parseProfileDocument(alloc, json_text, skipped);
@@ -437,9 +437,9 @@ noinline fn failProfileParseDynamic(err: anyerror) anyerror!ProfileParseResult {
     return err;
 }
 
-/// The profile's document. With `skipped`, an entry fx can't read is left out and noted there, with the notes about
+/// The profile's document. With `skipped`, an entry tx can't read is left out and noted there, with the notes about
 /// a misspelled or ignored key, as the runtime reads it (`parseProfileServers`); `diagnostic` holds the warning either
-/// way. Without it, the first entry fx can't read fails the file.
+/// way. Without it, the first entry tx can't read fails the file.
 pub fn parseProfileDocument(alloc: Allocator, json_text: []const u8, skipped: ?*std.ArrayList(WorkspaceDiagnostic)) !ProfileParseResult {
     var parsed = std.json.parseFromSlice(std.json.Value, alloc, json_text, .{}) catch |err| switch (err) {
         error.OutOfMemory => return failProfileParse(error.OutOfMemory),
@@ -547,7 +547,7 @@ fn noteMisspelledKey(
     try notes.append(alloc, .{ .profile = true, .cause = .misspelled_key, .misspelled = MisspelledKey.init(key_text, real_is_mcp) });
 }
 
-/// One note per server under "mcpServers" when "mcp" is also set, since fx
+/// One note per server under "mcpServers" when "mcp" is also set, since tx
 /// reads only "mcp"; a name under both loads from "mcp", so it gets none.
 fn noteIgnoredAlias(
     alloc: Allocator,
@@ -680,7 +680,7 @@ fn holdsServerNamed(value: std.json.Value, name: []const u8) bool {
 
 /// The first top-level key of the profile `text` that looks like a misspelling
 /// of its servers key, or null. It reads every key and every entry, unlike the
-/// scan fx runs as it loads the file (`scanSuspiciousProfileKeys`), which gives
+/// scan tx runs as it loads the file (`scanSuspiciousProfileKeys`), which gives
 /// up on a big file: an edit must not miss a key because the file is big.
 /// Null for text that isn't a JSON object.
 pub fn misspelledKey(alloc: Allocator, text: []const u8) Allocator.Error!?MisspelledKey {
@@ -689,7 +689,7 @@ pub fn misspelledKey(alloc: Allocator, text: []const u8) Allocator.Error!?Misspe
 
 /// `misspelledKey`, for the first such key that holds a server named `name` (a
 /// server's shape, as the scan reads it), when there is a `name`. The scan, the key
-/// limit and the cut are `misspelledKey`'s. `fx mcp remove` uses it to say where a
+/// limit and the cut are `misspelledKey`'s. `tx mcp remove` uses it to say where a
 /// name it can't find is, and it writes nothing.
 pub fn misspelledKeyHolding(alloc: Allocator, text: []const u8, name: ?[]const u8) Allocator.Error!?MisspelledKey {
     var parsed = std.json.parseFromSlice(std.json.Value, alloc, text, .{}) catch |err| switch (err) {
@@ -711,11 +711,11 @@ pub fn misspelledKeyHolding(alloc: Allocator, text: []const u8, name: ?[]const u
 }
 
 /// Why the reader skips the server `name` in `text`, or null when it loads it.
-/// `profile` says which file `text` is: ~/.fx/mcp.json, or a workspace's
+/// `profile` says which file `text` is: ~/.tx/mcp.json, or a workspace's
 /// .mcp.json, which has its own rules. The text goes through the entry points
 /// the runtime loads each file with, so the reader's rules are never copied. A
 /// server held back only for a ${VAR} that isn't set has no reason of its own:
-/// `fx mcp add` saves it, and `show` names the variable.
+/// `tx mcp add` saves it, and `show` names the variable.
 pub fn entryProblemIn(alloc: Allocator, profile: bool, text: []const u8, name: []const u8) Allocator.Error!?EntryProblem {
     var environment = std.process.Environ.Map.init(alloc);
     defer environment.deinit();
@@ -1232,7 +1232,7 @@ fn resolveAdmission(
     return .pending;
 }
 
-/// Merges `primary` (`~/.fx/mcp.json`), then `mod_configs` (mods in name order),
+/// Merges `primary` (`~/.tx/mcp.json`), then `mod_configs` (mods in name order),
 /// then `workspace` (`.mcp.json`) into one list without changing `primary` +
 /// `workspace` semantics when `mod_configs` is empty. Consumes all three lists.
 pub fn mergeNativeWithMods(

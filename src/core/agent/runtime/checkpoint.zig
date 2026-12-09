@@ -8,20 +8,20 @@ const session_codec = @import("../../session/session_codec.zig");
 const Allocator = std.mem.Allocator;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
-const magic = "FXCP";
+const magic = "TXCP";
 /// Version 2 stores inline image bytes raw in a blob section after the JSON.
 /// Its little-endian payload is:
 ///   u32 json_len | json | u32 blob_count | (u32 blob_len | blob)*
 const version: u16 = 2;
 /// Version 3 has version 2's layout, and its JSON may name images instead of
 /// holding their bytes: ones the host stored (`inline_ref`), or ones the
-/// session dropped. Only a checkpoint that names one is version 3, so an fx
+/// session dropped. Only a checkpoint that names one is version 3, so a tx
 /// that reads only version 2 reports a newer checkpoint instead of an
 /// invalid one.
 const naming_version: u16 = 3;
 /// Version 4 has version 3's layout, and its history holds a turn at
 /// execution schema 11 or later (`session_codec.executionUsesNotesSchema`:
-/// D93, D94, D103, D106), so an fx that reads only up to version 3 reports a
+/// D93, D94, D103, D106), so a tx that reads only up to version 3 reports a
 /// newer checkpoint instead of an invalid one.
 const notes_version: u16 = 4;
 /// Version 1 embedded inline image bytes as base64 inside a JSON-only payload.
@@ -39,46 +39,46 @@ pub const Error = Allocator.Error || error{
 };
 
 /// What a checkpoint records about the agent that saved it, so a resume can
-/// tell when it continues with another libfx, other tools, or another model.
+/// tell when it continues with another libtx, other tools, or another model.
 /// Each field is the host's opaque text, empty when it gave none: the model
 /// at most `durable_model.max_bytes`, the others at most
 /// `max_meta_field_bytes`. Older checkpoints carry none, and readers that
 /// predate it ignore it.
 pub const Meta = struct {
-    libfx_version: []const u8 = "",
+    libtx_version: []const u8 = "",
     tool_schema_hash: []const u8 = "",
     model: []const u8 = "",
 
     pub fn isEmpty(self: Meta) bool {
-        return self.libfx_version.len == 0 and self.tool_schema_hash.len == 0 and self.model.len == 0;
+        return self.libtx_version.len == 0 and self.tool_schema_hash.len == 0 and self.model.len == 0;
     }
 
     pub fn fits(self: Meta) bool {
-        return self.libfx_version.len <= max_meta_field_bytes and
+        return self.libtx_version.len <= max_meta_field_bytes and
             self.tool_schema_hash.len <= max_meta_field_bytes and
             self.model.len <= durable_model.max_bytes;
     }
 
     /// A copy owned by `alloc`, for `free`.
     pub fn dupe(self: Meta, alloc: Allocator) Allocator.Error!Meta {
-        const libfx_version = try alloc.dupe(u8, self.libfx_version);
-        errdefer alloc.free(libfx_version);
+        const libtx_version = try alloc.dupe(u8, self.libtx_version);
+        errdefer alloc.free(libtx_version);
         const tool_schema_hash = try alloc.dupe(u8, self.tool_schema_hash);
         errdefer alloc.free(tool_schema_hash);
-        return .{ .libfx_version = libfx_version, .tool_schema_hash = tool_schema_hash, .model = try alloc.dupe(u8, self.model) };
+        return .{ .libtx_version = libtx_version, .tool_schema_hash = tool_schema_hash, .model = try alloc.dupe(u8, self.model) };
     }
 
     /// Frees a `Meta` that `dupe` or `decode` returned.
     pub fn free(self: Meta, alloc: Allocator) void {
-        alloc.free(self.libfx_version);
+        alloc.free(self.libtx_version);
         alloc.free(self.tool_schema_hash);
         alloc.free(self.model);
     }
 
     /// Writes it as the JSON object `fromJson` reads.
     pub fn writeJson(self: Meta, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.writeAll("{\"libfxVersion\":");
-        try text_utils.writeJsonCompact(self.libfx_version, writer);
+        try writer.writeAll("{\"libtxVersion\":");
+        try text_utils.writeJsonCompact(self.libtx_version, writer);
         try writer.writeAll(",\"toolSchemaHash\":");
         try text_utils.writeJsonCompact(self.tool_schema_hash, writer);
         try writer.writeAll(",\"model\":");
@@ -86,7 +86,7 @@ pub const Meta = struct {
         try writer.writeByte('}');
     }
 };
-/// The longest libfx version or tool schema hash a host may give. A model id
+/// The longest libtx version or tool schema hash a host may give. A model id
 /// is bounded by `durable_model.max_bytes` instead.
 pub const max_meta_field_bytes: usize = 1024;
 
@@ -315,7 +315,7 @@ fn decodeMeta(alloc: Allocator, value: ?std.json.Value) Error!Meta {
 pub fn metaFromJson(value: std.json.Value) error{InvalidMeta}!Meta {
     if (value != .object) return error.InvalidMeta;
     var meta: Meta = .{};
-    inline for (.{ .{ "libfxVersion", "libfx_version" }, .{ "toolSchemaHash", "tool_schema_hash" }, .{ "model", "model" } }) |field| {
+    inline for (.{ .{ "libtxVersion", "libtx_version" }, .{ "toolSchemaHash", "tool_schema_hash" }, .{ "model", "model" } }) |field| {
         if (value.object.get(field[0])) |text| {
             if (text != .string) return error.InvalidMeta;
             @field(meta, field[1]) = text.string;

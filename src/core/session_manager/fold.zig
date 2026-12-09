@@ -20,10 +20,10 @@ pub const Child = struct {
     open: bool = true,
     /// How the newest finished work item ended; null before the first finish.
     outcome: ?schema.Outcome = null,
-    /// fx's `data` from the newest `child_spawned` and `child_finished`.
+    /// tx's `data` from the newest `child_spawned` and `child_finished`.
     spawn_data: ?[]u8 = null,
     finish_data: ?[]u8 = null,
-    /// Seq of the newest line about this child; fx uses it as a generation.
+    /// Seq of the newest line about this child; tx uses it as a generation.
     seq: u64,
 
     fn deinit(child: Child, gpa: std.mem.Allocator) void {
@@ -66,7 +66,7 @@ pub const State = struct {
     last_turn: u64 = 0,
     committed: u64 = 0,
     interrupted: u64 = 0,
-    /// Of the ended turns, those that continue an earlier one, as fx sends a
+    /// Of the ended turns, those that continue an earlier one, as tx sends a
     /// turn a crash cut off again: their start holds an item of a type the
     /// host names as a continuation. The list counts the turn they continue,
     /// not them (D111).
@@ -89,7 +89,7 @@ pub const State = struct {
     /// Every child spawned in this session, in first-spawn order (D22).
     children: std.ArrayList(Child) = .empty,
     last_compaction_seq: ?u64 = null,
-    /// Byte offset of the newest `compacted` line. fx's `data` there may
+    /// Byte offset of the newest `compacted` line. tx's `data` there may
     /// keep a tail of earlier lines, which the adapter reads back to.
     compaction_offset: ?u64 = null,
     /// The last line is `closed`.
@@ -309,9 +309,9 @@ pub const Event = union(enum) {
     input_withdrawn: schema.Body.InputRef,
 };
 
-/// One completed piece of a turn: fx's data, and the blobs it refers to.
+/// One completed piece of a turn: tx's data, and the blobs it refers to.
 pub const Piece = struct {
-    /// fx's name for the piece, such as `steering` or `tool_result` (D17).
+    /// tx's name for the piece, such as `steering` or `tool_result` (D17).
     type: []const u8,
     data: []const u8,
     blobs: []const []const u8 = &.{},
@@ -404,7 +404,7 @@ fn openWorkAt(state: *const State, earlier: []const Event, child: []const u8) ?[
 pub fn encodeState(gpa: std.mem.Allocator, out: *std.ArrayList(u8), state: *const State) error{OutOfMemory}!void {
     try out.print(gpa, "{{\"open_turn\":", .{});
     try printOptional(gpa, out, state.open_turn);
-    // Written only when set, so a snapshot an older fx wrote, without the
+    // Written only when set, so a snapshot an older tx wrote, without the
     // field, reads the same (D108).
     if (state.open_turn_cancelling) try out.appendSlice(gpa, ",\"open_turn_cancelling\":true");
     if (state.open_turn_continues) try out.appendSlice(gpa, ",\"open_turn_continues\":true");
@@ -455,7 +455,7 @@ pub fn decodeState(gpa: std.mem.Allocator, arena: std.mem.Allocator, raw: []cons
 }
 
 /// A snapshot's state, and whether the snapshot counted the turns that
-/// continue earlier ones. One an older fx wrote did not, and its
+/// continue earlier ones. One an older tx wrote did not, and its
 /// `continued` reads 0 until the caller counts them (D111).
 pub const DecodedState = struct { state: State, counts_continued: bool };
 

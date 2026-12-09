@@ -26,7 +26,7 @@ const session_adapter = @import("../../core/session/session_adapter.zig");
 
 const TranscriptEntry = transcript_blocks.TranscriptEntry;
 const ToolDetailRecord = transcript_blocks.ToolDetailRecord;
-const cancellation_follow_up = " · What can fx do differently?";
+const cancellation_follow_up = " · What can tx do differently?";
 const cancelled_label = "Cancelled";
 
 // The small helpers marked `noinline` below are called from many places in
@@ -233,8 +233,8 @@ fn statusNamesAsk(entry: TranscriptEntry, detail: ?*const ToolDetailRecord) bool
     };
 }
 
-/// A question that fx stopped before the person answered it, by a crash or
-/// a closed window, as a resume shows it: "● Couldn't ask you · fx stopped",
+/// A question that tx stopped before the person answered it, by a crash or
+/// a closed window, as a resume shows it: "● Couldn't ask you · tx stopped",
 /// where core's row says only "Failed". Null for any other question's row.
 /// The caller owns the result.
 fn stoppedQuestionRow(alloc: std.mem.Allocator, detail: ?*const ToolDetailRecord, entry_id: u32, cols: u16, style: SummaryStyle) !?GroupBlock {
@@ -251,7 +251,7 @@ fn stoppedQuestionRow(alloc: std.mem.Allocator, detail: ?*const ToolDetailRecord
         try inFailureStyle(scratch, "Couldn't ask you", style),
         style.text_style,
         " · ",
-        try inFailureStyle(scratch, "fx stopped", style),
+        try inFailureStyle(scratch, "tx stopped", style),
     });
     const bytes = try applySummaryStyle(alloc, try clipSummary(scratch, row, cols), style);
     errdefer alloc.free(bytes);
@@ -414,9 +414,9 @@ fn normalizeCanonicalStatus(
 const status_blank_bytes = " \t";
 
 /// The cancellation notice of a cancelled call's status line `raw`, such as
-/// `▪ Cancelled touch .ready && sleep 60 · What can fx do differently?`,
+/// `▪ Cancelled touch .ready && sleep 60 · What can tx do differently?`,
 /// with `name` in place of what core named. A shell command's notice has no
-/// name: `▪ Cancelled · What can fx do differently?`, the notice a cancelled
+/// name: `▪ Cancelled · What can tx do differently?`, the notice a cancelled
 /// turn shows, since the row above names the command by its short form and
 /// Ctrl+O by its full line. The line keeps its styles. Null when `raw`
 /// doesn't read `Cancelled …` after its mark.
@@ -1202,7 +1202,7 @@ const StoryTally = struct {
     /// Those failed calls that their turn ended on, which a collapsed group's
     /// header counts, since no row shows them.
     turn_ending_failures: usize = 0,
-    /// Calls held until fx reads the project instructions they reach.
+    /// Calls held until tx reads the project instructions they reach.
     deferred: usize = 0,
     /// Rows whose latest command failed, other than the group's last
     /// command, whose result the mark already shows. A command that passed on
@@ -1229,7 +1229,7 @@ const StoryTally = struct {
     mcp_calls: usize = 0,
     opens: usize = 0,
     /// Calls that core counts as commands but that ran no shell command, such
-    /// as a call to a tool fx no longer has.
+    /// as a call to a tool tx no longer has.
     other_calls: usize = 0,
 
     fn addDistinct(list: *std.ArrayList([]const u8), scratch: std.mem.Allocator, value: []const u8) !void {
@@ -1881,16 +1881,16 @@ fn webSearchWorkPhrase(scratch: std.mem.Allocator, tally: StoryTally) ![]const u
 }
 
 /// A site a web search can keep to: its host, without "www.", the word a
-/// query names it by, for the sites fx knows, and how a row names it.
+/// query names it by, for the sites tx knows, and how a row names it.
 const SearchSite = struct {
     host: []const u8,
     /// The word a query names the site by alone, such as "github", or null.
     word: ?[]const u8 = null,
-    /// "GitHub", or the host, terminal-safe, for a site fx does not know.
+    /// "GitHub", or the host, terminal-safe, for a site tx does not know.
     name: []const u8,
 };
 
-/// The sites fx names, by host. A site with a word is one a query names by
+/// The sites tx names, by host. A site with a word is one a query names by
 /// that word alone. npm and PyPI have none: "npm install error" asks about
 /// the tool, not a search of its site.
 const known_search_sites = [_]SearchSite{
@@ -1921,7 +1921,7 @@ fn searchSiteAt(scratch: std.mem.Allocator, host: []const u8) !?SearchSite {
 
 /// The sites the JSON list `field` of a search's site argument
 /// (`tool_presentation.webSearchSiteArgument`) names, each once, in
-/// `scratch`. Empty for no list, one that names no site, or one fx cannot
+/// `scratch`. Empty for no list, one that names no site, or one tx cannot
 /// read.
 fn filterSearchSites(scratch: std.mem.Allocator, field: ?JsonField) ![]const SearchSite {
     const raw = switch (field orelse return &.{}) {
@@ -2979,7 +2979,7 @@ fn namedLeadParts(lead: []const u8, agent: ?[]const u8) SubagentRowParts {
 }
 
 /// subagentRowPhrase's phrase, in parts, so the row can color the agent
-/// names in it. Core's text, which sessions save and `fx ask` and ACP
+/// names in it. Core's text, which sessions save and `tx ask` and ACP
 /// print, stays plain; only this row adds color.
 fn subagentRowPhraseParts(scratch: std.mem.Allocator, phrase: []const u8, record: *const ToolDetailRecord, started: bool) !?SubagentRowParts {
     if (!std.mem.eql(u8, record.tool_name, "subagent")) return null;
@@ -3327,7 +3327,7 @@ fn sharedSavedOutputIdentity(
     return .{ .kind = .output_search, .key = try std.mem.concat(scratch, u8, &.{ output.full, "\x00", output.short, "\x00", try rowQuotedQuery(scratch, search.quoted_query) }) };
 }
 
-/// A web search's saved results, since the search tool's name is fx's own.
+/// A web search's saved results, since the search tool's name is tx's own.
 const web_results_label = "web results";
 
 const output_search_marker = " for ";
@@ -3548,7 +3548,7 @@ fn reopenedRecordIdentity(scratch: std.mem.Allocator, detail: ?*const ToolDetail
 const fetch_host_separator = " · ";
 
 /// The verb a row's phrase opens with, such as "Fetched" or "Failed". Null
-/// for a phrase with nothing after its verb, or `fx ask`'s "Failed: …".
+/// for a phrase with nothing after its verb, or `tx ask`'s "Failed: …".
 fn phraseVerb(phrase: []const u8) ?[]const u8 {
     const space = findByte(phrase, ' ') orelse return null;
     if (space == 0 or space + 1 == phrase.len) return null;
@@ -4025,7 +4025,7 @@ fn streamingToolboxIdentity(scratch: std.mem.Allocator, entry: TranscriptEntry, 
 const mcp_result_server_field = "{\"server\":";
 
 /// The server an MCP call's result names. Null for any other call and for a
-/// result that names none, such as a failure fx reported itself.
+/// result that names none, such as a failure tx reported itself.
 fn mcpResultServer(scratch: std.mem.Allocator, record: *const ToolDetailRecord) !?[]const u8 {
     if (record.activity_kind != .mcp) return null;
     if (record.mcp_server) |server| if (server.len > 0) return server;
@@ -4894,7 +4894,7 @@ fn countNote(scratch: std.mem.Allocator, before: []const u8, count: usize, after
 }
 
 /// A phrase that says its command has not ended, such as the status line
-/// `fx ask` prints when a command starts and never rewrites, core's
+/// `tx ask` prints when a command starts and never rewrites, core's
 /// "Still running" for a run that returned before its command ended, or a
 /// check row's "Waiting for" and "Waited for".
 fn phraseShowsProgress(phrase: []const u8) bool {
@@ -5124,7 +5124,7 @@ fn splitFailedPhrase(phrase: []const u8, detail: ?*const ToolDetailRecord) ?Spli
     const record = detail orelse return null;
     if (record.activity_kind == .command or !storyCallFailed(detail)) return null;
     const colon = std.mem.find(u8, phrase, ": ") orelse return null;
-    // "Failed: <action>: <error>", as `fx ask` writes it, names no target
+    // "Failed: <action>: <error>", as `tx ask` writes it, names no target
     // before its first colon, so the row keeps the whole phrase.
     if (std.mem.eql(u8, std.mem.trim(u8, phrase[0..colon], " "), "Failed")) return null;
     const reason = std.mem.trim(u8, phrase[colon + 2 ..], " ");
@@ -5505,7 +5505,7 @@ fn writeGroupBlock(
                 !phraseShowsProgress(text.display)
         else
             false;
-        // A failure the phrase does not name, such as a status line `fx ask`
+        // A failure the phrase does not name, such as a status line `tx ask`
         // never rewrites, still shows on the header.
         const unnamed_failure = storyCallFailed(row.detail) and !phraseNamesFailure(text.display);
         const runner_note = try tally.mixedRunnerNote(scratch);
@@ -7694,7 +7694,7 @@ fn statusDetail(
 /// Whether the calls of one presentation group before and after `entry` take
 /// separate rows. Core keeps a turn's group open across a message the user
 /// sends while it runs, across a notice the main screen shows in the middle
-/// of it, such as `✓ Context compacted`, and across a line fx writes between
+/// of it, such as `✓ Context compacted`, and across a line tx writes between
 /// steps, such as the empty-reply nudge, but the calls after any of them
 /// belong below it, not in the row above it. A notice that only Ctrl+O shows
 /// draws nothing between the rows, so it keeps them together. So does the

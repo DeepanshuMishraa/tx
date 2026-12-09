@@ -1,7 +1,7 @@
 //! Lazy one-time reader for build-time raw-deflate cold blobs.
 //! Each blob inflates once on first access into static `.bss` storage
 //! (0 bytes on disk, zero heap allocation) using the `std.compress.flate`
-//! decompressor fx already links.
+//! decompressor tx already links.
 
 const std = @import("std");
 const cold_blobs = @import("cold_blobs");

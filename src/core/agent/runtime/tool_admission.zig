@@ -164,7 +164,7 @@ pub const ReviewWaitLine = struct {
 
 fn permissionActionId(call: ToolCall) PermissionActionId {
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
-    hash.update("fx.permission-action.v1\x00");
+    hash.update("tx.permission-action.v1\x00");
     hash.update(call.name);
     hash.update("\x00");
     hash.update(call.arguments_json);
@@ -289,7 +289,7 @@ pub const ShellExecutionFailureRetryState = struct {
             return;
         }
         var hash = std.crypto.hash.sha2.Sha256.init(.{});
-        hash.update("fx.shell-execution-failure.v1\x00");
+        hash.update("tx.shell-execution-failure.v1\x00");
         hash.update(call.arguments_json);
         const digest = hash.finalResult();
         if (findStreak(self.current.items, digest) != null) return;
@@ -343,7 +343,7 @@ pub const IdenticalFailureEscalationState = struct {
 
     fn failureDigest(call: ToolCall) [32]u8 {
         var hash = std.crypto.hash.sha2.Sha256.init(.{});
-        hash.update("fx.identical-failure.v1\x00");
+        hash.update("tx.identical-failure.v1\x00");
         hash.update(call.name);
         hash.update("\x00");
         hash.update(call.arguments_json);

@@ -1,15 +1,15 @@
-# fx extensions to ACP
+# tx extensions to ACP
 
-This folder holds `sh.fx`, the draft specification of the extensions that fx adds to version 1 of the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), and a pinned copy of ACP's own schema that the extensions build on.
+This folder holds `sh.tx`, the draft specification of the extensions that tx adds to version 1 of the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), and a pinned copy of ACP's own schema that the extensions build on.
 
-fx doesn't implement the specification yet. Its ACP server in `src/acp/` still names its additions as `libfx/*` methods and `_meta.fx` keys. Each change that moves the server to the `sh.fx` names updates this folder in the same pull request.
+tx doesn't implement the specification yet. Its ACP server in `src/acp/` still names its additions as `libtx/*` methods and `_meta.tx` keys. Each change that moves the server to the `sh.tx` names updates this folder in the same pull request.
 
 | File | Contents |
 | --- | --- |
-| `sh-fx.md` | The specification: naming rules, capabilities, and the messages and fields of each extension |
-| `sh-fx.schema.json` | The JSON Schema for the types that `sh-fx.md` defines |
+| `sh-tx.md` | The specification: naming rules, capabilities, and the messages and fields of each extension |
+| `sh-tx.schema.json` | The JSON Schema for the types that `sh-tx.md` defines |
 | `acp/v1/` | ACP's version 1 schema and method lists, copied unchanged from ACP's repository, and ACP's license |
-| `schemas.zig` | Tests that every schema file parses, that `acp/v1/` matches the pinned commit, that `sh-fx.schema.json` uses the JSON Schema draft of ACP's schema and states the naming rules, and that the names and JSON examples in `sh-fx.md` follow those rules and parse |
+| `schemas.zig` | Tests that every schema file parses, that `acp/v1/` matches the pinned commit, that `sh-tx.schema.json` uses the JSON Schema draft of ACP's schema and states the naming rules, and that the names and JSON examples in `sh-tx.md` follow those rules and parse |
 
 `zig build test` runs the tests in `schemas.zig`.
 
@@ -43,4 +43,4 @@ To move the copy to a newer ACP commit:
 2. Replace the digests in `schemas.zig` with the output of `shasum -a 256 acp/v1/*`, or `sha256sum acp/v1/*` on Linux.
 3. Replace the commit in this file, in `schemas.zig`, and in `THIRD_PARTY_NOTICES.md`.
 4. Run `zig build test`.
-5. Check each part of `sh-fx.md` that names an ACP type or proposal against the new files.
+5. Check each part of `sh-tx.md` that names an ACP type or proposal against the new files.

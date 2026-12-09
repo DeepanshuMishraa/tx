@@ -66,7 +66,7 @@ pub const Chord = struct {
         return chord;
     }
 
-    /// Why fx keeps this key for itself, or null when a profile may bind it.
+    /// Why tx keeps this key for itself, or null when a profile may bind it.
     pub fn reservedReason(self: Chord) ?[]const u8 {
         for (reserved) |entry| {
             if (entry.chord.eql(self)) return entry.why;
@@ -74,12 +74,12 @@ pub const Chord = struct {
         return null;
     }
 
-    /// `ctrl+c is reserved for fx: interrupts a running turn and exits`, written into `buf`.
+    /// `ctrl+c is reserved for tx: interrupts a running turn and exits`, written into `buf`.
     pub fn reservedMessage(self: Chord, buf: []u8) ?[]const u8 {
         const why = self.reservedReason() orelse return null;
         const name = self.format(buf) orelse return null;
         var len = name.len;
-        len = appendText(buf, len, " is reserved for fx: ") orelse return null;
+        len = appendText(buf, len, " is reserved for tx: ") orelse return null;
         len = appendText(buf, len, why) orelse return null;
         return buf[0..len];
     }
@@ -127,7 +127,7 @@ pub const Chord = struct {
 
 pub const ParseError = error{ Malformed, Reserved };
 
-/// A key fx keeps for itself. Each has its own handler in fx, and a profile
+/// A key tx keeps for itself. Each has its own handler in tx, and a profile
 /// binding it would shadow that handler. Composer editing keys (Ctrl+A, Ctrl+E,
 /// Ctrl+F, Ctrl+K, and the rest) are not here: a bound chord takes them only
 /// while the composer owns the keyboard, which is how Ctrl+F can switch fast mode.
@@ -138,7 +138,7 @@ pub const Reserved = struct {
 
 pub const reserved = [_]Reserved{
     .{ .chord = .{ .key = .{ .char = 'c' }, .ctrl = true }, .why = "interrupts a running turn and exits" },
-    .{ .chord = .{ .key = .{ .char = 'd' }, .ctrl = true }, .why = "exits fx" },
+    .{ .chord = .{ .key = .{ .char = 'd' }, .ctrl = true }, .why = "exits tx" },
     .{ .chord = .{ .key = .{ .char = 'g' }, .ctrl = true }, .why = "restarts for an update, or cancels the waiting restart" },
     .{ .chord = .{ .key = .{ .char = 'o' }, .ctrl = true }, .why = "opens the full transcript" },
     .{ .chord = .{ .key = .{ .char = 'p' }, .ctrl = true }, .why = "opens the model catalog" },

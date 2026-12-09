@@ -41,8 +41,8 @@ pub const Error = Allocator.Error || error{
 pub const Options = struct {
     io: std.Io,
     gpa: Allocator,
-    /// The profile's folder, `~/.fx` or `$FX_HOME`.
-    fx_home: []const u8,
+    /// The profile's folder, `~/.tx` or `$TX_HOME`.
+    tx_home: []const u8,
     /// Whether this session may start an owner; a test serves one instead.
     spawn_owner: bool = true,
     /// What this session can show a 2025 question, told to the owner so a
@@ -102,7 +102,7 @@ pub const Shared = struct {
     refused: collections.List([]u8) = .empty,
 
     pub fn init(options: Options) Error!Shared {
-        var client = owner_client.Client.init(options.io, options.gpa, options.fx_home, options.spawn_owner, options.wake) catch |err| switch (err) {
+        var client = owner_client.Client.init(options.io, options.gpa, options.tx_home, options.spawn_owner, options.wake) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return error.SharingUnavailable,
         };
@@ -488,7 +488,7 @@ pub const Shared = struct {
                 slot.tools_pending = false;
                 // A listing replaces the list, even with none: an old list
                 // must not outlive the server saying it has no tools. A
-                // listing fx could not read, or could not keep, changes
+                // listing tx could not read, or could not keep, changes
                 // nothing: the last accepted list stays in place.
                 if (page.ok) {
                     slot.tools_store.discard();

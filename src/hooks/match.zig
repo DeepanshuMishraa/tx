@@ -96,10 +96,10 @@ pub const Matcher = struct {
         }
     }
 
-    /// For tool events: whether the fx tool name, or one of its Claude Code names, matches.
-    pub fn matchesTool(self: *const Matcher, fx_name: []const u8) bool {
-        if (self.matches(fx_name)) return true;
-        for (claudeNames(fx_name)) |name| {
+    /// For tool events: whether the tx tool name, or one of its Claude Code names, matches.
+    pub fn matchesTool(self: *const Matcher, tx_name: []const u8) bool {
+        if (self.matches(tx_name)) return true;
+        for (claudeNames(tx_name)) |name| {
             if (self.matches(name)) return true;
         }
         return false;
@@ -198,23 +198,23 @@ fn compileNames(alloc: std.mem.Allocator, pattern: []const u8) CompileError!Matc
     return .{ .kind = .names, .names = try parts.toOwnedSlice(alloc) };
 }
 
-/// The Claude Code names of an fx tool, or an empty slice.
-fn claudeNames(fx_name: []const u8) []const []const u8 {
-    const table = [_]struct { fx: []const u8, names: []const []const u8 }{
-        .{ .fx = "shell", .names = &.{"Bash"} },
-        .{ .fx = "read_file", .names = &.{"Read"} },
-        .{ .fx = "write_file", .names = &.{"Write"} },
-        .{ .fx = "edit_file", .names = &.{ "Edit", "MultiEdit" } },
-        .{ .fx = "glob_files", .names = &.{"Glob"} },
-        .{ .fx = "grep_files", .names = &.{"Grep"} },
-        .{ .fx = "web_fetch", .names = &.{"WebFetch"} },
-        .{ .fx = "web_search", .names = &.{"WebSearch"} },
-        .{ .fx = "subagent", .names = &.{ "Task", "Agent" } },
-        .{ .fx = "ask_user_question", .names = &.{"AskUserQuestion"} },
-        .{ .fx = "skill", .names = &.{"Skill"} },
+/// The Claude Code names of a tx tool, or an empty slice.
+fn claudeNames(tx_name: []const u8) []const []const u8 {
+    const table = [_]struct { tx: []const u8, names: []const []const u8 }{
+        .{ .tx = "shell", .names = &.{"Bash"} },
+        .{ .tx = "read_file", .names = &.{"Read"} },
+        .{ .tx = "write_file", .names = &.{"Write"} },
+        .{ .tx = "edit_file", .names = &.{ "Edit", "MultiEdit" } },
+        .{ .tx = "glob_files", .names = &.{"Glob"} },
+        .{ .tx = "grep_files", .names = &.{"Grep"} },
+        .{ .tx = "web_fetch", .names = &.{"WebFetch"} },
+        .{ .tx = "web_search", .names = &.{"WebSearch"} },
+        .{ .tx = "subagent", .names = &.{ "Task", "Agent" } },
+        .{ .tx = "ask_user_question", .names = &.{"AskUserQuestion"} },
+        .{ .tx = "skill", .names = &.{"Skill"} },
     };
     for (table) |entry| {
-        if (std.mem.eql(u8, entry.fx, fx_name)) return entry.names;
+        if (std.mem.eql(u8, entry.tx, tx_name)) return entry.names;
     }
     return &.{};
 }

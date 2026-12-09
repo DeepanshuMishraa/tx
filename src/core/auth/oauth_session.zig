@@ -19,12 +19,12 @@ const url_authority = @import("../shared/url_authority.zig");
 const Allocator = std.mem.Allocator;
 
 pub const issuer = "https://vercel.com";
-pub const client_id_env = "FX_OAUTH_CLIENT_ID";
+pub const client_id_env = "TX_OAUTH_CLIENT_ID";
 pub const default_client_id = "cl_zzh5hiOZbwJ9bfqEcYqPIJv3TaPaEYL0";
-const e2e_issuer_url_env = "FX_TEST_OAUTH_ISSUER_URL";
+const e2e_issuer_url_env = "TX_TEST_OAUTH_ISSUER_URL";
 pub const auth_file_name = profile_paths.auth_file_name;
-/// Keeps the Vercel team of the last fx login that fx retired, so a later
-/// sign-in in any fx process starts on the person's team. It holds the team's
+/// Keeps the Vercel team of the last tx login that tx retired, so a later
+/// sign-in in any tx process starts on the person's team. It holds the team's
 /// id and slug only, never a token.
 pub const kept_team_file_name = "vercel-team.json";
 const max_kept_team_file_bytes = 1024;
@@ -45,7 +45,7 @@ const expiry_skew_ms: i64 = 60 * 1000;
 const mutation_lock_file_name = "auth.lock";
 /// The lock is leased (`leased_lock`): its holder stamps it before each
 /// Keychain call and each request to the issuer, and each ends within
-/// `mutation_step_ms`, the longer of their timeouts. A waiting fx gives up
+/// `mutation_step_ms`, the longer of their timeouts. A waiting tx gives up
 /// `leased_lock.slack_ms` after that, so it waits for another refreshing the
 /// login however slowly, and one frozen holding the lock (ctrl+z) costs it 17 s.
 const mutation_step_ms: i64 = @max(native_keychain.keychain_call_ms, oauth_transport.default_request_timeout_ms);
@@ -123,10 +123,10 @@ fn selectStorageBackend(os_tag: std.Target.Os.Tag, keychain_disabled: bool) Stor
     return .profile_file;
 }
 
-/// Whether the fx login is kept in the macOS Keychain rather than the profile file.
+/// Whether the tx login is kept in the macOS Keychain rather than the profile file.
 pub fn storesInKeychain() bool {
     // A test's fake Keychain stands in for the login item alone. The other
-    // fx login items, such as the kept sign-outs, stay in the profile file,
+    // tx login items, such as the kept sign-outs, stay in the profile file,
     // so no test reaches the host account's Keychain through them.
     if (comptime builtin.is_test) return false;
     return storageBackend() == .macos_keychain;
@@ -208,24 +208,24 @@ pub fn refresh_deadline_ms(expires_at_ms: i64) i64 {
 }
 
 const MutationLockProbe = struct {
-    fx_dir: std.Io.Dir,
+    tx_dir: std.Io.Dir,
     signaled: bool = false,
 
     fn tryLock(raw_ctx: ?*anyopaque, file: std.Io.File) anyerror!bool {
         const locked = try file.tryLock(io_mod.getIo(), .exclusive);
         const self: *MutationLockProbe = @ptrCast(@alignCast(raw_ctx.?));
         if (!locked and !self.signaled) {
-            signalE2ELockContention(self.fx_dir);
+            signalE2ELockContention(self.tx_dir);
             self.signaled = true;
         }
         return locked;
     }
 };
 
-fn signalE2ELockContention(fx_dir: std.Io.Dir) void {
-    const enabled = io_mod.getenv("FX_TEST_AUTH_LOCK_CONTENTION") orelse return;
+fn signalE2ELockContention(tx_dir: std.Io.Dir) void {
+    const enabled = io_mod.getenv("TX_TEST_AUTH_LOCK_CONTENTION") orelse return;
     if (!std.mem.eql(u8, enabled, "1")) return;
-    var file = fx_dir.createFile(io_mod.getIo(), e2e_lock_contention_file_name, .{
+    var file = tx_dir.createFile(io_mod.getIo(), e2e_lock_contention_file_name, .{
         .truncate = true,
         .permissions = std.Io.File.Permissions.fromMode(0o600),
     }) catch return;
@@ -349,8 +349,8 @@ const KeychainObservation = union(enum) {
     }
 };
 
-fn observeAuthFile(alloc: Allocator, fx_dir: *std.Io.Dir) !FileObservation {
-    var current = (session_presence.openCurrent(fx_dir.*, auth_file_name) catch |err| {
+fn observeAuthFile(alloc: Allocator, tx_dir: *std.Io.Dir) !FileObservation {
+    var current = (session_presence.openCurrent(tx_dir.*, auth_file_name) catch |err| {
         debug_trace.logf("auth", "session load failed source=file step=open err={t}", .{err});
         return .unusable;
     }) orelse return .absent;
@@ -410,8 +410,8 @@ fn publishAndVerifyKeychain(alloc: Allocator, keychain: KeychainBackend, session
     if (!std.mem.eql(u8, bytes, persisted)) return error.OAuthSessionKeychainWriteMismatch;
 }
 
-fn authFileExists(fx_dir: *std.Io.Dir) !bool {
-    _ = fx_dir.statFile(io_mod.getIo(), auth_file_name, .{}) catch |err| switch (err) {
+fn authFileExists(tx_dir: *std.Io.Dir) !bool {
+    _ = tx_dir.statFile(io_mod.getIo(), auth_file_name, .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
     };
@@ -421,7 +421,7 @@ fn authFileExists(fx_dir: *std.Io.Dir) !bool {
 pub const Mutation = if (host_target.is_wasm) HostMutation else NativeMutation;
 
 const NativeMutation = struct {
-    fx_dir: io_mod.VerifiedDir,
+    tx_dir: io_mod.VerifiedDir,
     lock: io_mod.TimedAdvisoryLock,
     /// The lease's last stamp, on the awake clock (`mutation_lock_wait_ms`).
     stamp_ms: i64,
@@ -431,7 +431,7 @@ const NativeMutation = struct {
 
     pub fn requireWritable(self: *Mutation) error{CredentialStorageUnavailable}!void {
         if (self.backend == .profile_file or self.authority == .profile_file) {
-            _ = try session_presence.requireWritableInDir(self.fx_dir.dir, auth_file_name);
+            _ = try session_presence.requireWritableInDir(self.tx_dir.dir, auth_file_name);
         }
     }
 
@@ -439,7 +439,7 @@ const NativeMutation = struct {
     /// has its whole budget from a fresh stamp. Keychain calls stamp it
     /// themselves (`stamped`).
     pub fn restamp(self: *NativeMutation) void {
-        self.stamp_ms = leased_lock.restamp(self.lock.file, "auth", "fx login");
+        self.stamp_ms = leased_lock.restamp(self.lock.file, "auth", "tx login");
     }
 
     /// `keychain`, stamping the lease before each call.
@@ -478,16 +478,16 @@ const NativeMutation = struct {
     }
 
     pub fn deinit(self: *Mutation) void {
-        debug_trace.logf("auth", "fx login lock released stamp={d} at={d}", .{ self.stamp_ms, io_mod.awakeMilliTimestamp() });
+        debug_trace.logf("auth", "tx login lock released stamp={d} at={d}", .{ self.stamp_ms, io_mod.awakeMilliTimestamp() });
         self.lock.release();
-        self.fx_dir.close();
+        self.tx_dir.close();
         self.* = undefined;
     }
 
     pub fn load(self: *Mutation, alloc: Allocator) !?Session {
         if (self.backend == .profile_file) {
             self.authority = .profile_file;
-            return loadFromDir(alloc, &self.fx_dir.dir);
+            return loadFromDir(alloc, &self.tx_dir.dir);
         }
         return self.loadKeychainResolved(alloc);
     }
@@ -503,21 +503,21 @@ const NativeMutation = struct {
     fn saveFile(self: *Mutation, alloc: Allocator, session: Session) !void {
         const text = try stringify(alloc, session);
         defer secret.zeroAndFree(alloc, text);
-        try io_mod.durableReplaceVerified(alloc, &self.fx_dir, auth_file_name, text);
+        try io_mod.durableReplaceVerified(alloc, &self.tx_dir, auth_file_name, text);
     }
 
-    /// Keeps the team of a login fx is about to retire, so a later sign-in
+    /// Keeps the team of a login tx is about to retire, so a later sign-in
     /// starts on it. A login without a team to keep (`hasKeepableTeam`) is
     /// refused; forget the kept team for it instead.
     pub fn keepTeam(self: *Mutation, alloc: Allocator, team_id: ?[]const u8, team_slug: ?[]const u8) !void {
         const text = (try stringifyKeptTeam(alloc, team_id, team_slug)) orelse return error.NoKeepableTeam;
         defer alloc.free(text);
-        try io_mod.durableReplaceVerified(alloc, &self.fx_dir, kept_team_file_name, text);
+        try io_mod.durableReplaceVerified(alloc, &self.tx_dir, kept_team_file_name, text);
     }
 
     /// Forgets the kept team, as a sign-out does. True when there was one.
     pub fn forgetTeam(self: *Mutation) !bool {
-        self.fx_dir.dir.deleteFile(io_mod.getIo(), kept_team_file_name) catch |err| switch (err) {
+        self.tx_dir.dir.deleteFile(io_mod.getIo(), kept_team_file_name) catch |err| switch (err) {
             error.FileNotFound => return false,
             else => return err,
         };
@@ -534,7 +534,7 @@ const NativeMutation = struct {
             result.session_deleted = result.session_deleted or deleted;
         }
 
-        const file_outcome = deleteAuthFile(&self.fx_dir.dir, .{}) catch {
+        const file_outcome = deleteAuthFile(&self.tx_dir.dir, .{}) catch {
             result.local_cleanup_failed = true;
             return result;
         };
@@ -551,7 +551,7 @@ const NativeMutation = struct {
     }
 
     fn loadKeychainResolved(self: *Mutation, alloc: Allocator) !?Session {
-        var file = try observeAuthFile(alloc, &self.fx_dir.dir);
+        var file = try observeAuthFile(alloc, &self.tx_dir.dir);
         defer file.deinit(alloc);
         var keychain = try observeKeychain(alloc, self.stamped());
         defer keychain.deinit(alloc);
@@ -582,7 +582,7 @@ const NativeMutation = struct {
 
     fn saveKeychainResolved(self: *Mutation, alloc: Allocator, session: Session) !void {
         if (self.authority == .unresolved) {
-            self.authority = if (try authFileExists(&self.fx_dir.dir)) .profile_file else .keychain;
+            self.authority = if (try authFileExists(&self.tx_dir.dir)) .profile_file else .keychain;
         }
 
         switch (self.authority) {
@@ -605,8 +605,8 @@ const NativeMutation = struct {
             return false;
         };
 
-        const outcome = deleteAuthFile(&self.fx_dir.dir, .{}) catch |err| {
-            const stat = self.fx_dir.dir.statFile(io_mod.getIo(), auth_file_name, .{}) catch |stat_err| switch (stat_err) {
+        const outcome = deleteAuthFile(&self.tx_dir.dir, .{}) catch |err| {
+            const stat = self.tx_dir.dir.statFile(io_mod.getIo(), auth_file_name, .{}) catch |stat_err| switch (stat_err) {
                 error.FileNotFound => return error.OAuthSessionCleanupUncertain,
                 else => return stat_err,
             };
@@ -617,7 +617,7 @@ const NativeMutation = struct {
         return switch (outcome) {
             .deleted => true,
             .missing => blk: {
-                try io_mod.syncVerifiedDir(self.fx_dir.dir);
+                try io_mod.syncVerifiedDir(self.tx_dir.dir);
                 break :blk true;
             },
             .deleted_not_durable => error.OAuthSessionCleanupUncertain,
@@ -757,7 +757,7 @@ pub fn load(alloc: Allocator) !?Session {
         return null;
     };
     if (storageBackend() == .macos_keychain) {
-        if (try openExistingNativeFxDir()) |fx_dir| return loadKeychainProfile(alloc, fx_dir, keychainBackend());
+        if (try openExistingNativeTxDir()) |tx_dir| return loadKeychainProfile(alloc, tx_dir, keychainBackend());
         return loadKeychainWithoutProfile(alloc);
     }
     var home_dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), profile_paths.rootParent(home), .{ .iterate = true }) catch |err| {
@@ -767,7 +767,7 @@ pub fn load(alloc: Allocator) !?Session {
     };
     defer home_dir.close(io_mod.getIo());
 
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .iterate = true,
         .follow_symlinks = false,
     }) catch |err| {
@@ -775,9 +775,9 @@ pub fn load(alloc: Allocator) !?Session {
         if (err == error.FileNotFound) return null;
         return session_presence.storageError(auth_file_name, err);
     };
-    defer fx_dir.close(io_mod.getIo());
+    defer tx_dir.close(io_mod.getIo());
 
-    return loadFromDir(alloc, &fx_dir);
+    return loadFromDir(alloc, &tx_dir);
 }
 
 fn loadFromHost(alloc: Allocator, store: js_host_auth.SessionStore) !?Session {
@@ -786,8 +786,8 @@ fn loadFromHost(alloc: Allocator, store: js_host_auth.SessionStore) !?Session {
     return try parseStoredSession(alloc, stored.bytes);
 }
 
-fn loadFromDir(alloc: Allocator, fx_dir: *std.Io.Dir) !?Session {
-    var current = (session_presence.openCurrent(fx_dir.*, auth_file_name) catch |err| {
+fn loadFromDir(alloc: Allocator, tx_dir: *std.Io.Dir) !?Session {
+    var current = (session_presence.openCurrent(tx_dir.*, auth_file_name) catch |err| {
         debug_trace.logf("auth", "session load failed step=open_file err={t}", .{err});
         return session_presence.storageError(auth_file_name, err);
     }) orelse return null;
@@ -838,40 +838,40 @@ pub fn beginExistingMutation() !?Mutation {
 }
 
 fn beginExistingNativeMutation() !?Mutation {
-    const fx_dir = (try openExistingNativeFxDir()) orelse return null;
-    return @as(?Mutation, try lockMutation(fx_dir));
+    const tx_dir = (try openExistingNativeTxDir()) orelse return null;
+    return @as(?Mutation, try lockMutation(tx_dir));
 }
 
-/// The fx profile folder, null when it does not exist.
-fn openExistingNativeFxDir() !?io_mod.VerifiedDir {
+/// The tx profile folder, null when it does not exist.
+fn openExistingNativeTxDir() !?io_mod.VerifiedDir {
     const home = io_mod.homeDir() orelse return error.HomeNotSet;
     var home_dir = io_mod.VerifiedDir{
         .dir = std.Io.Dir.openDirAbsolute(io_mod.getIo(), profile_paths.rootParent(home), .{ .iterate = true }) catch |err| return session_presence.storageError(auth_file_name, err),
     };
     defer home_dir.close();
 
-    return openExistingPrivateFxDir(&home_dir) catch |err| switch (err) {
+    return openExistingPrivateTxDir(&home_dir) catch |err| switch (err) {
         error.FileNotFound => null,
         else => session_presence.storageError(auth_file_name, err),
     };
 }
 
-/// Reads the login in `fx_dir` and `keychain`, and takes `fx_dir`. Under the
-/// fx login lock, when it is free, a valid profile file also migrates into the
-/// Keychain. A read never waits for the lock: while another fx process holds
+/// Reads the login in `tx_dir` and `keychain`, and takes `tx_dir`. Under the
+/// tx login lock, when it is free, a valid profile file also migrates into the
+/// Keychain. A read never waits for the lock: while another tx process holds
 /// it, such as through a refresh's token request, the read takes the file and
 /// the Keychain as they are and leaves the migration to a later load. Writers
 /// replace the file in one rename and the Keychain item in one call, so the
 /// read gets the login from before or after the write.
-fn loadKeychainProfile(alloc: Allocator, fx_dir: io_mod.VerifiedDir, keychain: KeychainBackend) !?Session {
-    var read_dir = fx_dir;
+fn loadKeychainProfile(alloc: Allocator, tx_dir: io_mod.VerifiedDir, keychain: KeychainBackend) !?Session {
+    var read_dir = tx_dir;
     defer read_dir.close();
     const lock_dir: io_mod.VerifiedDir = .{
         .dir = read_dir.dir.openDir(io_mod.getIo(), ".", .{ .iterate = true }) catch |err| return session_presence.storageError(auth_file_name, err),
     };
     var mutation = lockMutationWithBackend(lock_dir, 0, .{}, .macos_keychain, keychain) catch |err| {
         if (err != error.LockBusy) return err;
-        debug_trace.logf("auth", "session load read without the fx login lock reason=lock_busy", .{});
+        debug_trace.logf("auth", "session load read without the tx login lock reason=lock_busy", .{});
         return loadKeychainUnlocked(alloc, &read_dir.dir, keychain);
     };
     defer mutation.deinit();
@@ -879,10 +879,10 @@ fn loadKeychainProfile(alloc: Allocator, fx_dir: io_mod.VerifiedDir, keychain: K
 }
 
 /// The login as the profile file and the Keychain hold it now, read without
-/// the fx login lock. A valid file wins, as under the lock, but does not
+/// the tx login lock. A valid file wins, as under the lock, but does not
 /// migrate.
-fn loadKeychainUnlocked(alloc: Allocator, fx_dir: *std.Io.Dir, keychain: KeychainBackend) !?Session {
-    var file = try observeAuthFile(alloc, fx_dir);
+fn loadKeychainUnlocked(alloc: Allocator, tx_dir: *std.Io.Dir, keychain: KeychainBackend) !?Session {
+    var file = try observeAuthFile(alloc, tx_dir);
     defer file.deinit(alloc);
     var observed = try observeKeychain(alloc, keychain);
     defer observed.deinit(alloc);
@@ -898,7 +898,7 @@ fn loadKeychainWithoutProfile(alloc: Allocator) !?Session {
     var keychain = try observeKeychain(alloc, keychainBackend());
     defer keychain.deinit(alloc);
 
-    if (try openExistingNativeFxDir()) |fx_dir| return loadKeychainProfile(alloc, fx_dir, keychainBackend());
+    if (try openExistingNativeTxDir()) |tx_dir| return loadKeychainProfile(alloc, tx_dir, keychainBackend());
 
     return switch (selectResolution(.absent, keychain.state())) {
         .missing => null,
@@ -915,25 +915,25 @@ fn beginMutation() !Mutation {
     };
     defer home_dir.close();
 
-    const fx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName());
-    return lockMutation(fx_dir);
+    const tx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&home_dir, profile_paths.rootName());
+    return lockMutation(tx_dir);
 }
 
-fn lockMutation(open_fx_dir: io_mod.VerifiedDir) !Mutation {
-    var probe = MutationLockProbe{ .fx_dir = open_fx_dir.dir };
-    return lockMutationWithOps(open_fx_dir, mutation_lock_wait_ms, .{
+fn lockMutation(open_tx_dir: io_mod.VerifiedDir) !Mutation {
+    var probe = MutationLockProbe{ .tx_dir = open_tx_dir.dir };
+    return lockMutationWithOps(open_tx_dir, mutation_lock_wait_ms, .{
         .ctx = &probe,
         .try_lock = MutationLockProbe.tryLock,
     });
 }
 
 fn lockMutationWithOps(
-    open_fx_dir: io_mod.VerifiedDir,
+    open_tx_dir: io_mod.VerifiedDir,
     wait_ms: i64,
     ops: io_mod.LockOps,
 ) !Mutation {
     return lockMutationWithBackend(
-        open_fx_dir,
+        open_tx_dir,
         wait_ms,
         ops,
         storageBackend(),
@@ -942,26 +942,26 @@ fn lockMutationWithOps(
 }
 
 fn lockMutationWithBackend(
-    open_fx_dir: io_mod.VerifiedDir,
+    open_tx_dir: io_mod.VerifiedDir,
     wait_ms: i64,
     ops: io_mod.LockOps,
     backend: StorageBackend,
     keychain: KeychainBackend,
 ) !Mutation {
-    var fx_dir = open_fx_dir;
-    errdefer fx_dir.close();
+    var tx_dir = open_tx_dir;
+    errdefer tx_dir.close();
 
     const started = io_mod.awakeMilliTimestamp();
     const taken = leased_lock.acquire(
-        &fx_dir,
+        &tx_dir,
         mutation_lock_file_name,
         started,
         wait_ms,
         ops,
         "auth",
-        "fx login",
+        "tx login",
     ) catch |err| {
-        // A lock fx only tries (`wait_ms` 0) is not a wait, and its busy
+        // A lock tx only tries (`wait_ms` 0) is not a wait, and its busy
         // answer is expected.
         if (wait_ms > 0) sign_in_trace.record(.lock_wait, true, "outcome={s} waited_ms={d} limit_ms={d}", .{
             if (err == error.LockBusy) "given_up" else @errorName(err),
@@ -975,7 +975,7 @@ fn lockMutationWithBackend(
     errdefer lock.release();
 
     return .{
-        .fx_dir = fx_dir,
+        .tx_dir = tx_dir,
         .lock = lock,
         .stamp_ms = taken.stamp_ms,
         .backend = backend,
@@ -983,7 +983,7 @@ fn lockMutationWithBackend(
     };
 }
 
-fn openExistingPrivateFxDir(home_dir: *io_mod.VerifiedDir) !io_mod.VerifiedDir {
+fn openExistingPrivateTxDir(home_dir: *io_mod.VerifiedDir) !io_mod.VerifiedDir {
     var dir = try home_dir.dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{
         .iterate = true,
         .follow_symlinks = false,
@@ -1006,12 +1006,12 @@ fn openExistingPrivateFxDir(home_dir: *io_mod.VerifiedDir) !io_mod.VerifiedDir {
     return .{ .dir = dir };
 }
 
-fn deleteAuthFile(fx_dir: *std.Io.Dir, ops: io_mod.DurableOps) !DeleteOutcome {
-    fx_dir.deleteFile(io_mod.getIo(), auth_file_name) catch |err| switch (err) {
+fn deleteAuthFile(tx_dir: *std.Io.Dir, ops: io_mod.DurableOps) !DeleteOutcome {
+    tx_dir.deleteFile(io_mod.getIo(), auth_file_name) catch |err| switch (err) {
         error.FileNotFound => return .missing,
         else => return err,
     };
-    ops.sync_dir(ops.ctx, fx_dir.*) catch return .deleted_not_durable;
+    ops.sync_dir(ops.ctx, tx_dir.*) catch return .deleted_not_durable;
     return .deleted;
 }
 
@@ -1091,13 +1091,13 @@ fn readKeptTeam(alloc: Allocator) !?KeptTeam {
         else => return err,
     };
     defer home_dir.close(io_mod.getIo());
-    var fx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{ .follow_symlinks = false }) catch |err| switch (err) {
+    var tx_dir = home_dir.openDir(io_mod.getIo(), profile_paths.rootName(), .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => return null,
         else => return err,
     };
-    defer fx_dir.close(io_mod.getIo());
+    defer tx_dir.close(io_mod.getIo());
 
-    var current = (try session_presence.openCurrent(fx_dir, kept_team_file_name)) orelse return null;
+    var current = (try session_presence.openCurrent(tx_dir, kept_team_file_name)) orelse return null;
     defer current.file.close(io_mod.getIo());
     const stat = current.stat;
     if (stat.kind != .file or stat.nlink != 1 or stat.permissions.toMode() & 0o077 != 0) return error.InsecureKeptTeamFile;
@@ -1221,7 +1221,7 @@ pub const FakeOAuthKeychain = struct {
         self.* = undefined;
     }
 
-    /// Puts this Keychain in place of the macOS Keychain for every fx login
+    /// Puts this Keychain in place of the macOS Keychain for every tx login
     /// read and write until `uninstall`; `self` must stay in place until then.
     pub fn install(self: *FakeOAuthKeychain) void {
         comptime std.debug.assert(builtin.is_test);

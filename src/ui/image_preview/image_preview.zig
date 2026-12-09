@@ -6,7 +6,7 @@
 //! other text, and the frame renderer needs no graphics of its own.
 //!
 //! The image itself reaches the terminal once per size, between frames, as
-//! a path the terminal reads (`t=f`), so no image bytes pass through fx's
+//! a path the terminal reads (`t=f`), so no image bytes pass through tx's
 //! output queue. kitty and Ghostty read PNG only, so other formats keep
 //! their text badge.
 
@@ -34,9 +34,9 @@ const placeholder = "\u{10EEEE}";
 
 /// The first 30 row and column diacritics of the kitty protocol
 /// (gen/rowcolumn-diacritics.txt), in order: the ones inside U+0300 to
-/// U+036F, which fx's width tables count as zero-width marks (a test pins
+/// U+036F, which tx's width tables count as zero-width marks (a test pins
 /// it), so a placeholder cell measures one column everywhere. The next one,
-/// U+0483, measures a column to fx.
+/// U+0483, measures a column to tx.
 const diacritics = [_]u21{
     0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F,
     0x0346, 0x034A, 0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357,
@@ -145,7 +145,7 @@ var mutex: std.Io.Mutex = .init;
 var entries: [max_entries]Entry = undefined;
 var entry_count: usize = 0;
 /// Image IDs are global to the terminal window, so each process starts at
-/// its own base: an earlier fx in the same window keeps its images.
+/// its own base: an earlier tx in the same window keeps its images.
 var id_base: u32 = 1;
 
 fn idBase() u32 {
@@ -229,7 +229,7 @@ pub fn forgetSent() void {
 
 /// `a=T` stores the image and makes its virtual placement for Unicode
 /// placeholders (`U=1`) in one step; `q=2` keeps the terminal from replying,
-/// since fx does not read graphics replies.
+/// since tx does not read graphics replies.
 fn transmitSequence(buf: *[max_transmit_bytes]u8, id: u32, size: Box, path: []const u8) []const u8 {
     var writer: std.Io.Writer = .fixed(buf);
     // `buf` holds the longest control data and path, which `preview` caps.
@@ -352,7 +352,7 @@ test "the transmit sequence names the file and the image's size" {
 
 test "previewPath takes absolute PNG files, the session's copy first" {
     var png_path = "/tmp/a.png".*;
-    var snapshot = "/tmp/fx-image-snapshots/image-1.bin".*;
+    var snapshot = "/tmp/tx-image-snapshots/image-1.bin".*;
     var png_type = "image/png".*;
     var jpeg_type = "image/jpeg".*;
     var relative = "a.png".*;

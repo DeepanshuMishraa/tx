@@ -1,5 +1,5 @@
-//! `fx mcp call TOOL [JSON | -]`: runs one of the session's MCP tools from
-//! a command that fx's shell tool runs, through the session's bridge
+//! `tx mcp call TOOL [JSON | -]`: runs one of the session's MCP tools from
+//! a command that tx's shell tool runs, through the session's bridge
 //! (`mcp_call_bridge.zig`). It prints just the tool's data on stdout, so
 //! the command can write it to a file or pipe it into `jq`, and only what
 //! the command prints reaches the model. When stdout is not a terminal, one
@@ -12,7 +12,7 @@
 //! on it. A call that needs a person when no one can be asked waits up to 2
 //! minutes for a turn of that agent.
 //!
-//! `fx mcp call list SERVER`, `search QUERY`, and `help TOOL` print plain
+//! `tx mcp call list SERVER`, `search QUERY`, and `help TOOL` print plain
 //! text about the tools that agent may use, so a command can find a tool and
 //! learn its arguments the same way.
 const std = @import("std");
@@ -30,25 +30,25 @@ const wire = @import("mcp_call_wire.zig");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
 
-/// What `fx mcp call` exits with.
+/// What `tx mcp call` exits with.
 pub const exit = struct {
     pub const ok: u8 = 0;
-    /// The call failed, or the connection to fx was lost.
+    /// The call failed, or the connection to tx was lost.
     pub const failed: u8 = 1;
-    /// A usage mistake, as for every `fx mcp` verb.
+    /// A usage mistake, as for every `tx mcp` verb.
     pub const usage: u8 = 2;
-    /// No running fx shell command to reach: outside fx, after the command
+    /// No running tx shell command to reach: outside tx, after the command
     /// ended, no turn of its agent within 2 minutes to ask a person, or
-    /// another fx version.
+    /// another tx version.
     pub const unavailable: u8 = 3;
-    /// fx had no room for the call within its wait; nothing ran.
+    /// tx had no room for the call within its wait; nothing ran.
     pub const busy: u8 = 4;
     /// Permission was not granted; nothing ran.
     pub const denied: u8 = 5;
     /// The tool ran and returned an error.
     pub const tool_error: u8 = 6;
-    /// The tool ran, and its result was larger than fx takes from one call;
-    /// none of it came. A result fx takes always comes whole.
+    /// The tool ran, and its result was larger than tx takes from one call;
+    /// none of it came. A result tx takes always comes whole.
     pub const too_large: u8 = 7;
 };
 
@@ -57,9 +57,9 @@ pub const Reply = struct {
     bytes: []const u8,
 };
 
-pub const CallError = error{ MalformedReply, UnsupportedReply, ConnectionLost, OutOfMemory, FxBusy };
+pub const CallError = error{ MalformedReply, UnsupportedReply, ConnectionLost, OutOfMemory, TxBusy };
 
-/// What `fx mcp call` was asked: a tool to run, or a question about tools.
+/// What `tx mcp call` was asked: a tool to run, or a question about tools.
 pub const Command = union(enum) {
     /// `arguments` is the JSON argument, `-` for stdin, or null for none.
     call: struct { tool: []const u8, arguments: ?[]const u8 },
@@ -112,11 +112,11 @@ const max_connect_pause_ms: u64 = 500;
 
 /// Connects to the bridge. A bridge with its most connections open lets new
 /// clients wait in its listen queue. Where a full queue refuses a connection,
-/// and the fx that made the socket still runs, the client connects again, with
-/// a growing pause, for up to `wait_ms`, then fails with `error.FxBusy`. A
-/// socket that a killed fx left behind is refused too, and fails at once. A
+/// and the tx that made the socket still runs, the client connects again, with
+/// a growing pause, for up to `wait_ms`, then fails with `error.TxBusy`. A
+/// socket that a killed tx left behind is refused too, and fails at once. A
 /// refused connection sent nothing, so this never sends a request twice.
-fn connect(io: std.Io, socket_path: []const u8, wait_ms: u32) (std.Io.net.UnixAddress.ConnectError || std.Io.net.UnixAddress.InitError || error{FxBusy})!std.Io.net.Stream {
+fn connect(io: std.Io, socket_path: []const u8, wait_ms: u32) (std.Io.net.UnixAddress.ConnectError || std.Io.net.UnixAddress.InitError || error{TxBusy})!std.Io.net.Stream {
     const address = try std.Io.net.UnixAddress.init(socket_path);
     if (comptime !full_queue_refuses) return address.connect(io);
     const started_ms = io_mod.awakeMilliTimestamp();
@@ -126,7 +126,7 @@ fn connect(io: std.Io, socket_path: []const u8, wait_ms: u32) (std.Io.net.UnixAd
             if (err != error.ConnectionRefused) return err;
             if (!bridgeRuns(io, socket_path)) return err;
             const waited_ms = io_mod.awakeMilliTimestamp() - started_ms;
-            if (waited_ms >= wait_ms) return error.FxBusy;
+            if (waited_ms >= wait_ms) return error.TxBusy;
             // Nothing announces room in another process's listen queue, so it pauses.
             io_mod.sleep(@min(pause_ms, @as(u64, @intCast(@as(i64, wait_ms) - waited_ms))) * std.time.ns_per_ms);
             pause_ms = @min(pause_ms * 2, max_connect_pause_ms);
@@ -135,16 +135,16 @@ fn connect(io: std.Io, socket_path: []const u8, wait_ms: u32) (std.Io.net.UnixAd
     }
 }
 
-/// Whether the fx that made the socket at `socket_path` still runs: its bridge
-/// holds the exclusive lock on the live file beside the socket until fx ends
-/// (`wire.live_file`). When that cannot be told, fx counts as running, so the
+/// Whether the tx that made the socket at `socket_path` still runs: its bridge
+/// holds the exclusive lock on the live file beside the socket until tx ends
+/// (`wire.live_file`). When that cannot be told, tx counts as running, so the
 /// client waits as for a full queue.
 fn bridgeRuns(io: std.Io, socket_path: []const u8) bool {
     var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const live_path = wire.livePath(&buffer, socket_path) orelse return true;
     const live = std.Io.Dir.cwd().openFile(io, live_path, .{}) catch |err| return err != error.FileNotFound;
     defer live.close(io);
-    // A shared lock is free only when no fx holds the exclusive one. Closing the file lets it go.
+    // A shared lock is free only when no tx holds the exclusive one. Closing the file lets it go.
     return !(live.tryLock(io, .shared) catch return true);
 }
 
@@ -172,7 +172,7 @@ fn readArguments(arena: Allocator, err: *Writer, arguments: ?[]const u8) !?[]con
         if (!std.mem.eql(u8, raw, "-")) break :blk raw;
         break :blk readStdinArguments(arena, std.Io.File.stdin()) catch |e| switch (e) {
             error.StreamTooLong => {
-                try fmt_rt.print(err, "fx mcp call: the arguments on stdin are larger than {d} bytes.\n", .{wire.max_request_bytes});
+                try fmt_rt.print(err, "tx mcp call: the arguments on stdin are larger than {d} bytes.\n", .{wire.max_request_bytes});
                 return null;
             },
             else => return e,
@@ -180,17 +180,17 @@ fn readArguments(arena: Allocator, err: *Writer, arguments: ?[]const u8) !?[]con
     };
     // Checked before the parse: the bridge refuses a deeper object, so the user learns why here and nothing is sent.
     if (json_depth.exceedsDepth(arguments_json, wire.max_arguments_depth)) {
-        try fmt_rt.print(err, "fx mcp call: the arguments nest deeper than {d} levels.\n", .{wire.max_arguments_depth});
+        try fmt_rt.print(err, "tx mcp call: the arguments nest deeper than {d} levels.\n", .{wire.max_arguments_depth});
         return null;
     }
     if (!(try isJsonObject(arena, arguments_json))) {
-        try err.writeAll("fx mcp call: the arguments must be one JSON object, such as '{\"team\":\"ENG\"}'.\n");
+        try err.writeAll("tx mcp call: the arguments must be one JSON object, such as '{\"team\":\"ENG\"}'.\n");
         return null;
     }
     return arguments_json;
 }
 
-/// Runs `fx mcp call` and returns the exit code.
+/// Runs `tx mcp call` and returns the exit code.
 pub fn run(arena: Allocator, io: std.Io, out: *Writer, err: *Writer, command: Command) !u8 {
     const operation: wire.Operation = switch (command) {
         .call => |value| .{ .call = .{
@@ -207,17 +207,17 @@ pub fn run(arena: Allocator, io: std.Io, out: *Writer, err: *Writer, command: Co
     const reply = call(arena, io, socket_path, token, operation) catch |e| switch (e) {
         error.OutOfMemory => return e,
         error.UnsupportedReply => {
-            try err.writeAll("fx mcp call: the running fx session is another fx version. Run the fx that started the session, or restart the session with this one.\n");
+            try err.writeAll("tx mcp call: the running tx session is another tx version. Run the tx that started the session, or restart the session with this one.\n");
             return exit.unavailable;
         },
-        error.FxBusy => {
-            try err.writeAll("fx mcp call: fx did not take this call within ");
+        error.TxBusy => {
+            try err.writeAll("tx mcp call: tx did not take this call within ");
             try capability_mod.formatWait(capability_mod.roomWaitMs(), err);
-            try err.print(": it already had {d} fx mcp call requests open in this process and a full queue, or it stopped answering. Nothing ran; run it again when its calls finish.\n", .{mcp_call.max_entries});
+            try err.print(": it already had {d} tx mcp call requests open in this process and a full queue, or it stopped answering. Nothing ran; run it again when its calls finish.\n", .{mcp_call.max_entries});
             return exit.busy;
         },
         error.ConnectionLost, error.MalformedReply => {
-            try err.print("fx mcp call: the connection to fx was lost ({s}). The call may have run; check its effect before running it again.\n", .{@errorName(e)});
+            try err.print("tx mcp call: the connection to tx was lost ({s}). The call may have run; check its effect before running it again.\n", .{@errorName(e)});
             return exit.failed;
         },
         else => return commandEndedOrExited(err, e),
@@ -234,27 +234,27 @@ fn printReply(arena: Allocator, io: std.Io, out: *Writer, err: *Writer, operatio
             try out.writeAll(reply.bytes);
             // A lookup's text is already meant to be read.
             if (operation == .call and !stdoutIsTerminal(io)) {
-                try err.print("fx mcp call: {s}\n", .{try shapeSummary(arena, reply.bytes)});
+                try err.print("tx mcp call: {s}\n", .{try shapeSummary(arena, reply.bytes)});
             }
             return exit.ok;
         },
         .tool_error => {
-            try err.print("fx mcp call: {f} returned an error:\n", .{text_utils.terminalSafe(tool)});
+            try err.print("tx mcp call: {f} returned an error:\n", .{text_utils.terminalSafe(tool)});
             try writeTerminalSafeLine(arena, err, reply.bytes);
             return exit.tool_error;
         },
         .failed => {
-            try err.writeAll("fx mcp call: ");
+            try err.writeAll("tx mcp call: ");
             try writeTerminalSafeLine(arena, err, reply.bytes);
             return if (reply.header.too_large) exit.too_large else exit.failed;
         },
         .denied => {
-            try err.print("fx mcp call: {f} did not run. ", .{text_utils.terminalSafe(tool)});
+            try err.print("tx mcp call: {f} did not run. ", .{text_utils.terminalSafe(tool)});
             try writeTerminalSafeLine(arena, err, reply.bytes);
             return exit.denied;
         },
         .refused => {
-            try err.writeAll("fx mcp call: ");
+            try err.writeAll("tx mcp call: ");
             try writeTerminalSafeLine(arena, err, reply.bytes);
             return if (reply.header.reason == .busy) exit.busy else if (reply.header.reason == .malformed or reply.header.reason == .too_large) exit.usage else exit.unavailable;
         },
@@ -380,12 +380,12 @@ fn repeatedValues(items: []const std.json.Value, key: []const u8, out: *[max_hin
 }
 
 fn unavailable(err: *Writer) !u8 {
-    try err.writeAll("fx mcp call: no running fx shell command to reach. It works only in a command that fx's shell tool runs, until that command ends.\n");
+    try err.writeAll("tx mcp call: no running tx shell command to reach. It works only in a command that tx's shell tool runs, until that command ends.\n");
     return exit.unavailable;
 }
 
 fn commandEndedOrExited(err: *Writer, cause: anyerror) !u8 {
-    try err.print("fx mcp call: cannot reach fx ({s}). The command that ran this call has ended, or fx has exited.\n", .{@errorName(cause)});
+    try err.print("tx mcp call: cannot reach tx ({s}). The command that ran this call has ended, or tx has exited.\n", .{@errorName(cause)});
     return exit.unavailable;
 }
 
@@ -395,7 +395,7 @@ fn writeLine(w: *Writer, text: []const u8) !void {
 }
 
 /// `writeLine` for the text of a reply. It can be an MCP server's own, such as
-/// a JSON-RPC error's message. A person may read it on a terminal, and fx's
+/// a JSON-RPC error's message. A person may read it on a terminal, and tx's
 /// shell tool hands it to the model as it is, so a control byte in it must
 /// show as text instead of acting. Line breaks and tabs stay, so the server's
 /// own lines read as it wrote them (a CRLF becomes a line feed); every other

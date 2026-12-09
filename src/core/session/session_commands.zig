@@ -330,8 +330,8 @@ pub fn Commands(comptime App: type) type {
         fn statusSnapshot(app: *App, agent: *AppAgent, preferred: ?types.CredentialSource, settings_error: ?[]const u8) !info_panel.Snapshot {
             const provider = provider_runtime.providerOf(app, agent);
             const auth = app.auth.statusSnapshot(provider, preferred);
-            const fx_home = try profile_paths.activeRoot(app.alloc, io_mod.homeDir());
-            defer if (fx_home) |path| app.alloc.free(path);
+            const tx_home = try profile_paths.activeRoot(app.alloc, io_mod.homeDir());
+            defer if (tx_home) |path| app.alloc.free(path);
             const session = shellSession(agent);
             const status: output_contracts.StatusSnapshot = .{
                 .model = provider_runtime.modelOf(app, agent),
@@ -349,7 +349,7 @@ pub fn Commands(comptime App: type) type {
                 .workspace_root = app.workspace_root,
                 .session = session,
                 .settings_error = settings_error,
-                .fx_home = fx_home,
+                .tx_home = tx_home,
                 .history_turns = agent.session.historyLen(),
                 .session_permission_grants = app_permission_runtime.Runtime(App).liveGrantCount(app, agent),
                 .agent_step_limit = app.agent_step_limit,
@@ -455,7 +455,7 @@ pub fn Commands(comptime App: type) type {
             const resolved = (try resolveModelQuery(app, query)) orelse {
                 // No catalog is loaded yet: the query waits for the load off
                 // the input loop, and `applyHeldModelQuery` finishes it. When
-                // no load can start, it resolves now against what fx has.
+                // no load can start, it resolves now against what tx has.
                 if (comptime @hasDecl(App, "holdModelQueryForCatalog")) {
                     if (!try app.holdModelQueryForCatalog(query)) return applyHeldModelQuery(app, agent, query);
                     const message = try app.alloc.print("Loading the model list to find {f}.", .{text_utils.terminalSafe(query)});
@@ -860,7 +860,7 @@ pub fn Commands(comptime App: type) type {
 
         const ultrafast_unavailable_notice = "This model does not come with an Ultrafast mode.";
 
-        /// What fx knows about the agent's model's Ultrafast mode, from one read of its capabilities. A command
+        /// What tx knows about the agent's model's Ultrafast mode, from one read of its capabilities. A command
         /// takes this once and both decides and explains from it.
         fn ultrafastAvailabilityOf(app: *App, agent: *AppAgent) model_capabilities.UltrafastAvailability {
             const model = provider_runtime.modelOf(app, agent);
@@ -871,7 +871,7 @@ pub fn Commands(comptime App: type) type {
             );
         }
 
-        /// Reports the request, except that a model fx knows has no Ultrafast says so while nothing is requested.
+        /// Reports the request, except that a model tx knows has no Ultrafast says so while nothing is requested.
         /// An active request always shows, because the footer and every prompt still use it.
         fn writeUltrafastStatus(app: *App, agent: *AppAgent) !void {
             if (!agent.worker.ultrafastMode() and ultrafastAvailabilityOf(app, agent) == .missing) {
@@ -887,13 +887,13 @@ pub fn Commands(comptime App: type) type {
         }
 
         /// Says why `/ultrafast on` left Ultrafast off, from the availability the refusal was decided on. Only a
-        /// model fx knows has none gets the "does not come with" line; before its catalog entry loads, fx says it
+        /// model tx knows has none gets the "does not come with" line; before its catalog entry loads, tx says it
         /// cannot tell yet.
         fn writeUltrafastOnRefused(app: *App, refused: UltrafastRefusal) !void {
             const body = switch (refused) {
                 .missing => ultrafast_unavailable_notice,
                 .loading => "Ultrafast availability for this model is still loading; try /ultrafast on again in a moment.",
-                .unconfirmed => "fx cannot confirm that this model has an Ultrafast mode, so Ultrafast stays off.",
+                .unconfirmed => "tx cannot confirm that this model has an Ultrafast mode, so Ultrafast stays off.",
             };
             try app.writeDomainNotice(.{ .topic = "ultrafast", .tone = .neutral, .body = body }, true);
         }
@@ -928,7 +928,7 @@ pub fn Commands(comptime App: type) type {
             try applyFastModeFrom(app, agent, enabled, availability, true, true);
         }
 
-        /// What fx knows about the agent's model's fast mode, from one read of its capabilities. A command takes this
+        /// What tx knows about the agent's model's fast mode, from one read of its capabilities. A command takes this
         /// once and both decides and applies from it.
         fn fastAvailabilityOf(app: *App, agent: *AppAgent) model_capabilities.FastAvailability {
             const model = provider_runtime.modelOf(app, agent);
@@ -946,7 +946,7 @@ pub fn Commands(comptime App: type) type {
                 .available => return true,
                 .missing => "This model does not come with a fast mode.",
                 .loading => "Fast mode availability for this model is still loading; try /fast again in a moment.",
-                .unconfirmed => "fx cannot confirm that this model has a fast mode, so fast mode stays off.",
+                .unconfirmed => "tx cannot confirm that this model has a fast mode, so fast mode stays off.",
             };
             try app.writeDomainNotice(.{ .topic = "fast", .tone = .neutral, .body = body }, true);
             app.shell.render_requests.request(.footer);
@@ -1613,7 +1613,7 @@ pub fn Commands(comptime App: type) type {
             if (!provider_runtime.runsProcessModel(app, agent)) return true;
             debug_trace.logf(
                 "session",
-                "{s} mode not saved: model={s} is this run's --model, --provider, or FX_MODEL choice",
+                "{s} mode not saved: model={s} is this run's --model, --provider, or TX_MODEL choice",
                 .{ label, provider_runtime.modelOf(app, agent) },
             );
             return false;

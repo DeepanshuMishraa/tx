@@ -338,7 +338,7 @@ const CaptureFailure = enum {
                 .{max_capture_bytes / (1024 * 1024)},
             ),
             .incomplete => "the login shell exited before reporting its state",
-            .out_of_memory => "fx ran out of memory",
+            .out_of_memory => "tx ran out of memory",
             .replay_failed => "the captured state could not be restored",
         };
     }
@@ -347,7 +347,7 @@ const CaptureFailure = enum {
 pub const CaptureRequest = struct {
     shell_path: []const u8,
     cwd: []const u8,
-    /// Environment for the capture shell; null inherits fx's environment.
+    /// Environment for the capture shell; null inherits tx's environment.
     environ: ?*const Environ.Map = null,
 };
 
@@ -501,7 +501,7 @@ pub const Owner = struct {
         }
     }
 
-    /// Reports whether fx fell back to full startup after a failed capture,
+    /// Reports whether tx fell back to full startup after a failed capture,
     /// so it cannot tell which names the startup files redefine.
     pub fn startupNamesUnknown(self: *Owner) bool {
         const io = io_mod.getIo();
@@ -885,8 +885,8 @@ fn captureWithShellChecked(request: CaptureRequest) !CaptureOutcome {
     const end_marker = try markerText(scratch, &nonce, "END", "\x00", "\x00");
 
     // The capture runs an interactive login shell. Without its own session
-    // it would share fx's controlling terminal, stop on job control, and its
-    // startup files could write over the fx interface.
+    // it would share tx's controlling terminal, stop on job control, and its
+    // startup files could write over the tx interface.
     var session = command_runner.spawnDetachedSession(
         scratch,
         invocation.argv(),
@@ -898,7 +898,7 @@ fn captureWithShellChecked(request: CaptureRequest) !CaptureOutcome {
     };
     const child = &session.child;
     const supervisor_pid: std.posix.pid_t = child.id orelse return .{ .failed = .spawn_failed };
-    // The supervisor, not fx, stops the shell and anything its startup files
+    // The supervisor, not tx, stops the shell and anything its startup files
     // left running, then exits on its own.
     defer if (command_runner.finishDetachedSession(&session)) |term| {
         traceSupervisorExit(supervisor_pid, term);

@@ -1,5 +1,5 @@
-//! The `fx mcp call` bridge: the shell around the pure core in
-//! `mcp_call.zig`. A command that fx's shell tool runs can call the
+//! The `tx mcp call` bridge: the shell around the pure core in
+//! `mcp_call.zig`. A command that tx's shell tool runs can call the
 //! session's MCP tools through it, so a large result can go to a file
 //! instead of into the model's context.
 //!
@@ -84,13 +84,13 @@ fn replyStallMs() u32 {
 
 /// How long a request whose check needs a person may wait for a turn of its
 /// agent: `mcp_call.turn_wait_ms`, or a shorter positive one that
-/// `FX_TEST_MCP_CALL_TURN_WAIT_MS` names, for a test.
+/// `TX_TEST_MCP_CALL_TURN_WAIT_MS` names, for a test.
 fn turnWaitMs() u32 {
     if (builtin.is_test) {
         const ms = test_turn_wait_ms.load(.acquire);
         if (ms > 0) return ms;
     }
-    return parseTurnWaitMs(io_mod.getenv("FX_TEST_MCP_CALL_TURN_WAIT_MS"));
+    return parseTurnWaitMs(io_mod.getenv("TX_TEST_MCP_CALL_TURN_WAIT_MS"));
 }
 
 fn parseTurnWaitMs(text: ?[]const u8) u32 {
@@ -408,7 +408,7 @@ fn startLocked(io: std.Io) !void {
     const tmp = std.mem.trimEnd(u8, io_mod.getenv("TMPDIR") orelse "/tmp", "/");
     // A Unix socket path is at most 104 bytes on macOS.
     const base = if (tmp.len + 40 < 100) tmp else "/tmp";
-    const dir_path = try fmt_rt.allocPrint(gpa, "{s}/fx-mcp-{s}", .{ base, &hex });
+    const dir_path = try fmt_rt.allocPrint(gpa, "{s}/tx-mcp-{s}", .{ base, &hex });
     errdefer gpa.free(dir_path);
     const socket_path = try fmt_rt.allocPrint(gpa, "{s}/s", .{dir_path});
     errdefer gpa.free(socket_path);
@@ -428,7 +428,7 @@ fn startLocked(io: std.Io) !void {
     var listener = try address.listen(io, .{});
     errdefer listener.deinit(io);
     // Errdefers run in reverse: the listener closes, then the socket file goes, then the directory, which needs to be empty.
-    // Close-on-exec, so the commands fx starts do not inherit the wake pipe.
+    // Close-on-exec, so the commands tx starts do not inherit the wake pipe.
     const wake = try std.Io.Threaded.pipe2(.{ .CLOEXEC = true });
     errdefer closeWake(wake);
     bridge.listener = listener;
@@ -571,7 +571,7 @@ fn acceptLoop() void {
     while (!bridge.stop.load(.acquire)) {
         bridge.mutex.lockUncancelable(io);
         // At the most connections, new clients wait in the listener's queue,
-        // unaccepted and costing fx nothing, until a connection ends.
+        // unaccepted and costing tx nothing, until a connection ends.
         while (bridge.connections >= max_connections and !bridge.stop.load(.acquire)) {
             bridge.changed.waitTimeout(io, &bridge.mutex, .{ .duration = .{ .raw = .fromMilliseconds(wake_safety_poll_ms), .clock = .awake } }) catch |err| switch (err) {
                 error.Timeout => {},
@@ -746,11 +746,11 @@ fn sendAll(fd: posix.socket_t, bytes: []const u8, stall_ms: u32) bool {
 
 fn refusalMessage(reason: wire.Reason) []const u8 {
     return switch (reason) {
-        .closed => "The fx session that started this command has ended.",
-        .unauthorized => "This command was not started by fx's shell tool, or it has ended.",
-        .unsupported_version => "This fx mcp call is from another fx version than the running session. Run the fx that started the session, or restart the session with this one.",
+        .closed => "The tx session that started this command has ended.",
+        .unauthorized => "This command was not started by tx's shell tool, or it has ended.",
+        .unsupported_version => "This tx mcp call is from another tx version than the running session. Run the tx that started the session, or restart the session with this one.",
         .busy => entries_full_text,
-        .malformed => "The request was not an fx mcp call request. Send requests with the fx that started the session.",
+        .malformed => "The request was not a tx mcp call request. Send requests with the tx that started the session.",
         .too_large => "The request is over 1 MiB. Pass smaller arguments.",
     };
 }
@@ -758,7 +758,7 @@ fn refusalMessage(reason: wire.Reason) []const u8 {
 /// The core's busy refusal, past `max_entries` requests. Each request has its
 /// connection and the bridge accepts no more than that, so a client meets it
 /// only if that ever changes.
-const entries_full_text = std.fmt.comptimePrint("fx already has {d} fx mcp call requests open in this process, the most it takes at once. Nothing ran; run it again when one finishes.", .{mcp_call.max_entries});
+const entries_full_text = std.fmt.comptimePrint("tx already has {d} tx mcp call requests open in this process, the most it takes at once. Nothing ran; run it again when one finishes.", .{mcp_call.max_entries});
 
 /// What a client the core refused is told.
 fn refusalText(refusal: mcp_call.Refusal) []const u8 {
@@ -871,7 +871,7 @@ fn admit(io: std.Io, stream: std.Io.net.Stream, request: wire.Request) ?Admitted
     bridge.live.ensureUnusedCapacity(gpa, 1) catch {
         bridge.mutex.unlock(io);
         debug_trace.logf("mcp-call", "bridge request dropped op={s}: no memory for its entry", .{@tagName(request.operation)});
-        _ = writeReply(stream, .failed, null, "fx could not take this request: out of memory.");
+        _ = writeReply(stream, .failed, null, "tx could not take this request: out of memory.");
         return null;
     };
     const out = step(.{ .request = .{ .token = token, .version = request.version } });
@@ -959,7 +959,7 @@ fn serve(stream: std.Io.net.Stream, wake_read: posix.fd_t) void {
         closeWake(watch.wake);
     };
 
-    const request_id = fmt_rt.allocPrint(arena, "fx-mcp-call-{d}", .{@backingInt(work.id)}) catch "fx-mcp-call";
+    const request_id = fmt_rt.allocPrint(arena, "tx-mcp-call-{d}", .{@backingInt(work.id)}) catch "tx-mcp-call";
     var kept: ?KeptOutcome = null;
     defer if (kept) |outcome| outcome.deinit();
     const wait_ms = roomWaitMs();
@@ -1088,17 +1088,17 @@ fn serve(stream: std.Io.net.Stream, wake_read: posix.fd_t) void {
 /// What a request that waited its full time in the queue is told.
 fn queueFullText(arena: Allocator, wait_ms: u32) []const u8 {
     var text: std.Io.Writer.Allocating = .init(arena);
-    fmt_rt.print(&text.writer, "fx already runs {d} fx mcp call requests at once in this process, and this one waited ", .{mcp_call.default_capacity}) catch return queue_full_fallback;
+    fmt_rt.print(&text.writer, "tx already runs {d} tx mcp call requests at once in this process, and this one waited ", .{mcp_call.default_capacity}) catch return queue_full_fallback;
     capability_mod.formatWait(wait_ms, &text.writer) catch return queue_full_fallback;
     text.writer.writeAll(" for one to finish. Nothing ran; run it again when they finish.") catch return queue_full_fallback;
     return text.written();
 }
 
-const queue_full_fallback = "fx already runs as many fx mcp call requests as it takes at once, and this one waited too long for room. Nothing ran.";
+const queue_full_fallback = "tx already runs as many tx mcp call requests as it takes at once, and this one waited too long for room. Nothing ran.";
 
 /// What a request is told when the agent that ran its command has ended: an
 /// ACP session that closed, or a subagent's run outside the terminal app.
-const agent_ended_text = "The session or run that started this command has ended, so fx can't check this call for it. Nothing ran.";
+const agent_ended_text = "The session or run that started this command has ended, so tx can't check this call for it. Nothing ran.";
 
 /// What a request let go while it waited for room or for a turn is told, by
 /// the core event that let it go.
@@ -1112,11 +1112,11 @@ fn endedText(event: []const u8, wait: Wait) []const u8 {
         .room => if (command_ended)
             "The command that ran this call ended while the call waited for room. Nothing ran."
         else
-            "fx stopped serving fx mcp call while this call waited for room. Nothing ran.",
+            "tx stopped serving tx mcp call while this call waited for room. Nothing ran.",
         .turn => if (command_ended)
             "The command that ran this call ended while the call waited for a turn of its agent. Nothing ran."
         else
-            "fx stopped serving fx mcp call while this call waited for a turn of its agent. Nothing ran.",
+            "tx stopped serving tx mcp call while this call waited for a turn of its agent. Nothing ran.",
     };
 }
 
@@ -1148,7 +1148,7 @@ const Check = struct {
             .authorization = .{ .deny = if (err == error.AgentEnded)
                 agent_ended_text
             else
-                fmt_rt.allocPrint(arena, "fx could not check this call for its agent: {s}", .{@errorName(err)}) catch "fx could not check this call for its agent." },
+                fmt_rt.allocPrint(arena, "tx could not check this call for its agent: {s}", .{@errorName(err)}) catch "tx could not check this call for its agent." },
         };
         return .{ .capability = capability, .authorization = switch (operation) {
             .call => |value| blk: {
@@ -1200,7 +1200,7 @@ fn runKeepingOutcome(
         capability_mod.CallOutcome{ .status = .failed, .bytes = fmt_rt.allocPrint(work, "The MCP call failed: {s}", .{@errorName(err)}) catch "The MCP call failed." };
     const bytes = bridge.request_allocator.dupe(u8, outcome.bytes) catch {
         debug_trace.logf("mcp-call", "request={s} dropped=result bytes={d} reason=no memory to keep it for the reply", .{ request_id, outcome.bytes.len });
-        return .{ .status = .failed, .bytes = "fx could not keep the result: out of memory.", .owned = false };
+        return .{ .status = .failed, .bytes = "tx could not keep the result: out of memory.", .owned = false };
     };
     return .{ .status = outcome.status, .bytes = bytes, .owned = true };
 }

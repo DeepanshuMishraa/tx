@@ -1,11 +1,11 @@
-//! The `/trace` report: a private diagnostic snapshot of one fx session,
+//! The `/trace` report: a private diagnostic snapshot of one tx session,
 //! written as JSON Lines so that a program can read it.
 //!
 //! ## Format
 //!
 //! A trace is UTF-8 text with one JSON object per line, each line ending in
 //! `\n`. Every object is a record, and its first key is `type`. The first
-//! record is the `fx_trace` header and the last is `end`; a file without an
+//! record is the `tx_trace` header and the last is `end`; a file without an
 //! `end` record was cut off while it was written. Records come in the order
 //! below. A section with a list writes one summary record and then one record
 //! per item.
@@ -31,11 +31,11 @@
 //!
 //! ## Records
 //!
-//! - `fx_trace`: `format_version` (1), `fx_version`, `git_commit`,
+//! - `tx_trace`: `format_version` (1), `tx_version`, `git_commit`,
 //!   `update_channel` (`stable` or `dev`, the build's update channel),
 //!   `written_at`, and `notice`, the privacy warning.
 //! - `fatal_error`: only in a crash report, right after the header: `error`,
-//!   the error's name, `message`, the same plain words fx shows, and `at`, the
+//!   the error's name, `message`, the same plain words tx shows, and `at`, the
 //!   time the error ended the session.
 //! - `crash_report_truncated`: only in a crash report that was cut to fit
 //!   `last_crash_max_bytes`, right before `end`: `limit_bytes`,
@@ -55,8 +55,8 @@
 //!   was busy; `pending_questions` {`count`, `questions`: the first 3 as
 //!   {`question` (masked), `options`, a count}}; `pending_images` {`count`,
 //!   `images`: the first 3 as {`media_type`, `path` (masked)}};
-//!   `project_context` {`enabled`, `loaded`, `bytes`}; `fx_trace`, whether
-//!   `FX_TRACE` is on; `trace_log` (masked), the debug log path; `stream`
+//!   `project_context` {`enabled`, `loaded`, `bytes`}; `tx_trace`, whether
+//!   `TX_TRACE` is on; `trace_log` (masked), the debug log path; `stream`
 //!   {`active`, `chunks`, `reads`, `lists`, `writes`, `edits`, `commands`,
 //!   `subagents`, `last_activity`}; `terminal` {`cols`, `rows`}; `metrics`
 //!   {`ansi_bytes`, `full_redraws`, `debounced_resizes`, `footer_updates`,
@@ -86,7 +86,7 @@
 //!   report that `writeCrashReport` saved. A missing file is `none`, and a file
 //!   that cannot be read is `unreadable`. When `recorded`: `error`, `message`,
 //!   and `pc_offset` when present (from the `fatal_error` record), `at` and
-//!   `at_ms`, `fx_version` and `git_commit` (from the header), `records` (the
+//!   `at_ms`, `tx_version` and `git_commit` (from the header), `records` (the
 //!   lines embedded), and `skipped` (the lines that are not JSON objects). Then
 //!   a `last_crash_record` per embedded line, with the line's object as
 //!   `record`.
@@ -94,7 +94,7 @@
 //!   bounded ring dropped; then a `compaction_event` per retained event:
 //!   `at`, `sequence`, `event`, `turn_id`, `step_id`, `subagent_id`, `failed`,
 //!   `detail`, and `truncated`, whether the detail was cut when recorded.
-//!   These are recorded even when `FX_TRACE` is off. A `detail` holds
+//!   These are recorded even when `TX_TRACE` is off. A `detail` holds
 //!   internal counters and names, and for a failed summary request the
 //!   provider's error text, which is masked when it is recorded, so the trace
 //!   does not mask it again.
@@ -191,7 +191,7 @@
 //!   `anonymous_fallback`}; `selected_model` {`model`, `image_input`,
 //!   `vision`, `file_input`, `tool_use`, `context_window`}; `events`. Then a
 //!   `model_catalog_event` per event: `at`, `sequence`, `event`, `failed`,
-//!   `detail`, `truncated`. Catalog events are recorded even when `FX_TRACE`
+//!   `detail`, `truncated`. Catalog events are recorded even when `TX_TRACE`
 //!   is off.
 //!   The `model_catalog` record also has `kept_failures`, the failed events
 //!   kept apart from the ring, at most 32, which later events never push out
@@ -208,19 +208,19 @@
 //!   `event`, `failed`, `detail`, and `truncated`, whether the detail was cut
 //!   when recorded. Then a `failed_sign_in_event` per kept failure, oldest
 //!   first, with the same fields and `sequence`. `event` is `lock_wait`, a
-//!   wait for the fx login's `auth.lock` that every fx process sharing the
+//!   wait for the tx login's `auth.lock` that every tx process sharing the
 //!   login takes (`outcome` `taken`, `given_up`, or the name of another lock
 //!   error, `waited_ms`, and for a failure `limit_ms`);
-//!   `refresh`, one refresh of the saved fx login (`mode`, then `outcome`
+//!   `refresh`, one refresh of the saved tx login (`mode`, then `outcome`
 //!   `rotated` or `saved_login_used` with `saved_expired` and `ms`,
 //!   `failed` with the `step` and `err` where it stopped and `ms`, or
 //!   `no_saved_login` with only the `step`, `lock` or `load`, that found no
 //!   login); `issuer`, its request to the issuer (`outcome` `rotated` with
 //!   `ms`, or `failed` with the `step` and `err` where it stopped, `ms`, and
-//!   `login_deleted`, whether fx deleted the saved login after the request
+//!   `login_deleted`, whether tx deleted the saved login after the request
 //!   failed); `team_list`, a loaded team list (`outcome` `loaded`, `teams`,
 //!   `pages`, and `limited`, the teams it marks limited); `team_check`, a
-//!   team fx cannot use as it is (`team`, its row in the list counted from 1,
+//!   team tx cannot use as it is (`team`, its row in the list counted from 1,
 //!   then `outcome` `refused`, `busy`, `needs_sso`, or `needs_sign_in`, with
 //!   `reason`, `http_status`, and `tries`; or `outcome` `time_limit` with
 //!   `limit_ms` and `unchecked`, the teams still unanswered when the checks
@@ -231,13 +231,13 @@
 //!   credential or went on after a sign-in (`outcome`, then `screen` `main` or `subagent`:
 //!   `credential_failed` with `source`, `reason`, `retryable`, `err`, and
 //!   `notice` `shown` or `not_shown`, but no `turn_id`; `waits_for_sign_in`
-//!   with `turn_id`, when fx holds the prompt for a sign-in after a failed
+//!   with `turn_id`, when tx holds the prompt for a sign-in after a failed
 //!   credential or a failed or cancelled provider or team preparation; or
 //!   `resumed` with `turn_id` and `trigger`: `auth_completion` after a
 //!   sign-in, `submit` when Enter found the credential current, or `retry`
 //!   when Enter started a new refresh). A `detail` holds only these names,
 //!   counts, and durations, never a token or an account. Sign-in events are
-//!   recorded even when `FX_TRACE` is off.
+//!   recorded even when `TX_TRACE` is off.
 //! - `tool_calls`: `retained`, `outcomes` {`succeeded`, `rejected`,
 //!   `command_failed`, `tool_failed`, `runtime_failed`}, `total_ms`, `session`
 //!   {`calls`, `outcomes`, `total_ms`}, `complete`, `web_search_retained`,
@@ -278,9 +278,9 @@
 //!   `status` (`unavailable`) and `reason` (`lock_busy`) in place of `grants`,
 //!   and no `permission_grant`.
 //! - `auto_reviews`: the auto-mode safety reviews this session. `reviews`
-//!   counts the reviews fx made or tried, `outcomes` {`clear`, `caution`,
+//!   counts the reviews tx made or tried, `outcomes` {`clear`, `caution`,
 //!   `unavailable`, `held`, `error`} splits them, and `reused` counts the
-//!   holds fx reused from an earlier review in the same turn without a new
+//!   holds tx reused from an earlier review in the same turn without a new
 //!   one; `held_retained`, `held_complete`, `recent_retained`,
 //!   `recent_complete`. Then a `held_auto_review` for each of the newest 32
 //!   reviews that did not clear, which cleared reviews never push out, and an
@@ -295,10 +295,10 @@
 //!   command, file path, or tool arguments), `action_bytes`,
 //!   `action_omitted_bytes`, `rationale` (masked; the reviewer's, at most
 //!   1024 bytes), `rationale_bytes`, `rationale_omitted_bytes`. Reviews are
-//!   recorded even when `FX_TRACE` is off.
+//!   recorded even when `TX_TRACE` is off.
 //! - `git`: the workspace's git state, read through safe git within 3
 //!   seconds in all. A crash report writes only {`status`: `skipped`, `reason`:
-//!   `crash_report`} and runs no git. `refused`, why fx won't run git here; or `error`:
+//!   `crash_report`} and runs no git. `refused`, why tx won't run git here; or `error`:
 //!   `timeout` when the 3 seconds passed (with `timeout_ms`), `signal` when
 //!   a signal ended a git command (with `signal`, its number), or why git
 //!   could not run. With `timeout` or `signal`, `unfinished` maps each field
@@ -312,17 +312,17 @@
 //!   lines), `commits` (the last 5, one line each), `staged` and `unstaged`
 //!   (`git diff --stat`, at most 30 lines each). A list that was cut has
 //!   `<name>_lines_omitted`.
-//! - `settings`: what the settings files and `FX_*` variables set, as
-//!   `fx config list --show-origin` prints it. `set`, `omitted` past the
-//!   first 200, `unknown_keys`; or `unreadable`, the file fx could not parse,
+//! - `settings`: what the settings files and `TX_*` variables set, as
+//!   `tx config list --show-origin` prints it. `set`, `omitted` past the
+//!   first 200, `unknown_keys`; or `unreadable`, the file tx could not parse,
 //!   with `reason`; or `error`. Then a `setting` per setting, lowest
-//!   precedence first: `key`, `value` (masked, as `fx config list` prints
+//!   precedence first: `key`, `value` (masked, as `tx config list` prints
 //!   it), `origin` (`global`, `workspace`, `project`, `env`, or `default`),
 //!   `file` or `variable`, and `workspace` for a workspace override. Then an
-//!   `unknown_setting` per key fx does not know: `key`, `file`.
+//!   `unknown_setting` per key tx does not know: `key`, `file`.
 //! - `skills`: `found`, `omitted` past the first 400, `load_problems`. Then
-//!   a `skill` per skill fx found: `name` (masked), `source`; then a
-//!   `skill_problem` per skill or skills folder fx could not load: `scope`
+//!   a `skill` per skill tx found: `name` (masked), `source`; then a
+//!   `skill_problem` per skill or skills folder tx could not load: `scope`
 //!   (`candidate` or `root`), `path` (masked), `source`, `cause`
 //!   (`invalid_metadata`, `linked_candidate_unavailable`, `unreadable`, or
 //!   `oversized`), and for invalid metadata `metadata`, what is wrong with it.
@@ -331,7 +331,7 @@
 //! - `runtime_context`: `term`, `term_program`, `lang` (each left out when
 //!   unset), `tmux`, `cmux`, `mcp_servers`; then an `mcp_server` per server:
 //!   `name`, `state`, `transport`, `tools`, `signed_in`, `needs_login`,
-//!   `error` (masked). A crash report does not wait for fx to read the saved
+//!   `error` (masked). A crash report does not wait for tx to read the saved
 //!   MCP logins, so before it has, `signed_in` is false for every server; the
 //!   `mcp_server` problems read the statuses the same way.
 //! - `mcp_sign_ins`: `retained`, `dropped`, and `capacity`: how MCP sign-ins
@@ -343,14 +343,14 @@
 //!   `login_refused`, `refresh_refused`, `more_scopes`), why a sign-in ended
 //!   without a token (`discovery`, `registration`, `response`, `mismatch`,
 //!   `redemption`, `cancelled`, `refused`, `insecure_endpoint`,
-//!   `internal_endpoint`, or `metadata_not_json`), or what fx itself did
+//!   `internal_endpoint`, or `metadata_not_json`), or what tx itself did
 //!   (`browser_timeout`, `signed_out`, `config_changed`, `store_unreadable`,
-//!   or `store_write_failed`). These are recorded even when `FX_TRACE` is
+//!   or `store_write_failed`). These are recorded even when `TX_TRACE` is
 //!   off, and hold no text a server sent.
-//! - `shell`: how fx starts the agent's shell commands in the user's own
+//! - `shell`: how tx starts the agent's shell commands in the user's own
 //!   environment, and what the user's startup files change in them.
 //!   `login_shell`, the configured login shell, left out when unknown;
-//!   `runs`, the shell fx runs them with, which differs when fx does not
+//!   `runs`, the shell tx runs them with, which differs when tx does not
 //!   support the login shell; `start`, how a command starts: `snapshot_replay`
 //!   (restored from the snapshot of the startup files' aliases and
 //!   functions), `recapture` (the next command captures the startup files
@@ -371,7 +371,7 @@
 //!   `text` (masked, with the pieces of a secret that a wrap splits also
 //!   masked; all `[redacted]` past 1024 distinct secrets, and from the first
 //!   row that finds the piece compare budget spent onward)}; `shadow_grid` is
-//!   left out when fx has none.
+//!   left out when tx has none.
 //! - `renderer_events`: `retained`, `capacity`, `overwritten_before`; then a
 //!   `renderer_event` per event: `at`, `sequence`, `kind`, `detail` (masked),
 //!   `truncated`. These are internal rendering decisions, not what the
@@ -381,9 +381,9 @@
 //!   `assistant`, `assistant_table`, `assistant_code_block`,
 //!   `assistant_thematic_rule`, or `semantic_notice`), and `text` (masked),
 //!   with ANSI escapes, blank lines, and banner lines removed. A command output
-//!   entry's rows are masked with the values of the output lines that fx keeps
+//!   entry's rows are masked with the values of the output lines that tx keeps
 //!   for it, so a piece of a secret that a wrap split is masked. They read
-//!   `[redacted]` when fx no longer keeps the line, when it holds more than 1024
+//!   `[redacted]` when tx no longer keeps the line, when it holds more than 1024
 //!   distinct secrets, or when the piece compare budget is spent while they are
 //!   masked.
 //! - `trace_log`, only when a debug trace log is set and not empty: `path`
@@ -953,15 +953,15 @@ fn buildReport(app: anytype, fatal: ?anyerror) !BuiltTrace {
 }
 
 /// The trace log path a report names: only a path that a trace actually opened.
-/// A refused path is never reported, even when `FX_TRACE_LOG` names it.
+/// A refused path is never reported, even when `TX_TRACE_LOG` names it.
 fn traceLogPath() ?[]const u8 {
     return debug_trace.activeLogPath();
 }
 
-fn writeHeader(r: *Records, fx_version: []const u8, now_ms: i64) !void {
-    try r.writeRecord("fx_trace", .{
+fn writeHeader(r: *Records, tx_version: []const u8, now_ms: i64) !void {
+    try r.writeRecord("tx_trace", .{
         .format_version = u64Val(format_version),
-        .fx_version = fx_version,
+        .tx_version = tx_version,
         .git_commit = textVal(build_options.git_commit),
         .update_channel = textVal(build_options.update_channel),
         .written_at = timeMs(now_ms),
@@ -970,7 +970,7 @@ fn writeHeader(r: *Records, fx_version: []const u8, now_ms: i64) !void {
 }
 
 /// The `fatal_error` record: the name of the error that ended the session and
-/// the same plain words fx shows for it.
+/// the same plain words tx shows for it.
 fn writeFatalError(r: *Records, err: anyerror) !void {
     var words: [128]u8 = undefined;
     try r.writeRecord("fatal_error", .{
@@ -1095,7 +1095,7 @@ noinline fn writeCurrentState(r: *Records, app: anytype, crash_report: bool) !vo
             .bytes = context_bytes.len,
         });
     }
-    try r.boolean("fx_trace", envTruthy("FX_TRACE"));
+    try r.boolean("tx_trace", envTruthy("TX_TRACE"));
     if (traceLogPath()) |path| try r.masked("trace_log", path);
     if (comptime agents.hasAgentField(App, "stream")) {
         const stream = &agent.stream;
@@ -1576,7 +1576,7 @@ fn writeLastCrashRead(r: *Records, read: io_mod.FileRead, now_ms: i64) !void {
 }
 
 /// `contents` is the saved crash report, or null when there is none. Its
-/// first two lines must be the `fx_trace` header and the `fatal_error` record.
+/// first two lines must be the `tx_trace` header and the `fatal_error` record.
 /// Every JSON object line is then embedded as a `last_crash_record`; other
 /// lines are counted as skipped.
 fn writeLastCrash(r: *Records, contents: ?[]const u8, now_ms: i64) !void {
@@ -1600,7 +1600,7 @@ fn writeLastCrash(r: *Records, contents: ?[]const u8, now_ms: i64) !void {
             skipped += 1;
         }
     }
-    const head = recordOfType(header, "fx_trace") orelse return writeLastCrashStatus(r, "unreadable");
+    const head = recordOfType(header, "tx_trace") orelse return writeLastCrashStatus(r, "unreadable");
     const crash = recordOfType(fatal, "fatal_error") orelse return writeLastCrashStatus(r, "unreadable");
     const crash_at_ms = crashTimeMs(crash);
     const known_at_ms = knownTime(crash_at_ms);
@@ -1619,7 +1619,7 @@ fn writeLastCrash(r: *Records, contents: ?[]const u8, now_ms: i64) !void {
     try maskedTextField(r, "message", crash, "message");
     try textField(r, "pc_offset", crash, "pc_offset");
     if (known_at_ms) |ms| try r.time("at", ms);
-    try textField(r, "fx_version", head, "fx_version");
+    try textField(r, "tx_version", head, "tx_version");
     try textField(r, "git_commit", head, "git_commit");
     try r.number("records", objects.items.len);
     try r.number("skipped", skipped);
@@ -1723,7 +1723,7 @@ fn textField(r: *Records, name: []const u8, object: std.json.ObjectMap, key: []c
 }
 
 /// The always-on compaction decisions and failures, so a shared trace
-/// explains what compaction did even when FX_TRACE was off.
+/// explains what compaction did even when TX_TRACE was off.
 fn writeCompaction(r: *Records) !void {
     const events = try r.arena.alloc(diagnostics.CompactionEvent, diagnostics.compaction_ring_capacity);
     const count = diagnostics.snapshotCompactionEvents(events);
@@ -1795,7 +1795,7 @@ fn writeInterruptedTurn(r: *Records, history: []const types.HistoryTurn) !void {
 }
 
 /// The retained session title outcome, so a shared trace can explain why a
-/// session has no generated title even when FX_TRACE was off.
+/// session has no generated title even when TX_TRACE was off.
 fn writeSessionTitle(r: *Records, app: anytype) !void {
     const App = @TypeOf(app.*);
     if (comptime !agents.hasAgentField(App, "session_persistence")) return;
@@ -2063,7 +2063,7 @@ fn subagentIdSeenBefore(calls: []const diagnostics.ToolCallMetric, subagent_id: 
 }
 
 noinline fn writeNetworkCallFields(r: *Records, call: *const diagnostics.NetworkCall) !void {
-    // Gateway text comes from outside fx, so it is masked like tool output.
+    // Gateway text comes from outside tx, so it is masked like tool output.
     try r.writeFields(.{
         .at = timeMs(call.started_at_ms),
         .model = call.model(),
@@ -2235,7 +2235,7 @@ fn writeModelCatalog(r: *Records, app: anytype) !void {
 }
 
 /// The always-on sign-in events and the failed ones kept apart from them, so
-/// a shared trace shows why a prompt waited for a sign-in without FX_TRACE.
+/// a shared trace shows why a prompt waited for a sign-in without TX_TRACE.
 fn writeSignIn(r: *Records) !void {
     var events: [diagnostics.sign_in_ring_capacity]diagnostics.SignInEvent = undefined;
     const count = diagnostics.snapshotSignInEvents(&events);
@@ -2904,7 +2904,7 @@ fn writeSettingsFrom(r: *Records, paths: config_runtime.Paths, workspace_root: [
     try writeSettingRecords(r, loaded.entries.items, loaded.unknown, workspace_root);
 }
 
-/// The settings in `fx config list --show-origin` order, each value as that
+/// The settings in `tx config list --show-origin` order, each value as that
 /// command prints it.
 fn writeSettingRecords(
     r: *Records,
@@ -2930,8 +2930,8 @@ fn writeSettingRecords(
             .origin = @tagName(entry.origin),
             .variable = maybeText(if (entry.origin == .env) entry.variable.? else null),
             .file = maybeText(switch (entry.origin) {
-                .project => ".fx.json",
-                .global, .workspace => profile_paths.displayText("~/.fx/settings.json"),
+                .project => ".tx.json",
+                .global, .workspace => profile_paths.displayText("~/.tx/settings.json"),
                 .env, .default => null,
             }),
             .workspace = maybeText(if (entry.origin == .workspace) workspace_root else null),
@@ -3010,7 +3010,7 @@ fn writeRuntimeContext(r: *Records, app: anytype, crash_report: bool) !void {
 }
 
 /// The `mcp_sign_ins` record and its events: how this process's MCP sign-ins
-/// ended, from a ring that is kept whether or not `FX_TRACE` is on.
+/// ended, from a ring that is kept whether or not `TX_TRACE` is on.
 fn writeMcpSignIns(r: *Records, app: anytype) !void {
     if (comptime !@hasDecl(@TypeOf(app.*), "mcpHostSignInEvents")) return;
     const snap = try app.mcpHostSignInEvents(r.arena);
@@ -3033,7 +3033,7 @@ fn writeMcpSignIns(r: *Records, app: anytype) !void {
 /// How a `user` profile shell command starts, by the snapshot's state.
 const ShellStart = enum { snapshot_replay, recapture, full_startup, capturing, not_started };
 
-/// The `shell` record: how fx starts the agent's shell commands and what the
+/// The `shell` record: how tx starts the agent's shell commands and what the
 /// user's startup files change in them, so a report can tell a shell setup
 /// from a bug.
 fn writeShell(r: *Records, view: *const shell_snapshot.TraceView, configured: ?[]const u8) !void {
@@ -3261,12 +3261,12 @@ const PieceMasking = struct {
     }
 };
 
-/// The command output lines of each entry id, in the order fx shows them. See
+/// The command output lines of each entry id, in the order tx shows them. See
 /// `commandLines`.
 const CommandLines = std.array_hash_map.Auto(u32, std.ArrayList([]const u8));
 
 /// The command output lines of the shown and folded blocks, by entry id. A
-/// command output entry holds only the rows fx wrapped its line into, so a
+/// command output entry holds only the rows tx wrapped its line into, so a
 /// secret that a wrap split is whole only in its line, and masking reads the
 /// lines from here. An entry can show more than one line.
 fn commandLines(arena: std.mem.Allocator, notebook: anytype) !CommandLines {
@@ -3406,11 +3406,11 @@ fn entryText(arena: std.mem.Allocator, entry: anytype) ![]const u8 {
     };
 }
 
-/// The body of a command output entry, whose `rows` are the lines fx wrapped
+/// The body of a command output entry, whose `rows` are the lines tx wrapped
 /// its output line into. The entry's own lines give the values that mask its
 /// rows, because a wrap can split a secret across rows and a line is the one
 /// place it is whole. Those lines also go into `secrets`, since the visible rows
-/// need every value. The entry reads `[redacted]` when fx no longer keeps its
+/// need every value. The entry reads `[redacted]` when tx no longer keeps its
 /// line, when the line holds more than `max_values` distinct secrets, or when
 /// the compare budget runs out while its rows are masked: its rows could hold a
 /// piece that no mask recognizes.
@@ -3603,7 +3603,7 @@ fn traceFilePermissions() std.Io.File.Permissions {
     };
 }
 
-/// Writes `contents` to a new private `fx-trace-<UTC time>-<random>.jsonl`
+/// Writes `contents` to a new private `tx-trace-<UTC time>-<random>.jsonl`
 /// in the temp folder and returns its path, which the caller owns.
 pub fn writeFile(alloc: std.mem.Allocator, contents: []const u8) ![]u8 {
     const tmp_dir = io_mod.getenv("TMPDIR") orelse "/tmp";
@@ -3619,7 +3619,7 @@ pub fn writeFile(alloc: std.mem.Allocator, contents: []const u8) ![]u8 {
         var random_bytes: [6]u8 = undefined;
         io_mod.getIo().random(&random_bytes);
         const random_hex = std.fmt.bytesToHex(random_bytes, .lower);
-        const path = try alloc.print("{s}/fx-trace-{d}-{d:0>2}-{d:0>2}-{d:0>2}{d:0>2}{d:0>2}-{s}.jsonl", .{
+        const path = try alloc.print("{s}/tx-trace-{d}-{d:0>2}-{d:0>2}-{d:0>2}{d:0>2}{d:0>2}-{s}.jsonl", .{
             trimmed,
             year_day.year,
             month_day.month.numeric(),
@@ -3660,8 +3660,8 @@ pub const SavedCrashReport = struct {
     synced: bool,
 };
 
-/// Saves the crash report to `~/.fx/diagnostics/last-crash.jsonl`. The file holds
-/// the same private data as a `/trace` report, and fx overwrites it on each crash.
+/// Saves the crash report to `~/.tx/diagnostics/last-crash.jsonl`. The file holds
+/// the same private data as a `/trace` report, and tx overwrites it on each crash.
 /// A failed write is logged to the debug trace and returned as its error, so the
 /// caller can tell the person. A report too long for `/trace` to read is cut
 /// first, by `capCrashReportBytes`.
@@ -3690,9 +3690,9 @@ fn writeCrashReportInner(app: anytype, err: anyerror) !SavedCrashReport {
         .dir = try std.Io.Dir.openDirAbsolute(io_mod.getIo(), profile_paths.rootParent(home), .{ .iterate = true }),
     };
     defer home_dir.close();
-    var fx_dir = try openCrashFolder(&home_dir, profile_paths.rootName(), error.CrashRootUnsafe);
-    defer fx_dir.close();
-    var diagnostics_dir = try openCrashFolder(&fx_dir, profile_paths.diagnostics_dir_name, error.CrashDiagnosticsUnsafe);
+    var tx_dir = try openCrashFolder(&home_dir, profile_paths.rootName(), error.CrashRootUnsafe);
+    defer tx_dir.close();
+    var diagnostics_dir = try openCrashFolder(&tx_dir, profile_paths.diagnostics_dir_name, error.CrashDiagnosticsUnsafe);
     defer diagnostics_dir.close();
     const synced = try replaceCrashReport(alloc, &diagnostics_dir, report, .{});
     return .{ .path = path, .synced = synced };
@@ -3737,7 +3737,7 @@ const CrashRecordKind = enum { head, end, transcript, trace_log, other };
 
 fn crashRecordKind(line: []const u8) CrashRecordKind {
     const record_type = recordTypeOf(line) orelse return .other;
-    if (std.mem.eql(u8, record_type, "fx_trace") or std.mem.eql(u8, record_type, "fatal_error")) return .head;
+    if (std.mem.eql(u8, record_type, "tx_trace") or std.mem.eql(u8, record_type, "fatal_error")) return .head;
     if (std.mem.eql(u8, record_type, "end")) return .end;
     if (std.mem.eql(u8, record_type, "transcript") or std.mem.eql(u8, record_type, "transcript_entry")) return .transcript;
     if (std.mem.eql(u8, record_type, "trace_log") or std.mem.eql(u8, record_type, "trace_log_line")) return .trace_log;

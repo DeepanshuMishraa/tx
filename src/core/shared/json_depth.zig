@@ -1,12 +1,12 @@
 //! A nesting limit for JSON that a provider sends, and for an MCP config file
-//! that `fx mcp add` and `remove` rewrite, checked on the raw text before fx
+//! that `tx mcp add` and `remove` rewrite, checked on the raw text before tx
 //! parses it. std.json parses any depth, but std.json.Stringify stops past
 //! 256 levels in safe builds, and a recursive walk can run out of stack, so
 //! text deeper than this must never reach either one.
 const std = @import("std");
 
 /// Deep enough for any real tool input or provider metadata, and far enough
-/// under Stringify's 256 levels that fx can wrap a value when it saves it.
+/// under Stringify's 256 levels that tx can wrap a value when it saves it.
 pub const max_depth = 64;
 
 /// The most arrays and objects one value may nest and still be stringified:
@@ -43,7 +43,7 @@ pub fn exceedsDepth(text: []const u8, max: usize) bool {
 /// `text.len` when the string never ends. A quote ends the string unless an odd
 /// number of backslashes come right before it. Saved tool arguments are mostly
 /// long strings, so this search for the next quote, not a loop over each byte,
-/// keeps the check cheap when fx loads a session.
+/// keeps the check cheap when tx loads a session.
 fn stringEnd(text: []const u8, start: usize) usize {
     var from = start;
     while (std.mem.findScalarPos(u8, text, from, '"')) |quote| {

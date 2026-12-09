@@ -1,6 +1,6 @@
-//! fx's MCP servers as the engine runs them. Each config from `builtins/mcp.zig`
+//! tx's MCP servers as the engine runs them. Each config from `builtins/mcp.zig`
 //! `loadNativeConfigs` (profile first, then the project's) becomes an
-//! `mcp.engine.Config`, or is held back with the reason, which fx shows.
+//! `mcp.engine.Config`, or is held back with the reason, which tx shows.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -44,11 +44,11 @@ pub const Server = struct {
     /// What a stdio server runs, to show what is trusted.
     command: ?[]const u8,
     callback_port: ?u16,
-    /// Signs in as fx's Slack app, whose redirect says `localhost`.
+    /// Signs in as tx's Slack app, whose redirect says `localhost`.
     slack_app: bool = false,
     held: ?Held = null,
     /// An editor's server whose tools go to the model every turn (ACP
-    /// `_meta.fx.alwaysLoaded`).
+    /// `_meta.tx.alwaysLoaded`).
     always_loaded: bool = false,
     /// The variable a `missing_env` or `invalid_env` server names.
     missing: ?[]const u8 = null,
@@ -190,14 +190,14 @@ pub fn resolve(
                 };
             }
         }
-        // Slack registers no clients: without an app of the user's own, fx's
+        // Slack registers no clients: without an app of the user's own, tx's
         // Slack app signs in.
         if (auth.client_id == null and slack.isSlack(s.url)) auth.client_id = slack.client_id;
-        // Only Slack's own server signs in as fx's app, with the redirect
-        // and scopes the app has: another server that names fx's app signs
+        // Only Slack's own server signs in as tx's app, with the redirect
+        // and scopes the app has: another server that names tx's app signs
         // in on its own, with a redirect Slack refuses.
-        const fx_slack_app = if (auth.client_id) |id| std.mem.eql(u8, id, slack.client_id) else false;
-        s.slack_app = fx_slack_app and slack.appServer(s.url);
+        const tx_slack_app = if (auth.client_id) |id| std.mem.eql(u8, id, slack.client_id) else false;
+        s.slack_app = tx_slack_app and slack.appServer(s.url);
         if (s.slack_app) {
             if (s.callback_port == null) s.callback_port = slack.callback_port;
             if (auth.scopes == null) auth.scopes = slack.scopes;
@@ -207,7 +207,7 @@ pub fn resolve(
                 auth.resource = try fmt_rt.allocPrint(arena, "{s}/", .{origin(url)});
             };
         }
-        // Where fx keeps logins, it decides each refresh.
+        // Where tx keeps logins, it decides each refresh.
         if (s.url != null) auth.refresh_via_host = true;
         // The server's own limits: how long its start may take, and how long a
         // request may go without an answer.
@@ -272,8 +272,8 @@ fn isShared(c: *const McpServerConfig, held: ?Held) bool {
     return c.transport == .stdio and c.enabled and held == null and c.acp_server_id == null and c.shared and c.source != .mod;
 }
 
-/// What a stdio server gets of fx's environment, as the MCP SDKs give it:
-/// these, then its config's `env`. Never fx's credentials or the rest.
+/// What a stdio server gets of tx's environment, as the MCP SDKs give it:
+/// these, then its config's `env`. Never tx's credentials or the rest.
 const inherited_names = [_][]const u8{ "HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER" };
 
 /// The engine's transport, or null when the server must be held back (and
@@ -284,7 +284,7 @@ fn transportFor(
     inherited: *const std.process.Environ.Map,
     s: *Server,
     /// Where a stdio server starts: the config's `cwd`, or the directory a
-    /// shared server is pinned to (`resolve`); null starts it in fx's own.
+    /// shared server is pinned to (`resolve`); null starts it in tx's own.
     start_dir: ?[]const u8,
 ) Allocator.Error!?mcp.engine.Transport {
     switch (c.transport) {

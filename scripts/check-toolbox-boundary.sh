@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fx's toolbox tool is one front door for its own name: toolbox.isCall says
+# tx's toolbox tool is one front door for its own name: toolbox.isCall says
 # whether a call or a tool is the toolbox, and toolbox.isAdvertised whether a
 # request's tools hold it. A build without toolbox answers no to both, while
 # a host's own tool may have the name. So production code outside

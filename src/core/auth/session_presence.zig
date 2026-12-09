@@ -68,7 +68,7 @@ pub const CurrentFile = struct {
 const max_opens = 3;
 
 /// Opens login file `name` in `dir` for reading, without following a link or
-/// waiting for a writer when it's a fifo. Null when there's none. Another fx
+/// waiting for a writer when it's a fifo. Null when there's none. Another tx
 /// that saves the login replaces the file, and one that signs out deletes it,
 /// so a file opened just before has no links left; the name then holds the
 /// new file, or none, and is opened again. The caller closes the file.
@@ -77,7 +77,7 @@ pub fn openCurrent(dir: std.Io.Dir, name: []const u8) !?CurrentFile {
 }
 
 /// `openCurrent`, with `between` run after each open and before its check,
-/// as another fx's save or logout can.
+/// as another tx's save or logout can.
 fn openCurrentWith(dir: std.Io.Dir, name: []const u8, between: ?*const fn (std.Io.Dir, []const u8) void) !?CurrentFile {
     for (0..max_opens) |_| {
         var file = io_mod.openExistingReadOnlyRegularFile(dir, name, .no_follow) catch |err| switch (err) {

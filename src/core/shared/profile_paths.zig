@@ -2,7 +2,7 @@ const std = @import("std");
 
 const Allocator = std.mem.Allocator;
 
-pub const root_dir_name = ".fx";
+pub const root_dir_name = ".tx";
 pub const auth_file_name = "auth.json";
 pub const chatgpt_auth_file_name = "chatgpt-auth.json";
 pub const grok_auth_file_name = "grok-auth.json";
@@ -31,52 +31,52 @@ const trace_log_file_name = "trace.log";
 const recordings_dir_name = "recordings";
 const review_records_dir_name = "review-records";
 
-/// The folder `FX_HOME` names, set once at startup by `useFxHome` before any
-/// other thread runs. Null means fx keeps its files in `~/.fx`.
-var fx_home: ?[]const u8 = null;
+/// The folder `TX_HOME` names, set once at startup by `useTxHome` before any
+/// other thread runs. Null means tx keeps its files in `~/.tx`.
+var tx_home: ?[]const u8 = null;
 
-pub const FxHomeError = error{ FxHomeNotAbsolute, FxHomeIsRoot, FxHomeIsHome };
+pub const TxHomeError = error{ TxHomeNotAbsolute, TxHomeIsRoot, TxHomeIsHome };
 
 /// Points every profile path at `value`, which must be an absolute path
-/// other than `/` and other than `home`: fx keeps its folder private, which
+/// other than `/` and other than `home`: tx keeps its folder private, which
 /// would close the home folder to everyone else. Trailing slashes are
 /// ignored, and an empty value leaves the default. `value` must outlive the
 /// process, as an environment string does.
-pub fn useFxHome(value: []const u8, home: ?[]const u8) FxHomeError!void {
+pub fn useTxHome(value: []const u8, home: ?[]const u8) TxHomeError!void {
     const trimmed = std.mem.trimEnd(u8, value, "/");
     if (value.len == 0) return;
-    if (!std.Io.Dir.path.isAbsolute(value)) return error.FxHomeNotAbsolute;
-    if (trimmed.len == 0) return error.FxHomeIsRoot;
-    if (home) |path| if (std.mem.eql(u8, trimmed, std.mem.trimEnd(u8, path, "/"))) return error.FxHomeIsHome;
-    fx_home = trimmed;
+    if (!std.Io.Dir.path.isAbsolute(value)) return error.TxHomeNotAbsolute;
+    if (trimmed.len == 0) return error.TxHomeIsRoot;
+    if (home) |path| if (std.mem.eql(u8, trimmed, std.mem.trimEnd(u8, path, "/"))) return error.TxHomeIsHome;
+    tx_home = trimmed;
 }
 
-/// The folder that holds `$FX_HOME`, or null when it isn't set. fx uses it
+/// The folder that holds `$TX_HOME`, or null when it isn't set. tx uses it
 /// as the home folder when `HOME` is unset, since profile paths then come
-/// from `FX_HOME` alone.
-pub fn fxHomeParent() ?[]const u8 {
-    const root = fx_home orelse return null;
+/// from `TX_HOME` alone.
+pub fn txHomeParent() ?[]const u8 {
+    const root = tx_home orelse return null;
     return std.Io.Dir.path.dirname(root) orelse "/";
 }
 
-/// Whether `FX_HOME` moved fx's folder for this process.
-pub fn fxHomeActive() bool {
-    return fx_home != null;
+/// Whether `TX_HOME` moved tx's folder for this process.
+pub fn txHomeActive() bool {
+    return tx_home != null;
 }
 
 const display_default = "~/" ++ root_dir_name;
-const display_moved = "$FX_HOME";
+const display_moved = "$TX_HOME";
 
-/// How messages name fx's folder: `~/.fx`, or `$FX_HOME` when it is set.
+/// How messages name tx's folder: `~/.tx`, or `$TX_HOME` when it is set.
 pub fn displayRoot() []const u8 {
-    return if (fx_home != null) display_moved else display_default;
+    return if (tx_home != null) display_moved else display_default;
 }
 
-/// `text` as written, with each `~/.fx` read as `$FX_HOME` when it is set.
+/// `text` as written, with each `~/.tx` read as `$TX_HOME` when it is set.
 /// Both versions are built at compile time.
 pub fn displayText(comptime text: []const u8) []const u8 {
     const moved = comptime movedText(text);
-    return if (fx_home != null) moved else text;
+    return if (tx_home != null) moved else text;
 }
 
 fn movedText(comptime text: []const u8) []const u8 {
@@ -94,7 +94,7 @@ fn movedText(comptime text: []const u8) []const u8 {
 
 /// Writes runtime `text` the way `displayText` reads it.
 pub fn writeDisplayText(writer: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
-    if (fx_home == null) return writer.writeAll(text);
+    if (tx_home == null) return writer.writeAll(text);
     var rest = text;
     while (std.mem.find(u8, rest, display_default)) |at| {
         try writer.writeAll(rest[0..at]);
@@ -104,22 +104,22 @@ pub fn writeDisplayText(writer: *std.Io.Writer, text: []const u8) std.Io.Writer.
     try writer.writeAll(rest);
 }
 
-/// The folder that holds fx's folder: `home`, or the parent of `$FX_HOME`.
-/// Code that opens fx's folder without following symlinks opens this, then
+/// The folder that holds tx's folder: `home`, or the parent of `$TX_HOME`.
+/// Code that opens tx's folder without following symlinks opens this, then
 /// `rootName()` inside it.
 pub fn rootParent(home: []const u8) []const u8 {
-    const root = fx_home orelse return home;
+    const root = tx_home orelse return home;
     return std.Io.Dir.path.dirname(root) orelse "/";
 }
 
-/// The name of fx's folder inside `rootParent`: `.fx`, or the last part of
-/// `$FX_HOME`.
+/// The name of tx's folder inside `rootParent`: `.tx`, or the last part of
+/// `$TX_HOME`.
 pub fn rootName() []const u8 {
-    const root = fx_home orelse return root_dir_name;
+    const root = tx_home orelse return root_dir_name;
     return std.Io.Dir.path.basename(root);
 }
 
-/// Joins `parts` under fx's folder. The caller owns the result.
+/// Joins `parts` under tx's folder. The caller owns the result.
 pub fn rootPath(alloc: Allocator, home: []const u8, parts: []const []const u8) ![]u8 {
     var all: std.ArrayList([]const u8) = .empty;
     defer all.deinit(alloc);
@@ -132,10 +132,10 @@ pub fn rootDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{});
 }
 
-/// fx's folder as `fx status` shows it, or null when neither `FX_HOME` nor
+/// tx's folder as `tx status` shows it, or null when neither `TX_HOME` nor
 /// `home` names one. The caller owns the result.
 pub fn activeRoot(alloc: Allocator, home: ?[]const u8) !?[]u8 {
-    if (fx_home == null and home == null) return null;
+    if (tx_home == null and home == null) return null;
     return try rootDir(alloc, home orelse "");
 }
 
@@ -156,20 +156,20 @@ pub fn modsDir(alloc: Allocator, home: []const u8) ![]u8 {
 }
 
 /// The mods folder that sits beside a managed skills folder under the same
-/// fx folder (`rootPath` joins both). Null when the path has no parent.
+/// tx folder (`rootPath` joins both). Null when the path has no parent.
 pub fn modsDirBesideSkills(alloc: Allocator, managed_skills_dir: []const u8) !?[]u8 {
-    const fx_folder = std.Io.Dir.path.dirname(managed_skills_dir) orelse return null;
-    return try std.Io.Dir.path.join(alloc, &.{ fx_folder, mods_dir_name });
+    const tx_folder = std.Io.Dir.path.dirname(managed_skills_dir) orelse return null;
+    return try std.Io.Dir.path.join(alloc, &.{ tx_folder, mods_dir_name });
 }
 
-/// `managedSkillsDir` inside `root_parent`, the folder that holds fx's
+/// `managedSkillsDir` inside `root_parent`, the folder that holds tx's
 /// folder, such as the real path of `rootParent`. The caller owns the result.
 pub fn managedSkillsDirIn(alloc: Allocator, root_parent: []const u8) ![]u8 {
     return std.Io.Dir.path.join(alloc, &.{ root_parent, rootName(), managed_skills_dir_name });
 }
 
 /// Agent profiles, one folder each. A repository keeps its own under
-/// `<workspace>/.fx/agents`.
+/// `<workspace>/.tx/agents`.
 pub const agents_dir_name = "agents";
 
 pub fn agentsDir(alloc: Allocator, home: []const u8) ![]u8 {
@@ -180,7 +180,7 @@ pub fn sessionsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{sessions_dir_name});
 }
 
-/// The host records, which list the sessions that ran together in one fx
+/// The host records, which list the sessions that ran together in one tx
 /// process.
 pub fn hostsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{hosts_dir_name});
@@ -190,7 +190,7 @@ pub fn promptHistoryPath(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{prompt_history_file_name});
 }
 
-/// Workspace file index snapshots. Follows `FX_HOME` like every fx folder.
+/// Workspace file index snapshots. Follows `TX_HOME` like every tx folder.
 pub fn fileIndexDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{file_index_dir_name});
 }
@@ -219,7 +219,7 @@ pub fn recordingsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{recordings_dir_name});
 }
 
-/// The folder where `FX_DEBUG_REVIEW_RECORD=1` saves each auto-mode review
+/// The folder where `TX_DEBUG_REVIEW_RECORD=1` saves each auto-mode review
 /// request and the reviewer's answer. It sits under the profile folder.
 pub fn reviewRecordsDir(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{review_records_dir_name});

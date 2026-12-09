@@ -1,7 +1,7 @@
 //! Asks a model once for text: one system message and one user message, no
 //! tools, or one more user message after a conversation sent exactly as the
 //! agent was about to send it. Also offers a conversation's connection to
-//! fx-compactor as its model caller.
+//! tx-compactor as its model caller.
 
 const std = @import("std");
 const observation = @import("observation.zig");
@@ -277,7 +277,7 @@ fn onEvent(raw: *anyopaque, event: agent_stream_provider.Event) void {
     }
 }
 
-/// A conversation's connection to its model, offered to fx-compactor. Its own
+/// A conversation's connection to its model, offered to tx-compactor. Its own
 /// options and output limit apply to its own model; another model keeps the
 /// provider routing and prompt caching but gets only the reasoning asked for
 /// and its own output limit. A request after the conversation keeps the
@@ -354,7 +354,7 @@ pub const CompactorCaller = struct {
     }
 
     /// Every route's stream says which replies bind their reasoning, for any
-    /// model whose replies a session on it may hold: fx's own summary over it
+    /// model whose replies a session on it may hold: tx's own summary over it
     /// keeps none of them raw.
     fn bindsReasoning(context: *anyopaque, model: []const u8) bool {
         const self: *CompactorCaller = @ptrCast(@alignCast(context));
@@ -391,7 +391,7 @@ pub const CompactorCaller = struct {
         }
         conversation.provider_options.compaction = kind;
         conversation.provider_options.ultrafast = false;
-        // Another fx process may have renewed the sign-in since the compaction
+        // Another tx process may have renewed the sign-in since the compaction
         // read it: one more send with the renewed credential, as `send` does.
         var attempt = try self.providerCompactionAttempt(alloc, call, conversation);
         if (attempt == .unauthorized and try self.renewCredential(call.trace_ctx, attempt.unauthorized.renews_credential_on_replay)) {
@@ -401,7 +401,7 @@ pub const CompactorCaller = struct {
         // request on to a fallback, and one that takes no effort update
         // messages refuses it. One more send without them, with the same
         // `reasoning`, so the block saves the effort its request named and
-        // the kept turns follow it unchanged (D106). If that fails too, fx
+        // the kept turns follow it unchanged (D106). If that fails too, tx
         // writes its own summary, as for any failed block.
         if (attempt == .updates_refused) {
             var labels_buffer: [256]u8 = undefined;
@@ -620,7 +620,7 @@ pub const CompactorCaller = struct {
         options.ultrafast = false;
         var usage: types.Usage = .{};
         var outcome = try self.completeCall(alloc, call, conversation, options, &usage);
-        // Another fx process may have renewed the sign-in since the compaction
+        // Another tx process may have renewed the sign-in since the compaction
         // read it: one more send with the renewed credential.
         if (outcome == .failed and outcome.failed.unauthorized and try self.renewCredential(call.trace_ctx, outcome.failed.renews_credential_on_replay)) {
             alloc.free(outcome.failed.detail);

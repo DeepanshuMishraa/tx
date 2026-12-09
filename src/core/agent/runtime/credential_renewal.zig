@@ -1,5 +1,5 @@
 //! Renews a credential the provider rejected with 401, for one more send.
-//! Every fx process shares a sign-in, so the store is read first, and a
+//! Every tx process shares a sign-in, so the store is read first, and a
 //! refresh is forced only while the store still holds the rejected token: each
 //! forced refresh rotates the sign-in for all of them.
 
@@ -102,13 +102,13 @@ fn loadCheckingSignIn(
     };
 }
 
-/// The stored credential when another fx process already replaced
+/// The stored credential when another tx process already replaced
 /// `rejected`, and a forced refresh only while the store still holds it
-/// (`tests/e2e/auth-refresh.test.ts` "fx ask replays a rejected request with
-/// the login another fx already renewed, without refreshing"). When the store
+/// (`tests/e2e/auth-refresh.test.ts` "tx ask replays a rejected request with
+/// the login another tx already renewed, without refreshing"). When the store
 /// holds nothing this sign-in can send, such as another team's sign-in,
-/// nothing is refreshed (`tests/e2e/auth-refresh.test.ts` "fx ask does not
-/// refresh the login another fx signed in to another team when its request is
+/// nothing is refreshed (`tests/e2e/auth-refresh.test.ts` "tx ask does not
+/// refresh the login another tx signed in to another team when its request is
 /// rejected"). `rejected` must be the caller's own copy: a host can free its
 /// key while it loads the stored one.
 pub fn renewRejected(

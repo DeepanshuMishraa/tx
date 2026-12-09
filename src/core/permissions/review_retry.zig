@@ -1,6 +1,6 @@
 //! When a failed safety review send goes again, and after how long.
 //!
-//! A review that cannot reach its reviewer tries again for a while before fx
+//! A review that cannot reach its reviewer tries again for a while before tx
 //! holds the action or asks the person. The waits are the main chat's:
 //! `src/core/recovery/` decides them, with a budget of two minutes from the
 //! review's first failure (`tests/tla/recovery/Recovery.tla` BudgetEnds,
@@ -21,7 +21,7 @@ const types = @import("../shared/types.zig");
 
 /// How long one review tries again after its first failure.
 pub const default_budget_ms: u64 = 2 * 60 * 1_000;
-/// The shortest budget `FX_TEST_REVIEW_RETRY_BUDGET_MS` may set.
+/// The shortest budget `TX_TEST_REVIEW_RETRY_BUDGET_MS` may set.
 pub const min_test_budget_ms: u64 = 100;
 
 /// Returns `default_budget_ms`, or `value` when it is a whole number of
@@ -58,7 +58,7 @@ pub const Failure = struct {
         rate_limited,
         /// 401 or 403, or no credentials to send.
         sign_in,
-        /// The server refused the request, as with 400 or 404, or fx could
+        /// The server refused the request, as with 400 or 404, or tx could
         /// not send it. The same send cannot pass.
         rejected,
         content_filter,
@@ -115,7 +115,7 @@ pub const Failure = struct {
         };
     }
 
-    /// The failure for a send that ended on `err`. `network` is how fx's
+    /// The failure for a send that ended on `err`. `network` is how tx's
     /// network code classes it (`gateway_client.networkFailureCause`), or
     /// null when it is no network failure, such as a refused certificate.
     pub fn ofError(err: anyerror, network: ?stream_provider.NetworkFailureCause) Failure {

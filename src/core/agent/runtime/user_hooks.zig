@@ -29,7 +29,7 @@ pub const PreCompactApplied = struct {
     /// Set when a hook blocked the compaction; the caller skips it and shows this notice.
     blocked_notice: ?[]const u8 = null,
     /// Set with `blocked_notice` when the hook that stopped it changed since it was trusted. That hook did
-    /// not run, so the caller says fx stopped the compaction rather than that a hook blocked it.
+    /// not run, so the caller says tx stopped the compaction rather than that a hook blocked it.
     stopped_by_changed_hook: bool = false,
     /// Extra instructions for the summary, as the hook wrote them.
     instructions: ?[]const u8 = null,
@@ -41,7 +41,7 @@ pub const PromptSubmitApplied = struct {
     blocked_notice: ?[]const u8 = null,
     /// A hook's replacement prompt, which the model sees in place of the person's text.
     prompt: ?[]const u8 = null,
-    /// Framed context for this turn, sent as one fx message after the prompt.
+    /// Framed context for this turn, sent as one tx message after the prompt.
     context: ?[]const u8 = null,
 };
 
@@ -205,10 +205,10 @@ pub const TurnHooks = struct {
             .{ .key = "permission_label", .value = .{ .string = label } },
         };
         const outcome = (self.dispatch(arena, .permission_request, call.name, &fields, self.mode) catch |err| {
-            debug_trace.logf("hooks", "dropped PermissionRequest hooks: {s}; fx asks the person", .{@errorName(err)});
+            debug_trace.logf("hooks", "dropped PermissionRequest hooks: {s}; tx asks the person", .{@errorName(err)});
             return null;
         }) orelse return null;
-        // A cancel wins over every answer: fx never prompts and never allows after a cancel.
+        // A cancel wins over every answer: tx never prompts and never allows after a cancel.
         if (self.cancel) |flag| {
             if (flag.load(.acquire)) return .cancelled;
         }
@@ -469,7 +469,7 @@ pub const TurnHooks = struct {
 
     /// Tells the person, at the start of a turn, which hook files do not run here: those that wait for the folder's
     /// trust (or the person's approval of their own file), and those that changed since the person trusted them.
-    /// A session is told again only when that changes. The interactive shell, fx ask, and an ACP session are told,
+    /// A session is told again only when that changes. The interactive shell, tx ask, and an ACP session are told,
     /// each with the way to trust the folder there; a subagent's turns are not, since the person does not read them.
     fn noticeHeldHooks(self: *const TurnHooks, arena: std.mem.Allocator, session_id: []const u8) void {
         if (comptime host_target.is_wasm) return;
@@ -545,7 +545,7 @@ pub const TurnHooks = struct {
 
     /// Runs the user's UserPromptSubmit hooks on one prompt a person sent. A block or stop
     /// gives the notice the person sees; a rewrite gives the prompt the model sees instead;
-    /// added context becomes the turn's fx message after the prompt (`turnStartContext`).
+    /// added context becomes the turn's tx message after the prompt (`turnStartContext`).
     pub fn userPromptSubmit(self: *TurnHooks, arena: std.mem.Allocator, prompt: []const u8) PromptSubmitApplied {
         if (comptime host_target.is_wasm) return .{};
         if (!self.active()) return .{};
@@ -763,7 +763,7 @@ pub const TurnHooks = struct {
                 try applyUpdatedInput(arena, prepared, subject, updated);
             } else {
                 const who = outcome.decided_by orelse "?";
-                const notice = try arena.print("Hook {f} returned updated input that is not a JSON object; fx ignores it", .{text_utils.terminalSafe(who)});
+                const notice = try arena.print("Hook {f} returned updated input that is not a JSON object; tx ignores it", .{text_utils.terminalSafe(who)});
                 self.deps.pushHookNotice(.warning, notice) catch |err| {
                     debug_trace.logf("hooks", "dropped hook notice: {s}", .{@errorName(err)});
                 };
@@ -793,7 +793,7 @@ fn denyNoticeText(arena: std.mem.Allocator, hook_id: []const u8, tool: []const u
 }
 
 /// The notice for a compaction that a PreCompact deny stopped. A changed hook did not run, so it did not
-/// block anything: fx stopped the compaction, and the notice says how to trust the hook again. Any other
+/// block anything: tx stopped the compaction, and the notice says how to trust the hook again. Any other
 /// deny came from a hook that ran. Allocated with `arena`.
 fn compactionStopNotice(arena: std.mem.Allocator, outcome: *const hooks_engine.Outcome) []const u8 {
     const reason = outcome.reason orelse "no reason given";
@@ -819,7 +819,7 @@ fn decidedByChangedHook(outcome: *const hooks_engine.Outcome) bool {
 }
 
 /// The notice for a UserPromptSubmit deny or stop. A changed hook did not run, so it did not block the prompt:
-/// fx stopped it. Every other stop keeps the blocked wording. Allocated with `arena`; a notice that cannot be
+/// tx stopped it. Every other stop keeps the blocked wording. Allocated with `arena`; a notice that cannot be
 /// built falls back to a fixed one.
 fn promptBlockNotice(arena: std.mem.Allocator, outcome: *const hooks_engine.Outcome) []const u8 {
     if (outcome.decision == .deny and decidedByChangedHook(outcome)) {
@@ -845,7 +845,7 @@ fn preCompactDenied(arena: std.mem.Allocator, outcome: *const hooks_engine.Outco
 }
 
 /// The refusal for a setting or model change that a deny stopped. A changed hook did not run, so it did not
-/// refuse the change: fx stopped it. Allocated with `arena`; a refusal that cannot be built falls back to a fixed one.
+/// refuse the change: tx stopped it. Allocated with `arena`; a refusal that cannot be built falls back to a fixed one.
 fn changeRefusal(arena: std.mem.Allocator, kind: ChangeKind, outcome: *const hooks_engine.Outcome) []const u8 {
     const reason = outcome.reason orelse "no reason given";
     if (decidedByChangedHook(outcome)) {
@@ -860,7 +860,7 @@ fn changeRefusal(arena: std.mem.Allocator, kind: ChangeKind, outcome: *const hoo
     };
 }
 
-/// The PermissionRequest verdict for a hook's deny. A changed hook did not run, so fx stops the request
+/// The PermissionRequest verdict for a hook's deny. A changed hook did not run, so tx stops the request
 /// instead of denying it; tool admission words the two differently.
 fn permissionRequestDenial(outcome: *const hooks_engine.Outcome) permission_auto_classifier.PermissionRequestVerdict {
     const reason = outcome.reason orelse "no reason given";
@@ -868,7 +868,7 @@ fn permissionRequestDenial(outcome: *const hooks_engine.Outcome) permission_auto
     return .{ .deny = reason };
 }
 
-/// The warning for a PreToolUse deny. A changed hook did not run, so fx stopped the call rather than a hook
+/// The warning for a PreToolUse deny. A changed hook did not run, so tx stopped the call rather than a hook
 /// blocking it; its reason says how to trust the hook again. Allocated with `arena`.
 fn denyNoticeFor(arena: std.mem.Allocator, outcome: *const hooks_engine.Outcome, tool: []const u8) std.mem.Allocator.Error![]u8 {
     if (decidedByChangedHook(outcome)) {
@@ -886,7 +886,7 @@ pub fn stopNoticeText(arena: std.mem.Allocator, reason: []const u8) std.mem.Allo
     return arena.print("A hook ended the turn: {f}", .{text_utils.terminalSafe(reason)});
 }
 
-/// What a PreToolUse hook asked of fx's permission check for one call.
+/// What a PreToolUse hook asked of tx's permission check for one call.
 pub const PermissionHint = permission_auto_classifier.HookPermission;
 
 /// What PreToolUse changed beyond the call itself.
@@ -998,7 +998,7 @@ fn toolResponseValue(arena: std.mem.Allocator, output: []const u8) std.mem.Alloc
     return .{ .json = output };
 }
 
-/// Runs the user's Notification hooks in the background when fx needs the person: a permission
+/// Runs the user's Notification hooks in the background when tx needs the person: a permission
 /// prompt, a question, or a route-recovery choice. The caller does not wait; the runtime's
 /// `deinit` waits for the run.
 pub fn notification(lifecycle: runtime_lifecycle.LifecycleContext, notification_type: []const u8, message: []const u8) void {
@@ -1021,15 +1021,15 @@ pub fn notification(lifecycle: runtime_lifecycle.LifecycleContext, notification_
 }
 
 /// The chat a subagent's hooks name: its program identity's chat. A subagent
-/// whose chat has none, as in `fx ask --no-save`, names the empty id, which
-/// fx gives as no `FX_SESSION_ID`, not its own session. Null for an agent
+/// whose chat has none, as in `tx ask --no-save`, names the empty id, which
+/// tx gives as no `TX_SESSION_ID`, not its own session. Null for an agent
 /// whose own session is the chat.
 fn chatOf(lifecycle: runtime_lifecycle.LifecycleContext) ?[]const u8 {
     const identity = lifecycle.program_identity orelse return null;
     return identity.session_id orelse "";
 }
 
-/// The scope of an event that fx raises outside a turn. Such an event has no permission mode,
+/// The scope of an event that tx raises outside a turn. Such an event has no permission mode,
 /// so the scope reports an empty one.
 fn noModeScope(lifecycle: runtime_lifecycle.LifecycleContext) hooks_engine.Scope {
     return .{
@@ -1471,7 +1471,7 @@ fn surfaceOf(lifecycle: runtime_lifecycle.LifecycleContext) hooks_engine.Surface
     return switch (lifecycle.scope.kind) {
         .interactive => .interactive,
         .ask => .ask,
-        .acp => if (lifecycle.libfx) .libfx else .acp,
+        .acp => if (lifecycle.libtx) .libtx else .acp,
         .subagent => .subagent,
     };
 }
@@ -1510,7 +1510,7 @@ fn decidedNotices(arena: std.mem.Allocator, notices: []const hooks_engine.answer
 }
 
 /// The text a person reads for a hook notice. Hook text is escaped here, where the notice is built (R4.6),
-/// so every consumer (the screen, `fx ask`, ACP) gets safe text and must not escape it again.
+/// so every consumer (the screen, `tx ask`, ACP) gets safe text and must not escape it again.
 /// Allocated with `arena`.
 fn noticeText(arena: std.mem.Allocator, notice: hooks_engine.answer.Notice) std.mem.Allocator.Error![]u8 {
     return switch (notice.kind) {
@@ -1529,15 +1529,15 @@ fn hookNoticeTone(kind: hooks_engine.answer.NoticeKind) deps_mod.HookNoticeTone 
 }
 
 /// How the person trusts a folder on a surface, as the held-hooks notice says it: `/trust` in the interactive shell,
-/// `fx hook trust` in the folder elsewhere.
+/// `tx hook trust` in the folder elsewhere.
 const TrustHint = enum { slash_command, command_in_folder };
 
-/// The trust hint for `surface`, or null when the surface is not told (a subagent, libfx).
+/// The trust hint for `surface`, or null when the surface is not told (a subagent, libtx).
 fn trustHint(surface: hooks_engine.Surface) ?TrustHint {
     return switch (surface) {
         .interactive => .slash_command,
         .ask, .acp => .command_in_folder,
-        .libfx, .subagent => null,
+        .libtx, .subagent => null,
     };
 }
 
@@ -1597,7 +1597,7 @@ fn writeFileList(w: *std.Io.Writer, files: []const []const u8) std.Io.Writer.Err
 fn writeTrustHint(w: *std.Io.Writer, hint: TrustHint, folder: []const u8, slash_ending: []const u8) std.Io.Writer.Error!void {
     switch (hint) {
         .slash_command => try w.writeAll(slash_ending),
-        .command_in_folder => try w.print(": run fx hook trust in {f}.", .{text_utils.terminalSafe(folder)}),
+        .command_in_folder => try w.print(": run tx hook trust in {f}.", .{text_utils.terminalSafe(folder)}),
     }
 }
 
@@ -1610,7 +1610,7 @@ const HookFixtures = struct {
     fn init(alloc: std.mem.Allocator) !HookFixtures {
         var tmp = std.testing.tmpDir(.{});
         errdefer tmp.cleanup();
-        try tmp.dir.createDirPath(io_mod.getIo(), "home/.fx");
+        try tmp.dir.createDirPath(io_mod.getIo(), "home/.tx");
         try tmp.dir.createDirPath(io_mod.getIo(), "workspace");
         const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "home");
         errdefer alloc.free(home);

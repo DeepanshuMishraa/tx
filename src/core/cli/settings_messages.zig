@@ -1,5 +1,5 @@
-//! Messages about settings keys fx doesn't know, shared by `fx doctor` and
-//! `fx config`.
+//! Messages about settings keys tx doesn't know, shared by `tx doctor` and
+//! `tx config`.
 
 const std = @import("std");
 const fmt_rt = @import("../shared/fmt_rt.zig");
@@ -16,7 +16,7 @@ pub fn closest(name: []const u8, known: []const []const u8) ?[]const u8 {
     return nearest.best;
 }
 
-/// `unknown setting status_line.contxt in ~/.fx/settings.json (did you mean
+/// `unknown setting status_line.contxt in ~/.tx/settings.json (did you mean
 /// status_line.context?)`, for a key found in a settings file. Caller owns the
 /// result.
 pub fn formatUnknownSetting(alloc: Allocator, key: settings_keys.UnknownKey, display_path: []const u8) ![]u8 {
@@ -31,7 +31,7 @@ pub fn formatUnknownSetting(alloc: Allocator, key: settings_keys.UnknownKey, dis
     return out.toOwnedSlice();
 }
 
-/// `permission_mode yolo in ~/.fx/settings.json is an older name for
+/// `permission_mode yolo in ~/.tx/settings.json is an older name for
 /// full-access; set permission_mode to full-access`. Caller owns the result.
 pub fn formatOldYolo(alloc: Allocator, workspace: ?[]const u8, display_path: []const u8) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(alloc);

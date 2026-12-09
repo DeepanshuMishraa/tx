@@ -118,11 +118,11 @@ fn reversibleAutoStage(raw_tokens: []const command_lex.ArgvToken) bool {
     if (std.mem.eql(u8, executable, "zig")) {
         return words.len > 0 and std.mem.eql(u8, words[0].value, "build");
     }
-    if (std.mem.eql(u8, executable, "fx")) return readsCurrentSession(words);
+    if (std.mem.eql(u8, executable, "tx")) return readsCurrentSession(words);
     return false;
 }
 
-/// `fx session current`, with `--json` and `--tail` counts from 1 to
+/// `tx session current`, with `--json` and `--tail` counts from 1 to
 /// `session_tail_max_turns` in any order: it reads the session the command
 /// runs in and changes nothing.
 fn readsCurrentSession(words: []const command_lex.ArgvToken) bool {
@@ -151,7 +151,7 @@ fn readsCurrentSession(words: []const command_lex.ArgvToken) bool {
     return true;
 }
 
-/// A turn count that `fx session --tail` takes: a whole number from 1 to
+/// A turn count that `tx session --tail` takes: a whole number from 1 to
 /// `session_tail_max_turns`.
 fn isTailCount(value: []const u8) bool {
     if (!boundedDecimal(value, builtin_commands.session_tail_max_turns)) return false;
@@ -159,7 +159,7 @@ fn isTailCount(value: []const u8) bool {
     return std.mem.trimStart(u8, value, "0").len > 0;
 }
 
-// `^` and `#` are globs in zsh with `extendedglob`, which fx replays from the
+// `^` and `#` are globs in zsh with `extendedglob`, which tx replays from the
 // user's startup files: `^x` matches every file not named `x`, and `x#`
 // matches any run of `x`, so a workspace file could supply the word. A word
 // that starts with an unquoted `#` also starts a comment in every shell.
@@ -337,7 +337,7 @@ pub const ApprovalReason = enum {
     command_owned_input,
     unknown_command,
     planning_failure,
-    /// fx could not apply its git safety settings in this directory.
+    /// tx could not apply its git safety settings in this directory.
     unsafe_git,
 };
 

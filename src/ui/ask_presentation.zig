@@ -29,7 +29,7 @@ const thinking_activity_label = "• Thinking";
 const outside_prompt_terminal_sequence = "\x1b[?7h";
 
 /// The tools and workspace a started command's row is read against
-/// (`TranscriptRuntime.nameStartedCommand`). Borrowed from `fx ask`'s run.
+/// (`TranscriptRuntime.nameStartedCommand`). Borrowed from `tx ask`'s run.
 pub const CommandRows = struct {
     registry: tool_dispatch.Registry,
     workspace_root: []const u8,
@@ -51,10 +51,10 @@ pub const Runtime = struct {
     /// for calls that started before the prompt have no row here; see `pushToolLifecycle`.
     restarted_below_prompt: bool = false,
     pending_error: ?anyerror = null,
-    /// Why the startup probe showed fx's own colors in place of the
+    /// Why the startup probe showed tx's own colors in place of the
     /// configured theme, for the caller's first notice.
     theme_notice: ThemeNotice = .{},
-    /// What names a started command's row as the TUI does (R1.4); `fx ask`
+    /// What names a started command's row as the TUI does (R1.4); `tx ask`
     /// sets it once its tools are known. Null leaves core's status line.
     command_rows: ?CommandRows = null,
     /// Taken by every push, so only one thread writes the live area at a time.
@@ -85,7 +85,7 @@ pub const Runtime = struct {
         return runtime;
     }
 
-    /// Why `fx ask` shows fx's own colors in place of the configured theme,
+    /// Why `tx ask` shows tx's own colors in place of the configured theme,
     /// or null when the theme shows.
     pub fn themeNotice(self: *const Runtime) ?[]const u8 {
         return self.theme_notice.text();
@@ -192,7 +192,7 @@ pub const Runtime = struct {
         self.render() catch |err| return self.failWith(err);
     }
 
-    /// The open tail is applied at once: `fx ask` writes committed text without a pacer.
+    /// The open tail is applied at once: `tx ask` writes committed text without a pacer.
     fn pushAssistantTail(raw: *anyopaque, alloc: std.mem.Allocator, events: []assistant_presentation.Event) !void {
         const self: *Runtime = @ptrCast(@alignCast(raw));
         self.lock();
@@ -517,7 +517,7 @@ pub const Runtime = struct {
     fn restartBelow(self: *Runtime, layout: types.Layout, cursor: shell_runtime.CursorPosition) !void {
         const next = try initBare(self.alloc, self.no_color, self.shell.stdout_file, layout, cursor, self.shell.sync_updates_enabled);
         // The terminal keeps the text color the old area gave it, so the new
-        // shadow starts with it and the end of fx ask still gives it back.
+        // shadow starts with it and the end of tx ask still gives it back.
         if (self.shell.shadow_vt) |old| {
             if (next.shell.shadow_vt) |new| new.default_foreground = old.default_foreground;
         }
@@ -677,14 +677,14 @@ fn probeTerminal(
     return terminal.queryCursorPosition() catch fallback;
 }
 
-/// The notice that says why `fx ask` shows fx's own colors in place of the
+/// The notice that says why `tx ask` shows tx's own colors in place of the
 /// configured theme, held by value so the probe needs no allocator.
 pub const ThemeNotice = struct {
     buf: [512]u8 = undefined,
     len: usize = 0,
 
     fn write(self: *ThemeNotice, name: []const u8, resolved: *const themes.Resolved) void {
-        const env_theme = io_mod.getenv("FX_THEME");
+        const env_theme = io_mod.getenv("TX_THEME");
         const origin: themes.Origin = if (env_theme != null and env_theme.?.len > 0) .env else .settings;
         var writer: std.Io.Writer = .fixed(&self.buf);
         const wrote = themes.writeFallbackNotice(&writer, origin, name, resolved, null) catch |err| {

@@ -29,7 +29,7 @@ pub const Config = struct {
     skill_catalog: skill_invocation.Catalog = .{ .skills = &.{} },
     /// The configured MCP servers the toolbox menu lists, by name.
     toolbox_mcp_servers: []const []const u8 = &.{},
-    /// Built-in tools the toolbox menu lists instead of fx sending them.
+    /// Built-in tools the toolbox menu lists instead of tx sending them.
     toolbox_behind: []const []const u8 = &toolbox.default_behind,
     skill_bindings: []const skill_invocation.ExplicitBinding = &.{},
     gateway_retry_count: usize,
@@ -39,7 +39,7 @@ pub const Config = struct {
     initial_dynamic_tools: []const stream_provider.DynamicFunctionTool = &.{},
     provider_capabilities: provider_set.Bundle.Capabilities = .{
         .gateway_prompt_caching = true,
-        .fx_search = true,
+        .tx_search = true,
         .vision_fallback = true,
     },
     custom_tool_guidance: []const u8 = "",
@@ -54,10 +54,10 @@ pub const Config = struct {
     /// flag. Without it, such a request ends the turn.
     recovery_continue_flag: ?*std.atomic.Value(bool) = null,
     /// Optional retry budget in milliseconds from a request's first failure.
-    /// Only `fx ask` sets this; null retries transient failures without a cap.
+    /// Only `tx ask` sets this; null retries transient failures without a cap.
     recovery_retry_budget_ms: ?u64 = null,
     /// Call-scoped output flag set when the turn ended because
-    /// `recovery_retry_budget_ms` ran out. Only `fx ask` sets this.
+    /// `recovery_retry_budget_ms` ran out. Only `tx ask` sets this.
     recovery_retry_budget_exhausted: ?*bool = null,
     /// Set by the same host when the sign-in it opened for a request that
     /// waits for one closes without a new login, so the request tries the

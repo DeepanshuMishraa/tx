@@ -24,10 +24,10 @@ const token_url = "https://auth.x.ai/oauth2/token";
 const issuer_url = "https://auth.x.ai";
 const userinfo_url = "https://auth.x.ai/oauth2/userinfo";
 const revoke_url = "https://auth.x.ai/oauth2/revoke";
-const e2e_token_url_env = "FX_TEST_GROK_TOKEN_URL";
-const e2e_issuer_url_env = "FX_TEST_GROK_ISSUER_URL";
-const e2e_userinfo_url_env = "FX_TEST_GROK_USERINFO_URL";
-const e2e_revoke_url_env = "FX_TEST_GROK_REVOKE_URL";
+const e2e_token_url_env = "TX_TEST_GROK_TOKEN_URL";
+const e2e_issuer_url_env = "TX_TEST_GROK_ISSUER_URL";
+const e2e_userinfo_url_env = "TX_TEST_GROK_USERINFO_URL";
+const e2e_revoke_url_env = "TX_TEST_GROK_REVOKE_URL";
 const browser_scope = "openid profile email offline_access grok-cli:access api:access";
 const browser_login_timeout_seconds: i64 = 5 * 60;
 
@@ -36,7 +36,7 @@ pub const RefreshMode = union(enum) {
     force,
     stored,
     /// xAI rejected this access token: rotate only as
-    /// `oauth.rejectedLoginRotates` decides, so a login another fx already
+    /// `oauth.rejectedLoginRotates` decides, so a login another tx already
     /// refreshed is used as it is.
     replace_rejected: []const u8,
 };
@@ -356,7 +356,7 @@ pub fn runLogin(
     var runtime: login_flow.SignInRuntime = .{};
     defer {
         // A Ctrl+C or a hang-up after the grant leaves its tokens to the next
-        // `fx login`, `fx logout`, or TUI start, which revokes them.
+        // `tx login`, `tx logout`, or TUI start, which revokes them.
         _ = runtime.cancel(alloc);
         runtime.keepDiscarded(alloc, .grok);
         runtime.deinit(alloc);
@@ -371,7 +371,7 @@ pub fn runLogin(
     try writeStdout("\n\nWaiting for browser authorization...\n");
     try writeStdout("Paste the code shown by xAI and press enter if the browser doesn't return.\n");
     if (terminal_hangup.terminalHungUp(std.posix.STDIN_FILENO)) return error.TerminalHungUp;
-    if (io_mod.getenv("FX_NO_OPEN_BROWSER") == null) {
+    if (io_mod.getenv("TX_NO_OPEN_BROWSER") == null) {
         _ = url_opener.open(alloc, authorization_url) catch false;
     }
 
@@ -536,7 +536,7 @@ fn refreshSession(
         },
         else => return err,
     };
-    // Each request has its whole budget from a fresh stamp, so another fx
+    // Each request has its whole budget from a fresh stamp, so another tx
     // waits for this one however slowly xAI answers.
     mutation.restamp();
     var token = requestRefreshToken(alloc, transport, body.written()) catch |err| switch (err) {
@@ -799,7 +799,7 @@ fn teamPrincipalId(alloc: Allocator, access_token: []const u8) !?[]u8 {
 }
 
 /// Names the Team `access_token` was issued for in a refresh form. Without
-/// it xAI refreshes into the person's own account, which fx then rejects as
+/// it xAI refreshes into the person's own account, which tx then rejects as
 /// another account. A personal token adds nothing.
 /// (`tests/tla/grok_oauth/GrokIdentity.tla` RefreshKeepsAccount)
 fn appendTeamPrincipal(
@@ -882,7 +882,7 @@ fn buildBrowserAuthorizationUrl(
     try form.append(&out.writer, "code_challenge", code_challenge);
     try form.append(&out.writer, "code_challenge_method", "S256");
     try form.append(&out.writer, "state", state);
-    try form.append(&out.writer, "referrer", "fx");
+    try form.append(&out.writer, "referrer", "tx");
     return out.toOwnedSlice();
 }
 

@@ -840,7 +840,7 @@ fn callRun(
     const execution_id = runtime.generatedId(&execution_id_buffer) catch |err|
         return runtimeFailure(ctx, err);
     // While its command runs, it can reach the session's MCP tools with
-    // `fx mcp call`, as this agent at the moment of each call
+    // `tx mcp call`, as this agent at the moment of each call
     // (`mcp_call_bridge.zig`), whether or not a shell call follows it. While
     // this call or a later `interact` follows it, their rows show here.
     const bridge_registration: ?*mcp_call_bridge.Registration = if (comptime mcp_call_bridge.supported) registration: {
@@ -894,7 +894,7 @@ fn callRun(
     };
 }
 
-/// Whether fx's own timeout ended the command (the snapshot's error is `TimeoutExpired`).
+/// Whether tx's own timeout ended the command (the snapshot's error is `TimeoutExpired`).
 fn timedOutByHost(snapshot: managed_execution.Snapshot) bool {
     const name = snapshot.error_name orelse return false;
     return std.mem.eql(u8, name, "TimeoutExpired");
@@ -984,7 +984,7 @@ fn joinedNotice(alloc: Allocator, lines: []const ?[]const u8) Allocator.Error!?[
     return try out.toOwnedSlice();
 }
 
-/// Tells the bridge when a command that can use `fx mcp call` ends, so its
+/// Tells the bridge when a command that can use `tx mcp call` ends, so its
 /// token ends with it rather than with the shell call that started it.
 fn bridgeEndNotice(registration: *const mcp_call_bridge.Registration) managed_execution.EndNotice {
     return .{ .id = mcp_call_bridge.commandId(registration), .notify = mcp_call_bridge.commandEnded };
@@ -1066,9 +1066,9 @@ fn withoutSteeringYield(ctx: tool_dispatch.DispatchContext, yield_time_ms: u32) 
 }
 
 /// The wait a `run` gets on this host. ACP steering does not end a running
-/// command's wait (it never raises `tool_yield_flag`), so on `fx acp` a
+/// command's wait (it never raises `tool_yield_flag`), so on `tx acp` a
 /// run keeps the 30 s cap that bounds how long a steer waits behind it.
-/// The terminal ends the wait when the user steers, and `fx ask` has no
+/// The terminal ends the wait when the user steers, and `tx ask` has no
 /// steering, so both keep the longer wait.
 fn runYieldTimeFor(role: terminal_contracts.TransportRole, requested_ms: u32) u32 {
     return switch (role) {
@@ -1285,7 +1285,7 @@ const DetachedStopJob = struct {
     }
 };
 
-/// The trace line for a steered command that fx leaves running: its forced
+/// The trace line for a steered command that tx leaves running: its forced
 /// stop gave up, or process exit cut its stop short or came before it ran.
 /// The cancel's own failure in `finalization.zig` is the only other writer
 /// of `dropped=background_command_stop`.
@@ -1597,7 +1597,7 @@ fn callInteract(
         return callTtyInteract(ctx, input, yield_time_ms);
     }
     if (chars.len != 0) return runtimeFailure(ctx, error.InvalidBackend);
-    // While this call waits, the rows of the command's `fx mcp call` requests
+    // While this call waits, the rows of the command's `tx mcp call` requests
     // show in its group. They run whether or not it follows the command.
     const follower: ?*mcp_call_bridge.Registration = if (comptime mcp_call_bridge.supported) follow: {
         const agent = ctx.mcp_call_agent orelse break :follow null;
@@ -1748,15 +1748,15 @@ const SetupIntentLoad = union(enum) {
 fn loadSetupIntent(
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
-    fx_home: []const u8,
+    tx_home: []const u8,
     workspace_root: []const u8,
 ) std.mem.Allocator.Error!SetupIntentLoad {
     const canonical_root = io_mod.realpathAlloc(arena, workspace_root) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => workspace_root,
     };
-    const settings_path = try std.Io.Dir.path.join(arena, &.{ fx_home, "settings.json" });
-    var settings = config_runtime.loadProfileSettingsFromFxHome(gpa, fx_home, canonical_root) catch |err| switch (err) {
+    const settings_path = try std.Io.Dir.path.join(arena, &.{ tx_home, "settings.json" });
+    var settings = config_runtime.loadProfileSettingsFromTxHome(gpa, tx_home, canonical_root) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return .{ .refused = try sandbox_runner.settingsErrorText(arena, settings_path, err) },
     };
@@ -1780,7 +1780,7 @@ fn remoteSetupRefusal(
     if (comptime host_target.is_wasm) return null;
     const policy = ctx.sandbox_policy orelse return null;
     if (!policy.needsVercelDestination(ctx.workspace_root, command, runner)) return null;
-    const intent = switch (try loadSetupIntent(ctx.allocator, arena, policy.fx_home, ctx.workspace_root)) {
+    const intent = switch (try loadSetupIntent(ctx.allocator, arena, policy.tx_home, ctx.workspace_root)) {
         .ok => |found| found,
         .refused => |texts| return try recordSetupRefusal(ctx, texts),
     };
@@ -2556,7 +2556,7 @@ fn ensureOwnedTtyIndexed(
     return terminal_managed_observer.syncOwned(observer, session_id);
 }
 
-/// Terminals end with the fx process that starts them and are never
+/// Terminals end with the tx process that starts them and are never
 /// reattached, so the agent is told to start a new one.
 fn terminalEndedWithOwner(
     ctx: tool_dispatch.DispatchContext,
@@ -2568,7 +2568,7 @@ fn terminalEndedWithOwner(
         .tool = "shell",
         .code = tool_result_errors.terminal_ended_error_code,
         .session_id = session_id,
-        .message = "This terminal ended when the fx process that started it exited. It cannot be resumed. Start a new terminal with shell action run and tty true.",
+        .message = "This terminal ended when the tx process that started it exited. It cannot be resumed. Start a new terminal with shell action run and tty true.",
         .retryable = false,
     } }, .{}, &out.writer) catch return error.OutOfMemory;
     return .{ .failure = try out.toOwnedSlice() };
@@ -2766,7 +2766,7 @@ fn publishSnapshotMetadata(
 
 /// A running result carries metadata only when its wait ended past the quiet
 /// limit after seeing the command under it: the command and its quiet time, for
-/// the note fx relays to a subagent's parent (`noteChildQuiet` in
+/// the note tx relays to a subagent's parent (`noteChildQuiet` in
 /// `src/core/subagent/tool_host.zig`).
 fn publishQuietCrossing(
     ctx: tool_dispatch.DispatchContext,
@@ -2971,7 +2971,7 @@ fn shellParseRetryGuidance(output: []const u8, whole_output: bool) ?[]const u8 {
     return null;
 }
 
-// Shell error prefixes may carry an absolute argv[0] path (fx spawns the
+// Shell error prefixes may carry an absolute argv[0] path (tx spawns the
 // resolved login shell as /bin/bash, /bin/zsh, ...), so match the basename
 // of the token before the first colon rather than a raw line prefix.
 // Snapshot and terminal runs pass the command to `eval`, so zsh names the
@@ -3099,7 +3099,7 @@ comptime {
 }
 
 /// The check a running command's result asks for once it has printed nothing
-/// for the quiet limit. fx never stops the command: when CPU or write activity
+/// for the quiet limit. tx never stops the command: when CPU or write activity
 /// grew, it says the command is still active; otherwise it warns that it may
 /// have hung or be a server or watcher at rest.
 fn quietNoticeText(
@@ -3420,13 +3420,13 @@ const TtySteeringCancelTest = struct {
             .{ .iterate = true, .follow_symlinks = false },
         ) };
         defer root.close();
-        var fx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&root, ".fx");
-        defer fx_dir.close();
-        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&fx_dir, "sessions");
+        var tx_dir = try io_mod.openOrCreateVerifiedPrivateDir(&root, ".tx");
+        defer tx_dir.close();
+        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&tx_dir, "sessions");
         defer sessions.close();
         var owner = try io_mod.openOrCreateVerifiedPrivateDir(&sessions, owner_session_id);
         defer owner.close();
-        const session_path = try std.Io.Dir.path.join(alloc, &.{ self.home, ".fx", "sessions", owner_session_id });
+        const session_path = try std.Io.Dir.path.join(alloc, &.{ self.home, ".tx", "sessions", owner_session_id });
         defer alloc.free(session_path);
         self.capability = try session_child_store.SessionChildCapability.initForTesting(
             alloc,

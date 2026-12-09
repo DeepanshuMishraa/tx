@@ -331,7 +331,7 @@ pub const StreamCallbacks = struct {
 
 const ToolAccumulator = struct {
     output_index: i64,
-    /// The id the call keeps in fx (`tool_call_ids.ReplyIds`).
+    /// The id the call keeps in tx (`tool_call_ids.ReplyIds`).
     id: []u8,
     /// The `call_id` the server sent, which its later events must repeat.
     source_id: ?[]u8 = null,
@@ -560,12 +560,12 @@ pub const Reducer = struct {
                 limits.aggregate_bytes,
             );
         }
-        // fx serializes parts of an event, such as a reasoning item or a tool
+        // tx serializes parts of an event, such as a reasoning item or a tool
         // input, and std.json.Stringify aborts past 256 levels.
         if (json_depth.exceeds(json_text)) return error.InvalidEvent;
         var parsed = std.json.parseFromSlice(std.json.Value, alloc, json_text, .{}) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            // Valid JSON that fx refuses ends the turn. Text that is not JSON
+            // Valid JSON that tx refuses ends the turn. Text that is not JSON
             // at all was damaged on the way, so the caller resends it.
             error.DuplicateField => return error.InvalidEvent,
             else => return error.MalformedEvent,
@@ -588,7 +588,7 @@ pub const Reducer = struct {
                 } else null;
                 const name = stringField(item.object, "name") orelse return false;
                 if (findTool(self.tools.items, output_index) == null) {
-                    // An empty or oversized id is no id, and the call gets an fx id.
+                    // An empty or oversized id is no id, and the call gets a tx id.
                     const source_id = if (call_id) |id| if (id.len == 0 or id.len > limits.tool_identity_bytes) null else id else null;
                     const id = try self.call_ids.assign(source_id);
                     try appendTool(alloc, &self.tools, output_index, source_id, id, name, limits);
@@ -714,7 +714,7 @@ pub const Reducer = struct {
                 self.tools.items.len > 0,
             );
             // An incomplete response with no known reason, or a cancelled
-            // one, failed without saying why, and fx resends it.
+            // one, failed without saying why, and tx resends it.
             if (self.finish_reason == .provider_error and !self.failure_explained) {
                 self.provider_failure_cause = .unexplained_error_finish;
             }
@@ -949,7 +949,7 @@ pub const Reducer = struct {
 
     /// Gives a call that repeats a call from an earlier reply, the same id,
     /// tool, and arguments, that id back (`tool_call_ids.ReplyIds.sameCallAgain`).
-    /// Returns the id fx gave it when it was added, which its live start
+    /// Returns the id tx gave it when it was added, which its live start
     /// named, as its provisional id; the caller owns it.
     fn restore_sent_again(self: *Reducer, tool: *ToolAccumulator, arguments: []const u8) !?[]u8 {
         const source = tool.source_id orelse return null;

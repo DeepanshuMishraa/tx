@@ -135,9 +135,9 @@ const HeadlessInterruptInstallError = error{HeadlessInterruptBusy};
 const headless_interrupt_exit_code: u8 = 130;
 
 /// SIGINT is the user's Ctrl+C, which cancels the turn as Esc does. SIGTERM
-/// and SIGHUP close fx instead: the closer saves every request in flight
+/// and SIGHUP close tx instead: the closer saves every request in flight
 /// marked clean and leaves the turn open for the next launch, then stops the
-/// hook groups and ends fx by the signal (`closer.zig`,
+/// hook groups and ends tx by the signal (`closer.zig`,
 /// `tests/tla/recovery/HeadlessClose.tla` CloseResumes, InterruptCancels).
 const headless_interrupt = if (supports_headless_interrupt) struct {
     var coordinator_mutex: std.Io.Mutex = .init;
@@ -149,11 +149,11 @@ const headless_interrupt = if (supports_headless_interrupt) struct {
         if (std_builtin.is_test) null else {};
 
     fn handle(_: std.posix.SIG) callconv(.c) void {
-        // After a close signal, the closer saves the turn open and ends fx by that signal. A cancel now would end
+        // After a close signal, the closer saves the turn open and ends tx by that signal. A cancel now would end
         // the turn the close leaves open for the next launch (`tests/tla/recovery/HeadlessClose.tla` CloseResumes).
         if (closer.closeTaken()) return;
         // Stops the hook groups too, so a hook that runs after the cancel (SessionEnd) ends with the turn (R3.9). A
-        // cancel stops only what the turns own: fx's own children, a terminal or a server, are left to fx's exit,
+        // cancel stops only what the turns own: tx's own children, a terminal or a server, are left to tx's exit,
         // which ends each by its own stop (`tests/tla/recovery/HeadlessClose.tla` CancelScope).
         hooks_host.killLiveGroups();
         cancel_requested.store(true, .seq_cst);
@@ -180,7 +180,7 @@ const headless_interrupt = if (supports_headless_interrupt) struct {
                 .mask = std.posix.sigemptyset(),
                 .flags = 0,
             };
-            // Without the closer thread, fx still stops the hook groups and
+            // Without the closer thread, tx still stops the hook groups and
             // ends by the signal, but saves nothing marked clean.
             const finish: closer.Finish = hooks_host.exitBySignal;
             const close_action: std.posix.Sigaction = .{
@@ -195,8 +195,8 @@ const headless_interrupt = if (supports_headless_interrupt) struct {
             }
             std.posix.sigaction(std.posix.SIG.INT, &cancel_action, &scope.old_sigint_action);
             std.posix.sigaction(std.posix.SIG.TERM, &close_action, &scope.old_sigterm_action);
-            // A parent that starts fx with SIGHUP ignored, as `nohup` does,
-            // expects fx not to take it.
+            // A parent that starts tx with SIGHUP ignored, as `nohup` does,
+            // expects tx not to take it.
             var hup: std.posix.Sigaction = undefined;
             std.posix.sigaction(std.posix.SIG.HUP, null, &hup);
             if (hup.handler.handler != std.posix.SIG.IGN) {
@@ -212,9 +212,9 @@ const headless_interrupt = if (supports_headless_interrupt) struct {
         fn restore(self: *Scope, redeliver: bool) void {
             if (!self.installed) return;
             // Before the signals go back, so no close signal lands between.
-            // A run that ends after fx took a close signal, such as one whose
+            // A run that ends after tx took a close signal, such as one whose
             // sign-in helper the closer stopped, waits here for the closer to
-            // end fx by the signal (`tests/tla/recovery/HeadlessClose.tla`
+            // end tx by the signal (`tests/tla/recovery/HeadlessClose.tla`
             // OneEnd).
             closer.claimExit();
             coordinator_mutex.lockUncancelable(io_mod.getIo());
@@ -355,7 +355,7 @@ fn runAskChild(
     }, turn, message, admission, cancel);
 }
 
-/// One notice a run showed on stderr, kept for `fx ask --json`. `topic` and
+/// One notice a run showed on stderr, kept for `tx ask --json`. `topic` and
 /// `tone` are static strings; `text` is owned.
 const JsonNotice = struct {
     topic: []const u8,
@@ -363,7 +363,7 @@ const JsonNotice = struct {
     text: []u8,
 };
 
-/// The notices a run showed, kept for `fx ask --json`. Each text is cut to
+/// The notices a run showed, kept for `tx ask --json`. Each text is cut to
 /// `max_text_bytes` on a UTF-8 boundary. Past `max_count`, a notice is only
 /// counted in `dropped`.
 const JsonNoticeLog = struct {
@@ -376,22 +376,22 @@ const JsonNoticeLog = struct {
     pub fn record(self: *JsonNoticeLog, alloc: Allocator, topic: []const u8, tone: []const u8, text: []const u8) void {
         if (self.items.items.len >= max_count) {
             self.dropped += 1;
-            debug_trace.logf("ask", "dropped {s} notice from fx ask --json: the {d}-notice limit is full", .{ topic, max_count });
+            debug_trace.logf("ask", "dropped {s} notice from tx ask --json: the {d}-notice limit is full", .{ topic, max_count });
             return;
         }
         const kept = text_utils.utf8PrefixByBytes(text, max_text_bytes);
         if (kept.len < text.len) {
-            debug_trace.logf("ask", "cut {s} notice for fx ask --json from {d} to {d} bytes", .{ topic, text.len, kept.len });
+            debug_trace.logf("ask", "cut {s} notice for tx ask --json from {d} to {d} bytes", .{ topic, text.len, kept.len });
         }
         const owned = alloc.dupe(u8, kept) catch {
             self.dropped += 1;
-            debug_trace.logf("ask", "dropped {s} notice from fx ask --json: its copy could not be made", .{topic});
+            debug_trace.logf("ask", "dropped {s} notice from tx ask --json: its copy could not be made", .{topic});
             return;
         };
         self.items.append(alloc, .{ .topic = topic, .tone = tone, .text = owned }) catch {
             alloc.free(owned);
             self.dropped += 1;
-            debug_trace.logf("ask", "dropped {s} notice from fx ask --json: its list could not grow", .{topic});
+            debug_trace.logf("ask", "dropped {s} notice from tx ask --json: its list could not grow", .{topic});
         };
     }
 
@@ -457,7 +457,7 @@ pub const PromptRunResult = struct {
     /// each first ran; empty when none did. Not part of `usage`, which is
     /// main's alone.
     subagents: []subagent_usage.Entry = &.{},
-    /// Owned. The notices the run showed, for `fx ask --json`; empty when none.
+    /// Owned. The notices the run showed, for `tx ask --json`; empty when none.
     notices: []JsonNotice = &.{},
     /// Notices the run showed but did not keep: past the limit, or a copy failed.
     notices_dropped: usize = 0,
@@ -489,7 +489,7 @@ noinline fn failPromptRunResultDynamic(err: anyerror) anyerror!PromptRunResult {
     return err;
 }
 
-/// Resume selector parsed from fx ask --resume.
+/// Resume selector parsed from tx ask --resume.
 const ResumeTarget = session_store.ResumeTarget;
 
 const AskOptions = struct {
@@ -769,11 +769,11 @@ const AskContext = struct {
     deps: RunDeps,
     workspace_root: []const u8,
     workspace_access: workspace_access.WorkspaceAccess = .{},
-    /// This run's agent in the `fx mcp call` bridge (`mcpCallAgent`), given
+    /// This run's agent in the `tx mcp call` bridge (`mcpCallAgent`), given
     /// on first use.
     mcp_call_agent_id: std.atomic.Value(u32) = .init(0),
     /// One permission prompt on the terminal at a time: a command's
-    /// `fx mcp call` can ask while the turn asks too.
+    /// `tx mcp call` can ask while the turn asks too.
     cli_prompt_mutex: std.Io.Mutex = .init,
     /// Guards the fields below against a refresh on the turn's thread while a
     /// subagent's slot thread copies them (`ChildSignIn.capture`).
@@ -889,13 +889,13 @@ const AskContext = struct {
     /// The user's hooks runtime for this run, or null when hooks are off.
     user_hooks: ?hooks_host.Runtime = null,
     active_turn_id: u64 = 0,
-    /// The turn of this `fx ask` process, set once at its start. Mail turns that
+    /// The turn of this `tx ask` process, set once at its start. Mail turns that
     /// follow run under it too (the known U4 gap).
     user_turn_id: u64 = 0,
     image_snapshot_temp_dir: ?[]u8 = null,
     prompt_snapshot_committed: bool = false,
     last_recovery_status: ?types.RouteRecoveryStatus = null,
-    /// The recovery status kind and attempt last printed as a notice. fx
+    /// The recovery status kind and attempt last printed as a notice. tx
     /// ask cannot redraw a line, so it prints a module status only when its
     /// kind or attempt changes, not on every one-second refresh.
     last_recovery_notice_kind: ?types.RouteRecoveryStatus.Kind = null,
@@ -914,7 +914,7 @@ const AskContext = struct {
             .mode_id = cfg.mode_registry.default_mode_id,
             .session = session_runtime.SessionRuntime.init(cfg.max_history_turns),
             .web_search_runtime = web_search_runtime.Runtime.init(.{
-                .provider = cfg.provider_set.gateway.fx_search.?,
+                .provider = cfg.provider_set.gateway.tx_search.?,
             }),
             .terminal_client = terminal_client_runtime.Runtime.init(
                 cfg.process_provider,
@@ -956,7 +956,7 @@ const AskContext = struct {
         if (self.sandbox_policy) |loaded| loaded.destroy();
         self.sandbox_policy = null;
         self.turn_capture.deinit();
-        // `fx ask` is the whole process: retention's maintenance ends here.
+        // `tx ask` is the whole process: retention's maintenance ends here.
         if (comptime turn_capture.supported) turn_capture.finishMaintenance();
         self.web_fetch_runtime.deinit(self.alloc);
         self.web_search_runtime.deinit();
@@ -975,7 +975,7 @@ const AskContext = struct {
         self.session.deinit(self.alloc);
         if (self.skills_dir.len > 0) self.alloc.free(self.skills_dir);
         self.context_snapshot.deinit(self.alloc);
-        // `fx ask` exits next, so nothing waits for its servers.
+        // `tx ask` exits next, so nothing waits for its servers.
         if (self.mcp_host != null) mcp_host.signalServersForExit();
         if (self.image_snapshot_temp_dir) |path| {
             image_attachments.cleanupSnapshotDir(path);
@@ -1117,7 +1117,7 @@ const AskContext = struct {
         self.v2_store = session_adapter.Store.openFromEnv(self.alloc) catch |err| {
             if (err == error.OutOfMemory or self.requested_resume != null) return err;
             debug_trace.logf("session", "event=ask_session_store_unavailable backend=v2 error={s}", .{@errorName(err)});
-            try self.writeStderr("fx ask: warning: session persistence unavailable; error=");
+            try self.writeStderr("tx ask: warning: session persistence unavailable; error=");
             try self.writeStderr(@errorName(err));
             try self.writeStderr("; continuing without saving\n");
             return;
@@ -1142,7 +1142,7 @@ const AskContext = struct {
                 .id => |id| .{ .id = id },
             }, self.workspace_root, .ask) catch |err| {
                 if (store.conversionProblem()) |problem| {
-                    self.writeStderr("fx ask: the session can't be converted: ") catch {};
+                    self.writeStderr("tx ask: the session can't be converted: ") catch {};
                     self.writeSafeLine(problem);
                     // Said in full: the caller adds no second line for it.
                     if (err == error.InvalidSessionFormat) return error.SessionConversionRefused;
@@ -1228,7 +1228,7 @@ const AskContext = struct {
 
     fn toolContext(self: *AskContext) tool_runtime.Context {
         const provider_capabilities = self.cfg.provider_set.select(self.provider).capabilities;
-        if (provider_capabilities.fx_search) {
+        if (provider_capabilities.tx_search) {
             self.web_search_runtime.configure(.{
                 .api_key = self.api_key,
                 .credential_source = self.credential_source,
@@ -1301,7 +1301,7 @@ const AskContext = struct {
             .web_fetch_progress_ctx = @ptrCast(self),
             .on_web_fetch_progress = onWebFetchProgress,
             .web_search_runtime_ready = false,
-            .web_search_backend = if (provider_capabilities.fx_search) self.web_search_runtime.dispatchBackend() else null,
+            .web_search_backend = if (provider_capabilities.tx_search) self.web_search_runtime.dispatchBackend() else null,
             .web_search_progress_ctx = @ptrCast(self),
             .on_web_search_progress = onWebSearchProgress,
             .model_capability_resolver = .{
@@ -1324,7 +1324,7 @@ const AskContext = struct {
         return tc;
     }
 
-    /// What this run's agent lends its commands' `fx mcp call` for their whole
+    /// What this run's agent lends its commands' `tx mcp call` for their whole
     /// life: a check and a call built for each request from the run's state
     /// then. A check that needs a person asks on the terminal when this run
     /// may, as the run's own prompts do, and is refused as a direct call's is
@@ -1410,7 +1410,7 @@ const AskContext = struct {
     /// The store's notice that converting a v1 session is slow (D61).
     fn conversionNotice(context: ?*anyopaque, text: []const u8) void {
         const self: *AskContext = @ptrCast(@alignCast(context.?));
-        self.writeStderr("fx ask: ") catch return;
+        self.writeStderr("tx ask: ") catch return;
         self.writeSafeLine(text);
     }
 
@@ -1481,13 +1481,13 @@ fn writeAskPlainErrorMessage(alloc: Allocator, deps: RunDeps, err: anyerror) !vo
     debug_trace.logf("cli_ask", "ask error err={s}", .{@errorName(err)});
     if (config_runtime.configuredProviderMessage(alloc, err) catch null) |message| {
         defer alloc.free(message);
-        try deps.write_stderr(deps.stderr_ctx, "fx ask: ");
+        try deps.write_stderr(deps.stderr_ctx, "tx ask: ");
         try deps.write_stderr(deps.stderr_ctx, message);
         try deps.write_stderr(deps.stderr_ctx, "\n");
         return;
     }
     var words: [128]u8 = undefined;
-    try deps.write_stderr(deps.stderr_ctx, "fx ask: ");
+    try deps.write_stderr(deps.stderr_ctx, "tx ask: ");
     try deps.write_stderr(
         deps.stderr_ctx,
         config_runtime.modelNotSelectedMessage(err) orelse types.plainErrorText(@errorName(err), &words),
@@ -1528,24 +1528,24 @@ fn writeParseAskErrorResponse(
         error.MissingPrompt => .{
             .code = output_contracts.usage_exit_code,
             .err_name = @errorName(err),
-            .stderr_msg = "fx ask: missing prompt\n",
+            .stderr_msg = "tx ask: missing prompt\n",
             .write_usage = true,
         },
         error.NoSaveResumeConflict => .{
             .code = output_contracts.usage_exit_code,
             .err_name = "InvalidAskArgs",
-            .stderr_msg = "fx ask: --no-save cannot be used with --resume\n",
+            .stderr_msg = "tx ask: --no-save cannot be used with --resume\n",
             .write_usage = true,
         },
         error.PromptResourceLimitExceeded => .{
             .code = 1,
             .err_name = @errorName(err),
-            .stderr_msg = "fx ask: prompt exceeds the local input safety limit\n",
+            .stderr_msg = "tx ask: prompt exceeds the local input safety limit\n",
         },
         error.PromptInputReadFailed => .{
             .code = 1,
             .err_name = @errorName(err),
-            .stderr_msg = "fx ask: failed to read prompt from stdin\n",
+            .stderr_msg = "tx ask: failed to read prompt from stdin\n",
         },
         error.InvalidAskArgs => .{
             .code = output_contracts.usage_exit_code,
@@ -1556,7 +1556,7 @@ fn writeParseAskErrorResponse(
         error.InvalidPromptText => .{
             .code = 1,
             .err_name = @errorName(err),
-            .stderr_msg = "fx ask: prompt must be valid UTF-8 and contain no NUL bytes\n",
+            .stderr_msg = "tx ask: prompt must be valid UTF-8 and contain no NUL bytes\n",
         },
         else => return err,
     };
@@ -1597,7 +1597,7 @@ fn askElicitationCapabilities(
     return .{ .form = true, .url = true };
 }
 
-/// The responder `fx ask` gives its tools when a terminal can show a prompt. The
+/// The responder `tx ask` gives its tools when a terminal can show a prompt. The
 /// capabilities come from the terminal alone, so a run with no MCP server has
 /// the same channel as one with a server.
 fn askInputResponder(
@@ -1636,7 +1636,7 @@ fn startupCancelFlag(deps: RunDeps, never: *std.atomic.Value(bool)) *std.atomic.
 }
 
 fn writeAskUsage(deps: RunDeps, usage: []const u8) !void {
-    try deps.write_stderr(deps.stderr_ctx, "usage: fx ");
+    try deps.write_stderr(deps.stderr_ctx, "usage: tx ");
     try deps.write_stderr(deps.stderr_ctx, usage);
     try deps.write_stderr(deps.stderr_ctx, "\n");
 }
@@ -1736,7 +1736,7 @@ fn runWithParsedOptions(
         if (err == error.OneOffSessionNotResumable and !options.json_output) {
             try deps.write_stderr(
                 deps.stderr_ctx,
-                "fx ask: subagent child sessions cannot be resumed directly; message the named agent from its parent session\n",
+                "tx ask: subagent child sessions cannot be resumed directly; message the named agent from its parent session\n",
             );
             if (options.stream_events) {
                 try writeErrorResultOutput(alloc, deps, true, @errorName(err), 1);
@@ -1752,7 +1752,7 @@ fn runWithParsedOptions(
             return code;
         }
         if (err == error.UnknownConfiguredProvider) {
-            // Named by --provider, it's a bad argument; from FX_PROVIDER or a
+            // Named by --provider, it's a bad argument; from TX_PROVIDER or a
             // settings file, it's a failure to run.
             const from_flag = options.agent.provider != null;
             const code: u8 = if (from_flag) output_contracts.usage_exit_code else 1;
@@ -1760,7 +1760,7 @@ fn runWithParsedOptions(
             if (!options.json_output) {
                 const message = try config_runtime.unknownProviderMessage(alloc, name);
                 defer alloc.free(message);
-                try deps.write_stderr(deps.stderr_ctx, "fx ask: ");
+                try deps.write_stderr(deps.stderr_ctx, "tx ask: ");
                 try deps.write_stderr(deps.stderr_ctx, message);
                 try deps.write_stderr(deps.stderr_ctx, "\n");
             }
@@ -1771,7 +1771,7 @@ fn runWithParsedOptions(
         }
         if (!options.json_output) {
             if (askErrorNotice(err)) |notice| {
-                try deps.write_stderr(deps.stderr_ctx, "fx ask: ");
+                try deps.write_stderr(deps.stderr_ctx, "tx ask: ");
                 try deps.write_stderr(deps.stderr_ctx, notice);
                 try deps.write_stderr(deps.stderr_ctx, "\n");
             } else if (options.stream_events) {
@@ -1830,7 +1830,7 @@ fn preflightAskImages(
             if (!options.json_output) {
                 var message: std.Io.Writer.Allocating = .init(alloc);
                 defer message.deinit();
-                try message.writer.print("fx ask: failed to attach image \"{s}\": {s}\n", .{ image_path, reason });
+                try message.writer.print("tx ask: failed to attach image \"{s}\": {s}\n", .{ image_path, reason });
                 try deps.write_stderr(deps.stderr_ctx, message.written());
             }
             if (options.json_output or options.stream_events) {
@@ -1861,8 +1861,8 @@ pub fn runPromptCapture(alloc: Allocator, prompt: []const u8, agent: agent_run_f
     return runPromptWithRunFlags(alloc, prompt, agent, cfg, context_registry, tool_set, .json);
 }
 
-/// Runs `prompt` with the run flags a caller parsed, such as `fx pr` or
-/// `fx issue`, so every such caller applies the same set.
+/// Runs `prompt` with the run flags a caller parsed, such as `tx pr` or
+/// `tx issue`, so every such caller applies the same set.
 fn runPromptWithRunFlags(
     alloc: Allocator,
     prompt: []const u8,
@@ -1900,7 +1900,7 @@ fn missingCredentialResult(
         .required_source = auth_runtime.requestedSource(provider, preferred),
     };
     const message = status.missingHelp(.cli).?;
-    try options.deps.write_stderr(options.deps.stderr_ctx, "fx ask: ");
+    try options.deps.write_stderr(options.deps.stderr_ctx, "tx ask: ");
     try options.deps.write_stderr(options.deps.stderr_ctx, message);
     try options.deps.write_stderr(options.deps.stderr_ctx, "\n");
     return .{
@@ -2010,7 +2010,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
     // provider the run starts on, as the terminal does: a resumed session can
     // still be on AI Gateway. Warm one connection in the background only when
     // the run starts there.
-    if (io_mod.getenv("FX_BENCH") == null) {
+    if (io_mod.getenv("TX_BENCH") == null) {
         if (alloc.create(http_pool.HttpPool)) |pool| {
             pool.* = http_pool.HttpPool.init(alloc);
             scope.gateway_pool = pool;
@@ -2032,10 +2032,10 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         defer notice_writer.deinit();
         if (diagnostic.note()) |text| {
             const label: []const u8 = if (diagnostic.isWarning()) "warning" else "note";
-            try notice_writer.writer.print("fx ask: {s}: {s}", .{ label, text });
+            try notice_writer.writer.print("tx ask: {s}: {s}", .{ label, text });
         } else {
             try notice_writer.writer.print(
-                "fx ask: config {s}: {s}",
+                "tx ask: config {s}: {s}",
                 .{ @tagName(diagnostic.layer), @tagName(diagnostic.cause) },
             );
             try config_runtime.writeDiagnosticMetadata(&notice_writer.writer, diagnostic);
@@ -2118,7 +2118,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         try ctx.checkCancellation();
         try options.deps.initialize_session_stores(&ctx);
         try ctx.checkCancellation();
-        // A --provider flag or FX_PROVIDER pins the provider over a resumed
+        // A --provider flag or TX_PROVIDER pins the provider over a resumed
         // session's, with the model startup resolved for that provider.
         if (options.provider_override != null or config_runtime.providerEnvOverride() != null) {
             ctx.provider = startup.provider;
@@ -2151,7 +2151,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         else if (ctx.requested_resume != null)
             .session
         else
-            // The settings files' provider, or fx's default when they name none.
+            // The settings files' provider, or tx's default when they name none.
             .settings,
     };
     if (startup.model_source == .process_override) {
@@ -2162,7 +2162,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         run_values.model = .{ .value = model, .source = .flag };
     }
     // A session saved with no model (`session_codec.no_model`) runs only
-    // with one from a flag or FX_MODEL, as a new run with the same settings
+    // with one from a flag or TX_MODEL, as a new run with the same settings
     // does: it stops here, before any request.
     if (ctx.model.len == 0) return config_runtime.modelNotSelectedError(ctx.provider) orelse error.InvalidSessionFormat;
     if (options.effort_override) |effort| {
@@ -2281,7 +2281,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
 
     // A team with Token Pass starts a new session on the Token Pass default
     // when nothing chose the model. The check refreshes the saved answer
-    // while the turn runs, and waits for it only when fx has none.
+    // while the turn runs, and waits for it only when tx has none.
     var token_pass_run: ?token_pass_check.Check = null;
     scope.token_pass_run = &token_pass_run;
     // Unit tests share the real provider bundles, so a test's check would ask
@@ -2336,7 +2336,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
     if (options.effort_override) |effort| {
         if (try chosenEffortRejection(&ctx, alloc, effort)) |message| {
             defer alloc.free(message);
-            if (options.output_mode != .json) try writeStderrLine(&ctx, "fx ask: ", message);
+            if (options.output_mode != .json) try writeStderrLine(&ctx, "tx ask: ", message);
             return error.UnavailableReasoningEffort;
         }
     }
@@ -2352,12 +2352,12 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         if (run_choices.provider_not_kept) |not_kept| {
             const line = try not_kept.text(alloc);
             defer alloc.free(line);
-            try writeStderrLine(&ctx, "fx ask: note: ", line);
+            try writeStderrLine(&ctx, "tx ask: note: ", line);
         }
         if (run_choices.model_not_kept) |not_kept| {
             const line = try not_kept.text(alloc);
             defer alloc.free(line);
-            try writeStderrLine(&ctx, "fx ask: note: ", line);
+            try writeStderrLine(&ctx, "tx ask: note: ", line);
         }
     }
 
@@ -2429,7 +2429,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
 
     const job: worker_runtime.QueuedPrompt = .{
         .turn_id = ctx.active_turn_id,
-        // The user gave `fx ask` this prompt. A report's turn after it takes
+        // The user gave `tx ask` this prompt. A report's turn after it takes
         // the report's author.
         .author = .user,
         .prompt = owned_prompt,
@@ -2483,7 +2483,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         .max_tool_result_bytes = ctx.turn_settings.max_tool_result_bytes,
         .auto_compact_percent = ctx.turn_settings.auto_compact_percent,
         .cancel_flag = ctx.cancelFlag(),
-        .recovery_retry_budget_ms = recovery_policy.retryBudgetFromValue(io_mod.getenv("FX_TEST_RECOVERY_RETRY_BUDGET_MS")),
+        .recovery_retry_budget_ms = recovery_policy.retryBudgetFromValue(io_mod.getenv("TX_TEST_RECOVERY_RETRY_BUDGET_MS")),
         .recovery_retry_budget_exhausted = &ctx.retry_budget_exhausted,
         .fast_mode = ctx.turn_settings.fast_mode,
         .ultrafast_mode = ctx.turn_settings.ultrafast_mode,
@@ -2512,7 +2512,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
     if (try runAskTurn(&ctx, alloc, options, &deps, semantic_presentation, turn_config, job, false)) |early| return early;
     // The ask ends once its whole tree is quiet: mail that waits when a turn
     // ends runs as the ask's next turn, as one wakes an idle main.
-    // When fx ask's own turn ended because its retry budget ran out, stop
+    // When tx ask's own turn ended because its retry budget ran out, stop
     // waiting and let `ctx.deinit()` cancel and join any running subagents.
     while (ctx.subagent_host) |tree| {
         try stopTreeOnTerminalHangUp(&ctx, tree, .none);
@@ -2523,7 +2523,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
         switch (tree.awaitMailOrQuiet(&ctx.worker, ctx.cancelFlag())) {
             .quiet, .stopped => break,
             .mail => {},
-            // fx ask cannot show an approval, and main had its turn: refuse
+            // tx ask cannot show an approval, and main had its turn: refuse
             // what it left unanswered, so the subagents resume, report, and
             // their reports wake main again (`ParentApproval.tla` `Fallback`).
             .approvals_unanswered => {
@@ -2697,7 +2697,7 @@ fn maybeStartAskTitleTask(
     return task;
 }
 
-/// `fx ask` exits as soon as its turn ends without waiting for title generation.
+/// `tx ask` exits as soon as its turn ends without waiting for title generation.
 const title_exit_grace_ms: u32 = 0;
 
 /// Installs a generated title if the task finished before the turn ended, and
@@ -2733,7 +2733,7 @@ fn writeShellSnapshotNotice(ctx: *AskContext) void {
         presenter.pushNotice(.{ .topic = "startup", .tone = .warning, .body = notice }) catch return;
         return;
     }
-    ctx.writeStderr("fx ask: warning: ") catch return;
+    ctx.writeStderr("tx ask: warning: ") catch return;
     ctx.writeStderr(notice) catch return;
     ctx.writeStderr("\n") catch return;
 }
@@ -3049,7 +3049,7 @@ fn saveRunChoices(alloc: Allocator, v2: *session_adapter.Session, choices: sessi
 }
 
 /// Why `--effort` names a level the run's model does not list, or null, by
-/// the decision every host makes (`model_capabilities.effortVerdict`). fx ask
+/// the decision every host makes (`model_capabilities.effortVerdict`). tx ask
 /// refuses such a run here, before its turn starts, so the refusal exits 2
 /// before any request and before the session records the prompt. Caller
 /// owns the text.
@@ -3273,20 +3273,20 @@ fn finishCliPermissionOutcome(
     switch (outcome.requirement orelse .approval_required) {
         .configured_rule => try writeBlockedActionGuidance(
             ctx,
-            "fx ask: permission required by configured rule",
+            "tx ask: permission required by configured rule",
             label,
             "noninteractive_permission_prompt_unavailable",
-            "fx ask: rerun in the interactive shell to approve this action, or add a narrow matching permission rule before retrying\n",
+            "tx ask: rerun in the interactive shell to approve this action, or add a narrow matching permission rule before retrying\n",
         ),
         .approval_required => try writeBlockedActionGuidance(
             ctx,
-            "fx ask: permission required for tool execution in noninteractive mode",
+            "tx ask: permission required for tool execution in noninteractive mode",
             label,
             "noninteractive_permission_prompt_unavailable",
             if (permission_mode == .auto)
-                "fx ask: human approval is required for this action; use the interactive shell to approve it, or add a narrow matching permission rule\n"
+                "tx ask: human approval is required for this action; use the interactive shell to approve it, or add a narrow matching permission rule\n"
             else
-                "fx ask: rerun with --auto to review this exact action automatically, or use the interactive shell to approve it\n",
+                "tx ask: rerun with --auto to review this exact action automatically, or use the interactive shell to approve it\n",
         ),
     }
     try recordToolCallRejected(
@@ -3332,14 +3332,14 @@ fn writeBlockedActionGuidance(
     // In terminal mode the guidance goes to the presentation, so it starts on its own row.
     // Writing it at the presentation's cursor would run it into the tool header above.
     if (ctx.presenter) |presenter| {
-        const body = try ctx.alloc.print("{s}\nfx ask: blocked action: {s}\nfx ask: reason={s}\n{s}", .{ headline, label, reason, std.mem.trimEnd(u8, hint, "\n") });
+        const body = try ctx.alloc.print("{s}\ntx ask: blocked action: {s}\ntx ask: reason={s}\n{s}", .{ headline, label, reason, std.mem.trimEnd(u8, hint, "\n") });
         defer ctx.alloc.free(body);
         return presenter.pushNotice(.{ .topic = "permission", .tone = .warning, .body = body });
     }
     try ctx.writeLine(headline);
-    try ctx.writeStderr("fx ask: blocked action: ");
+    try ctx.writeStderr("tx ask: blocked action: ");
     try ctx.writeStderr(label);
-    try ctx.writeStderr("\nfx ask: reason=");
+    try ctx.writeStderr("\ntx ask: reason=");
     try ctx.writeStderr(reason);
     try ctx.writeStderr("\n");
     try ctx.writeStderr(hint);
@@ -3523,7 +3523,7 @@ fn executeToolCallAuthorized(
 
 /// Breaks the raw and JSON text after a question, direct or through toolbox,
 /// as a tool start does in `pushToolLifecycle`: a question starts no visible
-/// tool (`startToolVisibleLifecycle`), and `fx ask` never shows one, so the
+/// tool (`startToolVisibleLifecycle`), and `tx ask` never shows one, so the
 /// reply after it is a new paragraph. A question never runs in a parallel
 /// batch, so only this thread writes the break; other calls touch no state.
 fn markQuestionBreak(ctx: *AskContext, call_allocator: Allocator, call: ToolCall) !void {
@@ -4499,11 +4499,11 @@ fn pushHookNotice(raw_ctx: *anyopaque, tone: agent_runtime.HookNoticeTone, text:
         },
         .body = text,
     });
-    // fx's text output has no warning prefix, so both tones print `[notice]`.
+    // tx's text output has no warning prefix, so both tones print `[notice]`.
     try writeNoticeLine(ctx, text);
 }
 
-/// Keeps a copy of a notice for `fx ask --json`. The notice still prints on stderr either way.
+/// Keeps a copy of a notice for `tx ask --json`. The notice still prints on stderr either way.
 fn recordNotice(ctx: *AskContext, topic: []const u8, tone: []const u8, text: []const u8) void {
     if (!ctx.output_mode.capturesJson()) return;
     ctx.notice_log.record(ctx.alloc, topic, tone, text);
@@ -4516,7 +4516,7 @@ fn writeNoticeLine(ctx: *AskContext, text: []const u8) !void {
 }
 
 /// Keeps the model that answered in place of the requested one for
-/// `fx ask --json`. The last model call of the run decides: a call that
+/// `tx ask --json`. The last model call of the run decides: a call that
 /// matched the requested model clears what an earlier call kept. The
 /// person's notice comes from the agent's session notice path.
 fn noteServedModel(ctx: *AskContext, served: ?[]const u8) !void {
@@ -4612,7 +4612,7 @@ fn pushHttpError(raw_ctx: *anyopaque, status: std.http.Status, detail: []const u
         };
         if (!was_finished) try ctx.writeStderr("\n");
     }
-    try ctx.writeStderr("fx ask: ");
+    try ctx.writeStderr("tx ask: ");
     try ctx.writeStderr(message);
     try ctx.writeStderr("\n");
     if (ctx.output_mode.capturesJson()) {
@@ -4641,7 +4641,7 @@ fn onMcpProgress(raw_ctx: *anyopaque, lifecycle_id: types.ToolLifecycleId, text:
     };
 }
 
-/// Why a configured server isn't there, one `note:` line each, as `fx mcp
+/// Why a configured server isn't there, one `note:` line each, as `tx mcp
 /// list` says it; then one line naming the project servers still waiting
 /// for approval.
 fn reportUnapprovedMcpServers(ctx: *AskContext, h: *mcp_host.Host) !void {
@@ -4653,15 +4653,15 @@ fn reportUnapprovedMcpServers(ctx: *AskContext, h: *mcp_host.Host) !void {
     var listed = false;
     for (h.runtime.servers()) |s| {
         if (s.held != .waiting_for_approval) continue;
-        try ctx.writeStderr(if (listed) ", " else "fx ask: skipped unapproved project MCP servers: ");
+        try ctx.writeStderr(if (listed) ", " else "tx ask: skipped unapproved project MCP servers: ");
         // Printable: `loadHost` skips a server whose name isn't.
         try ctx.writeStderr(s.name);
         listed = true;
     }
-    if (listed) try ctx.writeStderr(". Approve with fx mcp approve <name> before retrying.\n");
+    if (listed) try ctx.writeStderr(". Approve with tx mcp approve <name> before retrying.\n");
 }
 
-/// A question fx declined, as a warning in the transcript, where `fx ask` shows its other notices. The responder
+/// A question tx declined, as a warning in the transcript, where `tx ask` shows its other notices. The responder
 /// exists only for a terminal, and a terminal has a presenter.
 fn tellAskMcpDeclined(raw_ctx: *anyopaque, text: []const u8) void {
     const ctx: *AskContext = @ptrCast(@alignCast(raw_ctx));
@@ -4981,7 +4981,7 @@ fn resolveAskSubagentAuthority(
     );
 }
 
-/// What was wrong with an `fx ask` command line, for its error message.
+/// What was wrong with a `tx ask` command line, for its error message.
 const AskUsageProblem = union(enum) {
     none,
     flag: cli_flags.Failure,
@@ -5022,7 +5022,7 @@ const AskFlag = enum {
 
 const ask_flag_ids = cli_flags.idTable(AskFlag, builtin_commands.ask_options);
 
-/// Parses `fx ask` arguments. On `error.InvalidAskArgs`, `problem` says why;
+/// Parses `tx ask` arguments. On `error.InvalidAskArgs`, `problem` says why;
 /// its slices borrow from `args`. When a flag repeats or conflicts with
 /// another, the last one wins.
 fn parseAskOptions(alloc: Allocator, args: []const [:0]const u8, stdin: StdinSource, problem: *AskUsageProblem) !AskOptions {
@@ -5112,23 +5112,23 @@ fn writeAskUsageProblem(alloc: Allocator, deps: RunDeps, problem: AskUsageProble
     switch (problem) {
         .none => return,
         .flag => |failure| {
-            try out.writer.writeAll("fx ask: ");
+            try out.writer.writeAll("tx ask: ");
             try failure.write(&out.writer);
             try flag_placement.writeLaunchFlagHint(&out.writer, "ask", failure);
         },
-        .invalid_value => |bad| try out.writer.print("fx ask: invalid value for {s}: {f}", .{ bad.flag, text_utils.terminalSafe(bad.value) }),
+        .invalid_value => |bad| try out.writer.print("tx ask: invalid value for {s}: {f}", .{ bad.flag, text_utils.terminalSafe(bad.value) }),
         .config => |bad| {
             const message = try cli_config.formatOverrideProblem(alloc, bad);
             defer alloc.free(message);
-            try out.writer.print("fx ask: {s}", .{message});
+            try out.writer.print("tx ask: {s}", .{message});
         },
-        .resume_folder => |folder| try out.writer.print("fx ask: {f} is not a session folder in this profile", .{text_utils.terminalSafe(folder)}),
+        .resume_folder => |folder| try out.writer.print("tx ask: {f} is not a session folder in this profile", .{text_utils.terminalSafe(folder)}),
     }
     try out.writer.writeByte('\n');
     try deps.write_stderr(deps.stderr_ctx, out.written());
 }
 
-/// The resume target `fx ask --resume` names. A folder becomes the ID of the
+/// The resume target `tx ask --resume` names. A folder becomes the ID of the
 /// session it holds, and any other value is an ID. The caller owns an ID.
 fn parseAskResumeTarget(alloc: Allocator, problem: *AskUsageProblem, target: []const u8) !ResumeTarget {
     if (std.mem.eql(u8, target, "last")) return .last;
@@ -5176,7 +5176,7 @@ fn emitHeadlessYoloWarning(alloc: Allocator, options: RunOptions) !void {
             var message: std.Io.Writer.Allocating = .init(alloc);
             defer message.deinit();
             try message.writer.print(
-                "fx ask: failed to save full access acknowledgment: {s}\n",
+                "tx ask: failed to save full access acknowledgment: {s}\n",
                 .{@errorName(failure.err)},
             );
             try options.deps.write_stderr(options.deps.stderr_ctx, message.written());
@@ -5502,13 +5502,13 @@ fn takeCorePermissionRules(_: Allocator, startup: *startup_state.StartupState) !
     return startup.takePermissionRules();
 }
 
-/// Theme selection mirrors the interactive bootstrap: FX_THEME wins over the
+/// Theme selection mirrors the interactive bootstrap: TX_THEME wins over the
 /// settings "theme" key. light/dark pin the builtin variant immediately; a
 /// named theme records its source so the presentation layer can resolve it
 /// once terminal detection picks the variant.
 fn applyAskThemeChoice(settings_theme: ?[]const u8) void {
     var configured: ?[]const u8 = settings_theme;
-    if (io_mod.getenv("FX_THEME")) |value| {
+    if (io_mod.getenv("TX_THEME")) |value| {
         if (value.len > 0) configured = value;
     }
     const value = if (configured) |text| themes.parseValue(text) orelse return else return;
@@ -5522,7 +5522,7 @@ fn applyAskThemeChoice(settings_theme: ?[]const u8) void {
             ui_render.applyTheme(shared_theme.off(false), null);
         },
         .named => |name| shared_theme.setSource(name, .none),
-        .fx => {},
+        .tx => {},
     }
 }
 
@@ -5570,7 +5570,7 @@ fn promptRealPermissionApproval(
     if (terminal_hangup.terminalHungUp(std.Io.File.stdin().handle)) return error.TerminalHungUp;
     if (!stdin_tty) return .unavailable;
 
-    try write_stderr(stderr_ctx, "fx wants to run:\n  ");
+    try write_stderr(stderr_ctx, "tx wants to run:\n  ");
     try write_stderr(stderr_ctx, label);
     try write_stderr(stderr_ctx, "\n\nApprove? [y/N] ");
     notify_attention(attention_ctx);

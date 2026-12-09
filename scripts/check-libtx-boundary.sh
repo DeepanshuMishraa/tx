@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# libfx (src/wasm_core_main.zig and src/napi_core_main.zig) never imports
-# src/ui/ or src/core/app/, even through other files. libfx has no terminal,
-# and its host draws its own screen. scripts/check_libfx_boundary.py follows
+# libtx (src/wasm_core_main.zig and src/napi_core_main.zig) never imports
+# src/ui/ or src/core/app/, even through other files. libtx has no terminal,
+# and its host draws its own screen. scripts/check_libtx_boundary.py follows
 # the imports and names each one that crosses.
 
 set -euo pipefail
@@ -15,4 +15,4 @@ case "${BASH_SOURCE[0]}" in
 esac
 CDPATH='' cd -- "$scripts_dir/.."
 
-exec python3 -B -m scripts.check_libfx_boundary
+exec python3 -B -m scripts.check_libtx_boundary

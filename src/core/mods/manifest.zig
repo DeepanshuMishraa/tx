@@ -79,7 +79,7 @@ pub fn message(err: DecodeError) []const u8 {
         error.TooLarge => std.fmt.comptimePrint("mod.json is larger than {d} KiB.", .{max_bytes / 1024}),
         error.NotJson => "mod.json is not valid JSON.",
         error.NotObject => "mod.json must hold one JSON object.",
-        error.UnknownField => "mod.json has a field fx does not know.",
+        error.UnknownField => "mod.json has a field tx does not know.",
         error.MissingName => "mod.json needs a name.",
         error.BadName => std.fmt.comptimePrint(
             "The mod name uses lowercase letters, digits and hyphens only, does not start with a hyphen, and is at most {d} characters.",
@@ -96,7 +96,7 @@ pub fn message(err: DecodeError) []const u8 {
         ),
         error.BadProviders => std.fmt.comptimePrint("The mod providers must be an object with at most {d} entries.", .{max_mods}),
         error.BadMcp => std.fmt.comptimePrint("The mod mcp servers must be an object with at most {d} entries.", .{max_mods}),
-        error.OutOfMemory => "fx ran out of memory while it read mod.json.",
+        error.OutOfMemory => "tx ran out of memory while it read mod.json.",
     };
 }
 

@@ -21,8 +21,8 @@ const process_group = @import("../shared/process_group.zig");
 
 const Allocator = std.mem.Allocator;
 
-const launcher_mode = "--fx-internal-terminal-launcher";
-const control_mode = "--fx-internal-terminal-control";
+const launcher_mode = "--tx-internal-terminal-launcher";
+const control_mode = "--tx-internal-terminal-control";
 
 const max_sessions = managed_execution_contract.max_live_entries;
 
@@ -33,9 +33,9 @@ const launcher_config_bytes: usize = contracts.max_command_bytes * 6 +
     4096;
 const wait_poll_ns: u64 = 5 * std.time.ns_per_ms;
 const graceful_close_ms: i64 = 800;
-/// Total time terminals get to leave after a hangup when fx exits.
+/// Total time terminals get to leave after a hangup when tx exits.
 const exit_grace_ms: i64 = 500;
-/// Bound on joining terminal backend threads when fx exits.
+/// Bound on joining terminal backend threads when tx exits.
 const exit_join_ms: i64 = 500;
 const control_poll_ms: i32 = 50;
 const marker_frame_timeout_ms: i64 = 5_000;
@@ -638,7 +638,7 @@ const SupportedRegistry = struct {
     alloc: Allocator,
     tracker: WorkTracker,
     profile: *terminal_store.ProfileStore,
-    /// Durable owner identity of this fx process instance, borrowed for the
+    /// Durable owner identity of this tx process instance, borrowed for the
     /// registry's lifetime. See `terminal_store.formatOwnerIdentity`.
     host_identity: []const u8,
     mutex: std.Io.Mutex = .init,
@@ -843,7 +843,7 @@ const SupportedRegistry = struct {
             return;
         }
 
-        if (cancellationOpenFails(io_mod.getenv("FX_TEST_TERMINAL_FAIL_CANCELLATION_OPEN"))) {
+        if (cancellationOpenFails(io_mod.getenv("TX_TEST_TERMINAL_FAIL_CANCELLATION_OPEN"))) {
             return error.InjectedCancellationOpenFailure;
         }
         const durable = try self.profile.open_terminal(session_id);
@@ -1307,7 +1307,7 @@ const SupportedRegistry = struct {
         ) catch return error.OutOfMemory;
     }
 
-    /// Records the terminals of this owner's earlier, now gone, fx process
+    /// Records the terminals of this owner's earlier, now gone, tx process
     /// instances as lost and finishes their interrupted closes. Terminals of a
     /// running instance, including this one, are left untouched.
     fn reconcileOwner(
@@ -1560,9 +1560,9 @@ const Session = struct {
     live_counted: bool = false,
     input_quiesced: bool = false,
     close_committed: bool = false,
-    /// Set when the owning fx process ends this terminal on exit. Its record
+    /// Set when the owning tx process ends this terminal on exit. Its record
     /// is then marked lost instead of exited, which a resume reports as
-    /// ended when fx exited.
+    /// ended when tx exited.
     ending_with_owner: bool = false,
     /// The process tree recorded when the owner's exit hangs this terminal
     /// up, so processes outside the shell's process group can be killed
@@ -1665,7 +1665,7 @@ const Session = struct {
     fn launch(self: *Session, request: contracts.StartRequest) !void {
         switch (request.backend) {
             .native => try self.launchNative(request),
-            // Only records written by earlier fx versions name tmux.
+            // Only records written by earlier tx versions name tmux.
             .tmux => return error.UnsupportedBackend,
         }
     }
@@ -1730,18 +1730,18 @@ const Session = struct {
         io_mod.getIo().random(&path_bytes);
         const path_suffix = std.fmt.bytesToHex(path_bytes, .lower);
         const control_path = try self.alloc.print(
-            "/tmp/fx-terminal-{s}.sock",
+            "/tmp/tx-terminal-{s}.sock",
             .{path_suffix},
         );
         defer self.alloc.free(control_path);
         const bootstrap_path = try self.alloc.print(
-            "/tmp/fx-terminal-{s}.bootstrap",
+            "/tmp/tx-terminal-{s}.bootstrap",
             .{path_suffix},
         );
         defer self.alloc.free(bootstrap_path);
         const command_path = if (request.command != null)
             try self.alloc.print(
-                "/tmp/fx-terminal-{s}.command",
+                "/tmp/tx-terminal-{s}.command",
                 .{path_suffix},
             )
         else
@@ -1782,7 +1782,7 @@ const Session = struct {
         };
         // The launcher makes its own session; the door lists it as a
         // terminal's launcher until `reapLauncher` or `deinit` collects it.
-        // No signal from fx reaches it: a close ends the terminal by its own
+        // No signal from tx reaches it: a close ends the terminal by its own
         // stop (`client.closeEveryTerminal`), which then collects it
         // (`tests/tla/recovery/HeadlessClose.tla` StopsByKind).
         const spawned = try process_group.spawn(io_mod.getIo(), .{
@@ -3001,7 +3001,7 @@ const Session = struct {
 
     fn commitStartupBoundary(self: *Session) void {
         if (self.command != null) {
-            maybeDelayForTest("FX_TEST_TERMINAL_COMMAND_BOUNDARY_DELAY_MS");
+            maybeDelayForTest("TX_TEST_TERMINAL_COMMAND_BOUNDARY_DELAY_MS");
         }
         const zio = io_mod.getIo();
         self.mutex.lockUncancelable(zio);
@@ -3366,8 +3366,8 @@ fn writeAction(
     defer session.write_mutex.unlock(zio);
     if (cancelled.load(.acquire)) return error.Cancelled;
     if (request.lease == .use) {
-        signalTestBarrier("FX_TEST_TERMINAL_WRITE_BARRIER_PATH");
-        maybeDelayForTest("FX_TEST_TERMINAL_WRITE_DELAY_MS");
+        signalTestBarrier("TX_TEST_TERMINAL_WRITE_BARRIER_PATH");
+        maybeDelayForTest("TX_TEST_TERMINAL_WRITE_DELAY_MS");
     }
 
     const authorization = switch (request.lease) {
@@ -3687,7 +3687,7 @@ fn processGroupMissing(pid: std.posix.pid_t) bool {
     };
 }
 
-/// Whether `raw`, the value of `FX_TEST_TERMINAL_FAIL_CANCELLATION_OPEN`,
+/// Whether `raw`, the value of `TX_TEST_TERMINAL_FAIL_CANCELLATION_OPEN`,
 /// makes the next cancellation fail to open its session. Only an on value such
 /// as `1` turns it on.
 fn cancellationOpenFails(raw: ?[]const u8) bool {
@@ -3695,7 +3695,7 @@ fn cancellationOpenFails(raw: ?[]const u8) bool {
 }
 
 fn failSignalStageForTest(stage: []const u8) bool {
-    const requested = io_mod.getenv("FX_TEST_TERMINAL_FAIL_SIGNAL_STAGE") orelse
+    const requested = io_mod.getenv("TX_TEST_TERMINAL_FAIL_SIGNAL_STAGE") orelse
         return false;
     return std.mem.eql(u8, requested, stage);
 }
@@ -4009,7 +4009,7 @@ fn controlMain(session: *Session) void {
         session.output_thread = null;
     }
 
-    maybeDelayForTest("FX_TEST_TERMINAL_BACKEND_CLEANUP_DELAY_MS");
+    maybeDelayForTest("TX_TEST_TERMINAL_BACKEND_CLEANUP_DELAY_MS");
 
     const zio = io_mod.getIo();
     session.write_mutex.lockUncancelable(zio);
@@ -4299,9 +4299,9 @@ const TestDurableFixture = struct {
             .{ .iterate = true, .follow_symlinks = false },
         ) };
         defer root.close();
-        var fx = try io_mod.openOrCreateVerifiedPrivateDir(&root, ".fx");
-        defer fx.close();
-        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&fx, "sessions");
+        var tx = try io_mod.openOrCreateVerifiedPrivateDir(&root, ".tx");
+        defer tx.close();
+        var sessions = try io_mod.openOrCreateVerifiedPrivateDir(&tx, "sessions");
         defer sessions.close();
         var owner = try io_mod.openOrCreateVerifiedPrivateDir(
             &sessions,

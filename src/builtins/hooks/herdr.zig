@@ -1,7 +1,7 @@
 //! Best-effort lifecycle reporter for the herdr agent multiplexer.
 //!
 //! Each report uses a short-lived Unix socket. Failures and reply timeouts are
-//! ignored so the integration cannot block or terminate an fx session.
+//! ignored so the integration cannot block or terminate a tx session.
 
 const std = @import("std");
 const io_mod = @import("../../core/shared/io.zig");
@@ -15,12 +15,12 @@ pub const State = enum { idle, working, blocked };
 // herdr protocol limits custom status to 32 bytes.
 const custom_status_max = 32;
 /// Maximum wait for herdr's one-line reply.
-/// How long fx waits for herdr's reply to a request.
+/// How long tx waits for herdr's reply to a request.
 const response_wait_ms: i64 = 250;
 
 // Third-party reporters use the `custom:` source prefix.
-const source = "custom:fx";
-const agent_name = "fx";
+const source = "custom:tx";
+const agent_name = "tx";
 
 const Request = union(enum) {
     report: struct { state: State, custom_status: ?[]const u8 },
@@ -68,11 +68,11 @@ pub const Client = struct {
     last_report: LastReport = .{},
 
     pub fn shouldEnable(
-        fx_herdr: ?[]const u8,
+        tx_herdr: ?[]const u8,
         socket_path: ?[]const u8,
         pane_id: ?[]const u8,
     ) bool {
-        if (fx_herdr) |val| {
+        if (tx_herdr) |val| {
             if (std.mem.eql(u8, val, "0") or std.ascii.eqlIgnoreCase(val, "false"))
                 return false;
         }
@@ -84,11 +84,11 @@ pub const Client = struct {
     pub fn initFromEnv(self: *Client, alloc: std.mem.Allocator) void {
         const socket_path = io_mod.getenv("HERDR_SOCKET_PATH");
         const pane_id = io_mod.getenv("HERDR_PANE_ID");
-        if (!shouldEnable(io_mod.getenv("FX_HERDR"), socket_path, pane_id)) {
-            debug_trace.logf("herdr", "disabled socket={s} pane={s} fx_herdr={s}", .{
+        if (!shouldEnable(io_mod.getenv("TX_HERDR"), socket_path, pane_id)) {
+            debug_trace.logf("herdr", "disabled socket={s} pane={s} tx_herdr={s}", .{
                 socket_path orelse "(unset)",
                 pane_id orelse "(unset)",
-                io_mod.getenv("FX_HERDR") orelse "(unset)",
+                io_mod.getenv("TX_HERDR") orelse "(unset)",
             });
             return;
         }
@@ -107,7 +107,7 @@ pub const Client = struct {
 
     pub fn deinit(self: *Client) void {
         // Clear herdr's pane before freeing paths so exit does not leave a
-        // stale idle "fx" label behind.
+        // stale idle "tx" label behind.
         self.release();
         const io = io_mod.getIo();
         self.mutex.lockUncancelable(io);
@@ -148,14 +148,14 @@ pub const Client = struct {
         };
     }
 
-    /// Report fx's session id so herdr can associate the pane with a resumable
+    /// Report tx's session id so herdr can associate the pane with a resumable
     /// session. Does not affect herdr's semantic state.
     pub fn reportSession(self: *Client, session_id: []const u8) void {
         if (session_id.len == 0) return;
         self.send(.{ .session = session_id });
     }
 
-    /// Name the pane/agent so herdr lists fx even while idle. Best-effort;
+    /// Name the pane/agent so herdr lists tx even while idle. Best-effort;
     /// called once at startup after the first state report.
     pub fn announce(self: *Client) void {
         self.sendAll(&.{
@@ -164,8 +164,8 @@ pub const Client = struct {
         });
     }
 
-    /// Remove fx from the pane on exit: drop the reported agent and clear the
-    /// label/name. Without this the pane keeps showing "fx" after fx is gone.
+    /// Remove tx from the pane on exit: drop the reported agent and clear the
+    /// label/name. Without this the pane keeps showing "tx" after tx is gone.
     pub fn release(self: *Client) void {
         self.sendAll(&.{
             .{ .agent_rename = null },

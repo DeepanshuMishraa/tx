@@ -12,19 +12,19 @@ const debug_trace = @import("../shared/debug_trace.zig");
 const max_file_bytes = 1024 * 1024;
 
 /// The repo's own hook files, relative to the workspace root. Their hooks need the folder's trust, and
-/// `fx hook untrust` forgets their approvals.
-const project_hook_file = ".fx/hooks.json";
+/// `tx hook untrust` forgets their approvals.
+const project_hook_file = ".tx/hooks.json";
 const claude_project_files = [_][]const u8{ ".claude/settings.json", ".claude/settings.local.json" };
 pub const repo_hook_files = [_][]const u8{project_hook_file} ++ claude_project_files;
 
 /// Where to look. Borrowed for one call.
 pub const Paths = struct {
-    /// The user's home, or null when fx has none; then only the project file loads and nothing is trusted.
+    /// The user's home, or null when tx has none; then only the project file loads and nothing is trusted.
     home: ?[]const u8,
     workspace_root: []const u8,
 };
 
-/// What fx saw of one file, so a later check can tell whether it changed.
+/// What tx saw of one file, so a later check can tell whether it changed.
 pub const Stamp = union(enum) {
     missing,
     present: struct { size: u64, mtime: i96, ctime: i96, inode: u64 },
@@ -33,7 +33,7 @@ pub const Stamp = union(enum) {
 /// One file the snapshot depends on. Owns `path`.
 const Watched = struct { path: []u8, stamp: Stamp };
 
-/// One problem fx found while loading. Owns its strings.
+/// One problem tx found while loading. Owns its strings.
 pub const Problem = struct { path: []u8, where: []u8, message: []u8 };
 
 /// One hook source: the hooks that one file gives one layer. The profile file can be two sources, its own hooks and
@@ -59,7 +59,7 @@ pub const HookFile = struct {
     }
 };
 
-/// Everything fx read for one workspace. Owns its memory; free it with deinit.
+/// Everything tx read for one workspace. Owns its memory; free it with deinit.
 pub const Snapshot = struct {
     /// The parsed files, in run order.
     files: []hooks.config.File = &.{},
@@ -112,7 +112,7 @@ pub const Snapshot = struct {
 
     /// The hooks to run. With `trust_required`, the hooks whose source runs, and those whose approved source changed,
     /// so the check right before each start can deny for them (`Runtime` TrustGate); a hook that waits for trust is
-    /// left out. Otherwise all, as a person's `fx hook test` runs them. A refused trust file or a disabled hook runs
+    /// left out. Otherwise all, as a person's `tx hook test` runs them. A refused trust file or a disabled hook runs
     /// nothing either way.
     /// The caller frees the returned slice (not the hooks).
     pub fn runnable(self: *const Snapshot, alloc: std.mem.Allocator, trust_required: bool) std.mem.Allocator.Error![]*const hooks.config.Hook {
@@ -146,7 +146,7 @@ pub const Snapshot = struct {
     }
 };
 
-/// How fx parses a file it reads as `file_layer`. The load and the check before each run parse the same way.
+/// How tx parses a file it reads as `file_layer`. The load and the check before each run parse the same way.
 fn parseOptions(file_layer: hooks.config.Layer, workspace_root: []const u8) hooks.config.ParseOptions {
     return switch (file_layer) {
         .profile, .workspace => .{ .layer = .profile, .workspace_root = workspace_root },
@@ -234,19 +234,19 @@ pub fn load(alloc: std.mem.Allocator, paths: Paths) std.mem.Allocator.Error!Snap
             error.OutOfMemory => return error.OutOfMemory,
             error.TrustFileUnsafe => {
                 trust_refused = true;
-                try builder.problem(trust_file, "", "other users can write this file; fx runs no hook until you run chmod go-w on it");
+                try builder.problem(trust_file, "", "other users can write this file; tx runs no hook until you run chmod go-w on it");
             },
             error.TrustFileNotRegular => {
                 trust_refused = true;
-                try builder.problem(trust_file, "", "this is not a regular file; fx runs no hook until you replace it with a file");
+                try builder.problem(trust_file, "", "this is not a regular file; tx runs no hook until you replace it with a file");
             },
             error.TrustFileInvalid => {
                 trust_refused = true;
-                try builder.problem(trust_file, "", "is not a trust file fx wrote; fx runs no hook until you fix or remove it");
+                try builder.problem(trust_file, "", "is not a trust file tx wrote; tx runs no hook until you fix or remove it");
             },
             error.TrustFileUnreadable => {
                 trust_refused = true;
-                try builder.problem(trust_file, "", "could not read this file; fx runs no hook until it can");
+                try builder.problem(trust_file, "", "could not read this file; tx runs no hook until it can");
             },
         }
     }
@@ -310,7 +310,7 @@ pub fn hooksSha256Now(
     return trust.hooksSha256(parsed.hooks, layer);
 }
 
-/// What reading one hook file gave: its bytes (the caller frees them), no file, a file fx refuses with the reason,
+/// What reading one hook file gave: its bytes (the caller frees them), no file, a file tx refuses with the reason,
 /// or a read that failed.
 const ReadResult = union(enum) {
     bytes: []u8,
@@ -328,9 +328,9 @@ fn readHookFile(alloc: std.mem.Allocator, file_path: []const u8, check_mode: boo
         else => return .{ .failed = err },
     };
     if (stat.kind != .file) return .{ .refused = "is not a regular file" };
-    if (stat.size > max_file_bytes) return .{ .refused = "is larger than 1 MiB; fx ignores it" };
+    if (stat.size > max_file_bytes) return .{ .refused = "is larger than 1 MiB; tx ignores it" };
     if (check_mode and stat.permissions.toMode() & trust.group_or_other_write != 0) {
-        return .{ .refused = "other users can write this file; fx ignores it until you run chmod go-w on it" };
+        return .{ .refused = "other users can write this file; tx ignores it until you run chmod go-w on it" };
     }
     // The stat above is not enough: a file swapped for a FIFO after it can only be refused here, at once.
     var file = io_mod.openExistingReadOnlyRegularFile(std.Io.Dir.cwd(), file_path, .follow) catch |err| switch (err) {
@@ -345,8 +345,8 @@ fn readHookFile(alloc: std.mem.Allocator, file_path: []const u8, check_mode: boo
     return .{ .bytes = bytes };
 }
 
-/// A hook file's name as the person reads it: a file in the workspace by its path there, such as `.fx/hooks.json`,
-/// and any other file in full, with `~/.fx` for the default profile. Allocated with `arena`, or borrowed from
+/// A hook file's name as the person reads it: a file in the workspace by its path there, such as `.tx/hooks.json`,
+/// and any other file in full, with `~/.tx` for the default profile. Allocated with `arena`, or borrowed from
 /// `file_path`.
 pub fn shownName(arena: std.mem.Allocator, file_path: []const u8, workspace_root: []const u8) std.mem.Allocator.Error![]const u8 {
     if (file_path.len > workspace_root.len + 1 and std.mem.startsWith(u8, file_path, workspace_root) and file_path[workspace_root.len] == '/') {

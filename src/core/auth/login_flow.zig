@@ -28,11 +28,11 @@ const teams_endpoint = "https://api.vercel.com/v2/teams";
 /// OAuth transport's default response limit.
 const teams_response_max_bytes: usize = 4 * 1024 * 1024;
 /// The cap of a page's first request. The transport reserves and zeroes the
-/// whole cap for each request, and fx reads up to `max_team_pages` pages, so
+/// whole cap for each request, and tx reads up to `max_team_pages` pages, so
 /// a page asks for 1 MiB, about 52 KiB for each of its 20 teams, and asks
 /// again with `teams_response_max_bytes` only when its reply is larger.
 const teams_page_first_max_bytes: usize = 1024 * 1024;
-/// Pages of `/v2/teams` fx reads, at the default 20 teams a page.
+/// Pages of `/v2/teams` tx reads, at the default 20 teams a page.
 const max_team_pages: usize = 10;
 const poll_wait_slice_ms: u64 = 100;
 pub const poll_request_timeout_ms: i64 = 15_000;
@@ -51,7 +51,7 @@ pub const LoginError = error{
 const LogoutError = error{SessionDeleteFailed};
 
 pub const remote_revocation_warning = "Warning: signed out locally, but the remote session could not be revoked.";
-/// `remote_revocation_warning`, when the session's tokens are kept and fx
+/// `remote_revocation_warning`, when the session's tokens are kept and tx
 /// revokes them later (`pending_revocation`).
 pub const remote_revocation_retry_warning = remote_revocation_warning ++ " " ++ pending_revocation.retry_later ++ ".";
 
@@ -59,7 +59,7 @@ pub const LogoutResult = struct {
     session_deleted: bool = false,
     local_durability_failed: bool = false,
     remote_revocation_failed: bool = false,
-    /// The unconfirmed revocation's tokens are kept, and fx revokes them later.
+    /// The unconfirmed revocation's tokens are kept, and tx revokes them later.
     retry_kept: bool = false,
 };
 
@@ -69,7 +69,7 @@ pub const Team = struct {
     name: []u8,
     /// What the team list says about the login's access to the team.
     listed: team_readiness.Listed = .{},
-    /// What fx knows about the team; `checkTeams` fills it in.
+    /// What tx knows about the team; `checkTeams` fills it in.
     state: team_readiness.State = .unchecked,
 
     pub fn deinit(self: *Team, alloc: Allocator) void {
@@ -137,7 +137,7 @@ pub const TeamSelection = struct {
         errdefer alloc.free(team_slug);
         return .{
             .token = token,
-            .source = .fx_login,
+            .source = .tx_login,
             .team_id = team_id,
             .team_slug = team_slug,
         };
@@ -236,7 +236,7 @@ fn sleepUnlessCancelled(cancel_flag: *const std.atomic.Value(bool), wait_ms: u32
 
 /// Checks each team of `selection` that the list does not mark limited, up
 /// to `team_readiness.max_checked_teams`, with `max_checks_in_flight` at
-/// once, and stores what fx learned in each team's `state`. A cancel, or
+/// once, and stores what tx learned in each team's `state`. A cancel, or
 /// `team_readiness.max_check_wait_ms` without every answer, leaves the teams
 /// not yet answered `unchecked`.
 pub fn checkTeams(
@@ -346,7 +346,7 @@ fn checkOneTeam(
         .alloc = alloc,
         .checker = checker,
         // Borrowed: the token and the team outlive the check.
-        .credential = .{ .token = @constCast(session.access_token), .source = .fx_login, .team_id = team.id, .team_slug = team.slug },
+        .credential = .{ .token = @constCast(session.access_token), .source = .tx_login, .team_id = team.id, .team_slug = team.slug },
         .cancel_flag = cancel_flag,
     };
     job.run();
@@ -371,7 +371,7 @@ fn checkTeamBatch(
             .alloc = alloc,
             .checker = checker,
             // Borrowed: the token and the team outlive the batch.
-            .credential = .{ .token = @constCast(access_token), .source = .fx_login, .team_id = team.id, .team_slug = team.slug },
+            .credential = .{ .token = @constCast(access_token), .source = .tx_login, .team_id = team.id, .team_slug = team.slug },
             .cancel_flag = cancel_flag,
         };
         futures[slot] = io_mod.getIo().concurrent(TeamCheckJob.run, .{&jobs[slot]}) catch null;
@@ -394,29 +394,29 @@ fn checkTeamBatch(
     }
 }
 
-/// The warning when fx switched to a team that AI Gateway did not answer
-/// for. `http_status` 0 means fx could not reach AI Gateway. The team list
-/// and `fx teams` share it. The team's name comes from Vercel, so it is
+/// The warning when tx switched to a team that AI Gateway did not answer
+/// for. `http_status` 0 means tx could not reach AI Gateway. The team list
+/// and `tx teams` share it. The team's name comes from Vercel, so it is
 /// written terminal-safe. The caller owns the returned text.
 pub fn teamUnansweredText(alloc: Allocator, team_label: []const u8, http_status: u16) Allocator.Error![]u8 {
     if (http_status == 0) {
-        return alloc.print("fx could not reach AI Gateway to check {f}. fx switched to it; check your network connection if your next prompt fails.", .{text_utils.terminalSafe(team_label)});
+        return alloc.print("tx could not reach AI Gateway to check {f}. tx switched to it; check your network connection if your next prompt fails.", .{text_utils.terminalSafe(team_label)});
     }
-    return alloc.print("AI Gateway did not answer for {f} (HTTP {d}). fx switched to it and retries on your next prompt.", .{ text_utils.terminalSafe(team_label), http_status });
+    return alloc.print("AI Gateway did not answer for {f} (HTTP {d}). tx switched to it and retries on your next prompt.", .{ text_utils.terminalSafe(team_label), http_status });
 }
 
-/// Why fx kept the team and the provider when a team pick must also switch
-/// to AI Gateway and AI Gateway did not answer. `http_status` 0 means fx
-/// could not reach AI Gateway. The team list and `fx teams` share it. The
+/// Why tx kept the team and the provider when a team pick must also switch
+/// to AI Gateway and AI Gateway did not answer. `http_status` 0 means tx
+/// could not reach AI Gateway. The team list and `tx teams` share it. The
 /// caller owns the returned text.
 pub fn teamUnansweredSwitchText(alloc: Allocator, team_label: []const u8, http_status: u16) Allocator.Error![]u8 {
     if (http_status == 0) {
-        return alloc.print("fx could not reach AI Gateway to check {f}, so it did not switch to AI Gateway. Check your network connection or firewall. The current team and provider are unchanged.", .{text_utils.terminalSafe(team_label)});
+        return alloc.print("tx could not reach AI Gateway to check {f}, so it did not switch to AI Gateway. Check your network connection or firewall. The current team and provider are unchanged.", .{text_utils.terminalSafe(team_label)});
     }
-    return alloc.print("AI Gateway did not answer for {f} (HTTP {d}), so fx did not switch to AI Gateway. Try again in a moment. The current team and provider are unchanged.", .{ text_utils.terminalSafe(team_label), http_status });
+    return alloc.print("AI Gateway did not answer for {f} (HTTP {d}), so tx did not switch to AI Gateway. Try again in a moment. The current team and provider are unchanged.", .{ text_utils.terminalSafe(team_label), http_status });
 }
 
-/// Records each team fx cannot use as it is, with why, in the sign-in ring
+/// Records each team tx cannot use as it is, with why, in the sign-in ring
 /// for `/trace` (`tests/tla/team_readiness/TeamPick.tla` RefusalRecorded).
 /// The record names the team by its row in the list, counted from 1, and
 /// never by its id or name.
@@ -435,7 +435,7 @@ pub fn traceTeamCheck(index: usize, team: Team, tries: u8) void {
 }
 
 /// Writes one `traceTeamCheck` row to the sign-in ring and to the debug
-/// trace, so `fx teams`, which has no `/trace`, keeps it in `FX_TRACE_LOG`.
+/// trace, so `tx teams`, which has no `/trace`, keeps it in `TX_TRACE_LOG`.
 fn recordTeamCheck(comptime fmt: []const u8, args: anytype) void {
     sign_in_trace.record(.team_check, true, fmt, args);
     debug_trace.logf("auth", "team check " ++ fmt, args);
@@ -699,13 +699,13 @@ fn addTeamToDevice(alloc: Allocator, device: *oauth.DeviceAuthorization, team_id
     device.verification_uri_complete = url;
 }
 
-/// The tokens of a sign-in that fx dropped after a cancel or a failed
+/// The tokens of a sign-in that tx dropped after a cancel or a failed
 /// completion. The provider granted them, so the caller revokes them. Every
 /// field is owned.
 pub const DiscardedSignIn = struct {
     access_token: []u8,
     refresh_token: ?[]u8,
-    /// The fx login's issuer, or empty for a subscription.
+    /// The tx login's issuer, or empty for a subscription.
     issuer: []u8,
     client_id: []u8,
 
@@ -739,7 +739,7 @@ pub const DiscardedSignIn = struct {
     pub fn keptTokens(self: *const DiscardedSignIn, source: pending_revocation.Source) ?pending_revocation.Tokens {
         const refresh = self.refresh_token orelse return null;
         return switch (source) {
-            .fx_login => .{ .refresh_token = refresh, .access_token = self.access_token, .issuer = self.issuer, .client_id = self.client_id },
+            .tx_login => .{ .refresh_token = refresh, .access_token = self.access_token, .issuer = self.issuer, .client_id = self.client_id },
             .codex, .grok, .google => .{ .refresh_token = refresh },
             .mcp => null,
         };
@@ -772,7 +772,7 @@ pub const SignInRuntime = struct {
     browser_pending: bool = false,
     /// The SHA-256 of the access token the newest sign-in saved, so a request
     /// that waits for this sign-in can tell the login it saved, before its
-    /// team is chosen, from one another fx process saved. Guarded by `mutex`.
+    /// team is chosen, from one another tx process saved. Guarded by `mutex`.
     saved_token_digest: ?[std.crypto.hash.sha2.Sha256.digest_length]u8 = null,
     /// A token the poll got after a cancel (`LoginPollDeps.granted_after_cancel`).
     /// Only the worker writes it, until `cancel` joins the worker.
@@ -782,7 +782,7 @@ pub const SignInRuntime = struct {
     /// `cancel` or `pollTransition` joins the worker.
     discarded: ?DiscardedSignIn = null,
 
-    /// Starts an fx login sign-in. On native hosts the issuer discovery and
+    /// Starts a tx login sign-in. On native hosts the issuer discovery and
     /// device-code request run on the sign-in worker, so the input loop never
     /// waits on them; `snapshot().preparing` holds until the code arrives.
     pub fn start(
@@ -801,7 +801,7 @@ pub const SignInRuntime = struct {
 
     /// Starts a sign-in for one Vercel team that the current login is not
     /// signed in to, such as a team with SAML single sign-on: Vercel's
-    /// step-up sign-in. When it succeeds, fx lists and checks the teams with
+    /// step-up sign-in. When it succeeds, tx lists and checks the teams with
     /// the new login, and saves it only when `team_readiness.afterTeamSignIn`
     /// says so; else it revokes the new login and the old one stays. The
     /// completion always has the new login's teams, and has its session
@@ -955,7 +955,7 @@ pub const SignInRuntime = struct {
     }
 
     /// Keeps the tokens of the sign-in that a cancel or a failed completion
-    /// dropped, without a lease, so the next `fx login`, `fx logout`, or TUI
+    /// dropped, without a lease, so the next `tx login`, `tx logout`, or TUI
     /// start revokes them. For a caller that exits next, such as a CLI
     /// sign-in. Call it after `cancel`.
     pub fn keepDiscarded(self: *Self, alloc: Allocator, source: pending_revocation.Source) void {
@@ -1276,7 +1276,7 @@ fn prepareLogin(
     alloc: Allocator,
     transport: oauth_transport.Provider,
 ) !PreparedLogin {
-    try credentials.requireSignInStorage(.fx_login);
+    try credentials.requireSignInStorage(.tx_login);
     var client_id = oauth_session.configuredClientId() orelse return LoginError.ClientIdMissing;
     const issuer_url = try oauth_session.configuredIssuerUrl();
 
@@ -1345,7 +1345,7 @@ fn completeTeamSignIn(
     const target: ?*const Team = if (target_index) |index| &selection.teams.items[index] else null;
     selection.session = try take_login_session(alloc, issuer_url, client_id, token, target, io_mod.milliTimestamp());
     if (context.checker) |checker| {
-        // The save rests on the team itself, so fx asks about it first, by
+        // The save rests on the team itself, so tx asks about it first, by
         // itself, with every try and no list time limit: a team past the
         // list's checks is never saved unchecked.
         if (target_index) |index| try checkOneTeam(alloc, &selection, index, checker, context.cancel_flag);
@@ -1367,7 +1367,7 @@ fn completeTeamSignIn(
         // completion, and the sign-in hands it to its caller to revoke.
         if (context.cancel_flag.load(.seq_cst)) return .{ .vercel = selection };
         // A revocation that could work later is kept for the next start.
-        const kept = pending_revocation.retryable(err) and pending_revocation.keepUnleased(alloc, .fx_login, keptTokens(selection.session.?));
+        const kept = pending_revocation.retryable(err) and pending_revocation.keepUnleased(alloc, .tx_login, keptTokens(selection.session.?));
         debug_trace.logf("auth", "team sign-in login not revoked err={s} kept={}", .{ @errorName(err), kept });
         sign_in_trace.record(.team_sso, true, "outcome=revoke_failed", .{});
     };
@@ -1445,7 +1445,7 @@ pub fn runLogin(
 
     // Until the session takes the tokens, a cancel, a hang-up, or a team list
     // that fails leaves a granted login that nothing saves: keep it for the
-    // next fx login, fx logout, or start to revoke, as a stopped subscription
+    // next tx login, tx logout, or start to revoke, as a stopped subscription
     // sign-in does.
     var teams = fetchTeamsForSignIn(alloc, transport, token.access_token, prepared.metadata.issuer) catch |err| {
         keepUnsavedLogin(alloc, &token, prepared.metadata.issuer, prepared.client_id, err);
@@ -1481,15 +1481,15 @@ pub fn runLogin(
     };
 }
 
-/// Keeps a granted fx login that `runLogin` stops before it saves, unleased,
-/// so the next fx login, fx logout, or TUI start revokes it at once
+/// Keeps a granted tx login that `runLogin` stops before it saves, unleased,
+/// so the next tx login, tx logout, or TUI start revokes it at once
 /// (`pending_revocation.keepUnleased`).
 fn keepUnsavedLogin(alloc: Allocator, token: *const oauth.TokenSet, issuer: []const u8, client_id: []const u8, err: anyerror) void {
     const refresh = token.refresh_token orelse {
         debug_trace.logf("auth", "sign-in stopped before save err={s} kept=false reason=no_refresh_token", .{@errorName(err)});
         return;
     };
-    const kept = pending_revocation.keepUnleased(alloc, .fx_login, .{
+    const kept = pending_revocation.keepUnleased(alloc, .tx_login, .{
         .refresh_token = refresh,
         .access_token = token.access_token,
         .issuer = issuer,
@@ -1498,9 +1498,9 @@ fn keepUnsavedLogin(alloc: Allocator, token: *const oauth.TokenSet, issuer: []co
     debug_trace.logf("auth", "sign-in stopped before save err={s} kept={}", .{ @errorName(err), kept });
 }
 
-/// The team a new fx login starts on, so signing in again keeps the person's
+/// The team a new tx login starts on, so signing in again keeps the person's
 /// team instead of the first team of the list: the saved login's team, else
-/// the team fx kept when it retired the last login (`oauth_session.loadKeptTeam`),
+/// the team tx kept when it retired the last login (`oauth_session.loadKeptTeam`),
 /// when the new account's list has it. Null means the first team; the trace
 /// says why, without naming the team.
 fn savedLoginTeam(alloc: Allocator, teams: []const Team) ?*const Team {
@@ -1587,7 +1587,7 @@ fn take_login_session(
     return session;
 }
 
-/// `fx teams`. `checker` checks each team before the list shows, as the TUI
+/// `tx teams`. `checker` checks each team before the list shows, as the TUI
 /// does; null skips the checks. The caller sets `cancel_flag` to stop the
 /// team list and the checks, such as when the terminal hangs up; `runTeams`
 /// then returns `error.Cancelled` before it sends another request. A refresh
@@ -1613,7 +1613,7 @@ pub fn runTeams(
     switch (team_readiness.pickPlan(selected.state)) {
         // The CLI has no team sign-in; the TUI's /login does it.
         .sign_in_to_team => return error.TeamNeedsSignIn,
-        // fx knows the answer, so it sends no request.
+        // tx knows the answer, so it sends no request.
         .show_refusal => return error.TeamValidationFailed,
         .switch_now, .switch_with_warning, .check_first => {},
     }
@@ -1624,7 +1624,7 @@ pub fn runTeams(
     try writeStdout(line);
 }
 
-/// The line `fx teams` prints for the team it switched to. The name and
+/// The line `tx teams` prints for the team it switched to. The name and
 /// slug come from Vercel. The caller owns the returned text.
 fn selectedTeamText(alloc: Allocator, team: Team) Allocator.Error![]u8 {
     return alloc.print("Selected Vercel team: {f} ({f}).\n", .{ text_utils.terminalSafe(team.name), text_utils.terminalSafe(team.slug) });
@@ -1641,7 +1641,7 @@ pub fn loadTeamSelection(
         var loaded = (try mutation.load(alloc)) orelse return LoginError.NoSession;
         errdefer loaded.deinit(alloc);
         if (loaded.expired(io_mod.milliTimestamp())) {
-            try credentials.refreshFxSession(alloc, transport, &mutation, &loaded);
+            try credentials.refreshTxSession(alloc, transport, &mutation, &loaded);
         }
         break :blk loaded;
     };
@@ -1677,28 +1677,28 @@ pub fn logout(
         revokeLoggedOutSession(alloc, transport, session) catch |err| {
             result.remote_revocation_failed = true;
             result.retry_kept = local.kept != null and pending_revocation.retryable(err);
-            if (local.kept != null and !result.retry_kept) pending_revocation.forget(alloc, .fx_login, session.refresh_token);
+            if (local.kept != null and !result.retry_kept) pending_revocation.forget(alloc, .tx_login, session.refresh_token);
             return result;
         };
-        if (local.kept != null) pending_revocation.forget(alloc, .fx_login, session.refresh_token);
+        if (local.kept != null) pending_revocation.forget(alloc, .tx_login, session.refresh_token);
     }
     return result;
 }
 
-/// The outcome of deleting the saved fx login session, with the deleted
+/// The outcome of deleting the saved tx login session, with the deleted
 /// session kept so its tokens can still be revoked.
 pub const LocalLogout = struct {
     result: LogoutResult = .{},
     /// Owned by the caller when set; release it with `Session.deinit` using
     /// the allocator passed to `logoutLocally`.
     session: ?oauth_session.Session = null,
-    /// The lease this fx holds on `session`'s tokens, kept to revoke later
+    /// The lease this tx holds on `session`'s tokens, kept to revoke later
     /// (`pending_revocation`), while it sends the revocation; null when they
     /// were not kept. Forget them once the revocation is confirmed.
     kept: ?pending_revocation.Lease = null,
 };
 
-/// Deletes the saved fx login session without contacting the issuer. Revoke
+/// Deletes the saved tx login session without contacting the issuer. Revoke
 /// the returned session with `revokeLoggedOutSession`, then release it.
 pub fn logoutLocally(alloc: Allocator) LogoutError!LocalLogout {
     var session: ?oauth_session.Session = null;
@@ -1718,11 +1718,11 @@ pub fn logoutLocally(alloc: Allocator) LogoutError!LocalLogout {
         };
         // Kept before the login is deleted, so a revocation that never
         // completes still leaves the tokens for a later retry.
-        if (session) |loaded| kept = pending_revocation.keep(alloc, .fx_login, keptTokens(loaded));
+        if (session) |loaded| kept = pending_revocation.keep(alloc, .tx_login, keptTokens(loaded));
         const deleted = mutation.delete(alloc) catch oauth_session.DeleteResult{
             .local_cleanup_failed = true,
         };
-        // Signing out forgets the team fx kept for the next sign-in.
+        // Signing out forgets the team tx kept for the next sign-in.
         if (mutation.forgetTeam()) |forgotten| {
             if (forgotten) debug_trace.logf("auth", "kept team forgotten reason=logout", .{});
         } else |err| {
@@ -1732,7 +1732,7 @@ pub fn logoutLocally(alloc: Allocator) LogoutError!LocalLogout {
     };
     if (kept != null and !delete_result.session_deleted) {
         // The login is still saved, so its tokens must not be revoked later.
-        pending_revocation.forget(alloc, .fx_login, session.?.refresh_token);
+        pending_revocation.forget(alloc, .tx_login, session.?.refresh_token);
         kept = null;
     }
     return .{
@@ -1755,14 +1755,14 @@ fn keptTokens(session: oauth_session.Session) pending_revocation.Tokens {
     };
 }
 
-/// Revokes the fx login sign-outs that earlier logouts kept because the
+/// Revokes the tx login sign-outs that earlier logouts kept because the
 /// issuer did not confirm them (`pending_revocation.retry`).
 pub fn retryKeptSignOuts(
     alloc: Allocator,
     transport: oauth_transport.Provider,
     before_revocation: ?oauth.BeforeRevocation,
 ) pending_revocation.RetryOutcome {
-    return pending_revocation.retry(alloc, .fx_login, .{ .context = &transport, .run = revokeKept }, before_revocation);
+    return pending_revocation.retry(alloc, .tx_login, .{ .context = &transport, .run = revokeKept }, before_revocation);
 }
 
 fn revokeKept(context: *const anyopaque, alloc: Allocator, tokens: pending_revocation.Tokens) anyerror!void {
@@ -2000,7 +2000,7 @@ fn waitBetweenPolls(
     if (pollCancelled(deps)) return error.Cancelled;
 }
 
-/// Ends a login wait when the terminal hung up, so fx exits 129 quietly
+/// Ends a login wait when the terminal hung up, so tx exits 129 quietly
 /// (`tests/tla/cli_hangup/CliHangup.tla` `GoneIsQuiet`). A login passes `null`
 /// for stdin while its own stdin reader still reads it, since that reader sees
 /// the hang-up itself, and passes stdin once that reader has closed.
@@ -2039,7 +2039,7 @@ const BrowserOpenPrompt = struct {
         const stdin_is_tty = try stdin.isTty(io_mod.getIo());
         return .{
             .url = url,
-            .enabled = browserOpenEnabled(io_mod.getenv("FX_NO_OPEN_BROWSER") != null, stdin_is_tty, host.current()),
+            .enabled = browserOpenEnabled(io_mod.getenv("TX_NO_OPEN_BROWSER") != null, stdin_is_tty, host.current()),
         };
     }
 
@@ -2169,7 +2169,7 @@ fn fetchTeamsForSignIn(
 
 /// Lists the account's teams through `transport`, which bounds each request
 /// with a deadline and the caller's cancel flag. `/v2/teams` returns a page
-/// at a time; fx follows `pagination.next` up to `max_team_pages` pages, so
+/// at a time; tx follows `pagination.next` up to `max_team_pages` pages, so
 /// a saved team on a later page is still listed.
 fn fetchTeams(
     alloc: Allocator,
@@ -2259,7 +2259,7 @@ fn parseTeamsPage(alloc: Allocator, bytes: []const u8, teams: *std.ArrayList(Tea
         const id = entry.object.get("id") orelse continue;
         const slug = entry.object.get("slug") orelse continue;
         if (id != .string or slug != .string) continue;
-        // fx sends the id or the slug as the team and saves the slug, so a
+        // tx sends the id or the slug as the team and saves the slug, so a
         // team whose id or slug it could not send is left out.
         if (!types.validGatewayTeam(id.string) or !types.validGatewayTeam(slug.string)) {
             debug_trace.logf("auth", "team list entry skipped reason=invalid_team_id_or_slug", .{});
@@ -2426,7 +2426,7 @@ fn canUseInteractiveTeamPicker() bool {
 /// Writes `heading`, then `rows` as a numbered list, and returns the row the
 /// person picks with the arrow keys and Enter, or by its number. Returns null
 /// on Ctrl+C, Ctrl+D, or Esc, and `error.NotATerminal` when stdin or stdout is
-/// not a terminal. The team and provider pickers of `fx login` share it.
+/// not a terminal. The team and provider pickers of `tx login` share it.
 pub fn pickRow(alloc: Allocator, heading: []const u8, rows: []const []const u8, default_index: usize) !?usize {
     if (rows.len == 0) return null;
     var raw = try TeamPickerRawMode.enable();

@@ -170,7 +170,7 @@ pub fn Runtime(comptime App: type) type {
             model: ?[]const u8 = null,
             effort: ?types.ReasoningEffort = null,
             /// `model` or `effort` came from the launch profile rather than
-            /// `--model`, `--effort`, or `FX_MODEL`. The first instance starts
+            /// `--model`, `--effort`, or `TX_MODEL`. The first instance starts
             /// with them, but later instances don't inherit them as the
             /// process's choice, so `/launch <profile>` applies its own.
             model_from_profile: bool = false,
@@ -346,7 +346,7 @@ pub fn Runtime(comptime App: type) type {
             startup.credential = resolution.credential;
             startup.credential_load_failure = resolution.failure;
             startup.stored_key_status = resolution.stored_key_status;
-            startup.fx_login_status = resolution.fx_login_status;
+            startup.tx_login_status = resolution.tx_login_status;
             return false;
         }
 
@@ -444,7 +444,7 @@ pub fn Runtime(comptime App: type) type {
                 else
                     .local,
                 .resize_handler = resize_handler,
-                .fx_version = App.app_version,
+                .tx_version = App.app_version,
                 .provider_override = launch_overrides.provider,
                 .model_override = launch_overrides.model,
             });
@@ -475,7 +475,7 @@ pub fn Runtime(comptime App: type) type {
             }
             app.auth.recordStartupStatus(
                 startup.stored_key_status,
-                startup.fx_login_status,
+                startup.tx_login_status,
                 startup.credential_load_failure,
                 startup.credential_onboarding_skipped,
             );
@@ -507,7 +507,7 @@ pub fn Runtime(comptime App: type) type {
                 }
             }
             if (comptime @hasField(App, "terminal_input_runtime") and @hasField(App, "terminal")) {
-                // Own theme protocol bytes even under FX_THEME; probing stays gated.
+                // Own theme protocol bytes even under TX_THEME; probing stays gated.
                 app.terminal_input_runtime.terminal_theme_monitor.start();
                 if (startup.theme_monitor_enabled) {
                     app.terminal.enableThemeNotifications() catch |err| {
@@ -649,7 +649,7 @@ pub fn Runtime(comptime App: type) type {
             }
             if (comptime @hasDecl(App, "setNotificationPreferences")) {
                 const t3_mode = if (comptime @hasField(App, "t3_session") and !host_target.is_wasm)
-                    @import("t3_app_runtime.zig").enabled(shared_io.getenv("FX_T3_URL"))
+                    @import("t3_app_runtime.zig").enabled(shared_io.getenv("TX_T3_URL"))
                 else
                     false;
                 const sound_default = t3_mode or @import("../notifications/sound.zig").default_enabled;
@@ -821,7 +821,7 @@ const TestCapture = struct {
     startup_min_body_rows: u16 = 0,
     default_model: []const u8 = "",
     default_agent_step_limit: usize = 0,
-    fx_version: []const u8 = "",
+    tx_version: []const u8 = "",
     configured_model: [64]u8 = undefined,
     configured_model_len: usize = 0,
     configured_model_source: config_runtime.ModelSource = .compiled_default,

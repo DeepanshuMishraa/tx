@@ -1,4 +1,4 @@
-//! Decides the Rex session label for a chat title, and whether fx may set it.
+//! Decides the Rex session label for a chat title, and whether tx may set it.
 //! No I/O, no clock, no allocation: the caller reads Rex and carries out the
 //! decision.
 
@@ -11,11 +11,11 @@ pub const max_label_chars = 128;
 pub const max_label_bytes = max_label_chars * 4;
 
 pub const Decision = enum {
-    /// The label is Rex's own or the one fx last applied, and differs.
+    /// The label is Rex's own or the one tx last applied, and differs.
     rename,
     /// The session already has the label.
     already_named,
-    /// A person or another program named the session. fx leaves it alone.
+    /// A person or another program named the session. tx leaves it alone.
     named_by_someone_else,
 };
 
@@ -34,7 +34,7 @@ fn isLowercaseWord(text: []const u8) bool {
     return true;
 }
 
-/// The label fx asks Rex for: `title` without control characters or broken
+/// The label tx asks Rex for: `title` without control characters or broken
 /// UTF-8, trimmed of spaces at both ends, and cut at a whole character after
 /// `max_label_chars` characters. Null when nothing is left. The result points
 /// into `out`.
@@ -82,8 +82,8 @@ fn classify(sequence: []const u8) Kind {
     return .text;
 }
 
-/// Whether fx renames a session that has `current` to `wanted`. fx renames
-/// only a session that still has Rex's made-up label, or the label fx itself
+/// Whether tx renames a session that has `current` to `wanted`. tx renames
+/// only a session that still has Rex's made-up label, or the label tx itself
 /// last set (`last_applied`), so a name that a person gave stays.
 pub fn decide(current: []const u8, wanted: []const u8, last_applied: ?[]const u8) Decision {
     if (std.mem.eql(u8, current, wanted)) return .already_named;

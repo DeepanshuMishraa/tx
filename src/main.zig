@@ -11,7 +11,7 @@ const env_settings = @import("core/config/env_settings.zig");
 const pgso_inflate = @import("core/shared/pgso_inflate.zig");
 
 comptime {
-    if (!build_options.libfx) {
+    if (!build_options.libtx) {
         _ = &pgso_inflate.__pgso_inflate_once;
     }
 }
@@ -38,7 +38,7 @@ pub const debug = struct {
 const app_lifecycle = @import("core/app/app_lifecycle.zig");
 const provider_runtime = @import("core/app/provider_runtime.zig");
 const auth_runtime = @import("core/auth/auth_runtime.zig");
-const command_auth = if (build_options.libfx) struct {} else @import("core/auth/command_auth.zig");
+const command_auth = if (build_options.libtx) struct {} else @import("core/auth/command_auth.zig");
 const api_key_validator = @import("core/auth/api_key_validator.zig");
 const oauth_transport = @import("core/auth/oauth_transport.zig");
 const js_host_auth = @import("core/auth/js_host_auth.zig");
@@ -121,7 +121,7 @@ const app_mcp_runtime = @import("core/app/app_mcp_runtime.zig");
 const app_hook_job_runtime = @import("core/app/app_hook_job_runtime.zig");
 const app_folder_trust_runtime = @import("core/app/app_folder_trust_runtime.zig");
 const app_hook_gate_runtime = @import("core/app/app_hook_gate_runtime.zig");
-const app_mods_runtime = if (build_options.libfx) struct {} else @import("core/app/app_mods_runtime.zig");
+const app_mods_runtime = if (build_options.libtx) struct {} else @import("core/app/app_mods_runtime.zig");
 const skill_commands = @import("core/skills/skill_commands.zig");
 const skill_runtime = @import("core/skills/skill_runtime.zig");
 const cli_surface = @import("core/cli/cli_surface.zig");
@@ -424,7 +424,7 @@ const App = struct {
     const WorkspaceAppRuntime = app_workspace_runtime.Runtime(Self);
     const TerminalClipboardAppRuntime = terminal_clipboard_runtime.Runtime(Self);
 
-    /// Ctrl+V and `/paste` call this where fx cannot read the clipboard itself.
+    /// Ctrl+V and `/paste` call this where tx cannot read the clipboard itself.
     pub fn requestTerminalClipboardImage(self: *Self) !void {
         if (comptime host_target.is_wasm) {
             return;
@@ -580,7 +580,7 @@ const App = struct {
         return ui_program_resume.keptToken();
     }
 
-    /// The name the terminal runs to resume: the bare name fx was started with,
+    /// The name the terminal runs to resume: the bare name tx was started with,
     /// else the path of this binary written into `buffer`.
     pub fn programResumeExecutable(buffer: []u8) ?[]const u8 {
         if (ui_program_resume.programName()) |name| return name;
@@ -644,7 +644,7 @@ const App = struct {
     agent_step_limit: usize = default_max_agent_steps,
     web_fetch_runtime: web_fetch_runtime.Runtime = web_fetch_runtime.Runtime.init(.{}),
     web_search_runtime: web_search_runtime.Runtime = web_search_runtime.Runtime.init(.{
-        .provider = if (host_profile.web_search) builtin_providers.native.gateway.fx_search else null,
+        .provider = if (host_profile.web_search) builtin_providers.native.gateway.tx_search else null,
     }),
     web_search_models_path: []const u8 = builtin_gateway.models_path,
     lifecycle_runtime: hooks.Runtime = hooks.Runtime.init(std.heap.c_allocator),
@@ -740,7 +740,7 @@ const App = struct {
     hook_job: app_hook_job_runtime.State = .{},
     /// A setting change waiting for its ConfigChange hooks (app_hook_gate_runtime.zig).
     hook_gate: app_hook_gate_runtime.State = .{},
-    mods: if (build_options.libfx) struct {} else app_mods_runtime.State = .{},
+    mods: if (build_options.libtx) struct {} else app_mods_runtime.State = .{},
     theme_source: @import("core/themes/themes.zig").Source = .{},
     /// Every theme `/theme` and live mode flips applied, kept until exit
     /// (app_render_runtime.zig `redrawInTheme`).
@@ -842,7 +842,7 @@ const App = struct {
             launch.requested_resume = null;
         }
         errdefer if (app.requested_resume) |*target| target.deinit(alloc);
-        // The `fx "<prompt>"` prompt is the first instance's.
+        // The `tx "<prompt>"` prompt is the first instance's.
         app.main_agent.submission.launch_prompt = launch.initial_prompt;
         launch.initial_prompt = null;
         errdefer if (app.main_agent.submission.launch_prompt) |prompt| alloc.free(prompt);
@@ -947,8 +947,8 @@ const App = struct {
                 SessionAppRuntime.queueInterruptedTurnHint(&app);
             }
         }
-        // Tx never updates itself: FX's release channel ships FX, and
-        // installing it would replace Tx with FX.
+        // Tx never updates itself: the inherited release channel ships
+        // upstream builds, and installing one would replace Tx.
         app.auto_upgrade_enabled = false;
         try HostConfigAppRuntime.restore(&app, &app.main_agent, builtin_modes.registry);
         SessionAppRuntime.syncTerminalTitle(&app, &app.main_agent);
@@ -1156,7 +1156,7 @@ const App = struct {
         return self.t3Stream().active or AgentsAppRuntime.screenWorkGoing(self);
     }
 
-    /// Logs the queued work fx drops as it exits for an upgrade's restart.
+    /// Logs the queued work tx drops as it exits for an upgrade's restart.
     pub fn logHeldWorkForRestart(self: *App) void {
         AgentsAppRuntime.logHeldWork(self);
     }
@@ -1302,7 +1302,7 @@ const App = struct {
         self.auth.deinit(self.alloc);
         shutdown_trace.mark("credentials_saved");
         self.mcp.deinitForProcessExit();
-        if (comptime !build_options.libfx) {
+        if (comptime !build_options.libtx) {
             self.mods.deinit();
             self.theme_source.deinit(self.alloc);
         }
@@ -1318,7 +1318,7 @@ const App = struct {
         self.hook_job.deinit();
         shutdown_trace.mark("hook_job_joined");
         self.folder_trust.deinit();
-        if (comptime !build_options.libfx) command_auth.shutdown();
+        if (comptime !build_options.libtx) command_auth.shutdown();
         shutdown_trace.mark("complete");
         if (was_interactive) app_lifecycle.writeLastShutdownReport(self.alloc, &shutdown_trace);
         return .{ .handoff = resume_handoff, .failure = shutdown_failure };
@@ -1422,7 +1422,7 @@ const App = struct {
         shutdown_trace.mark("hook_job_joined");
         self.folder_trust.deinit();
         self.mcp.deinit();
-        if (comptime !build_options.libfx) {
+        if (comptime !build_options.libtx) {
             self.mods.deinit();
             self.theme_source.deinit(self.alloc);
         }
@@ -1449,7 +1449,7 @@ const App = struct {
         if (was_interactive) app_lifecycle.writeLastShutdownReport(self.alloc, &shutdown_trace);
     }
 
-    /// Ends fx as a closed window while any agent's turn runs: main's,
+    /// Ends tx as a closed window while any agent's turn runs: main's,
     /// another instance's, or a subagent's (`app_lifecycle.closeOnHangup`);
     /// returns when no turn is running.
     pub fn closeOnHangup(self: *App) void {
@@ -1482,7 +1482,7 @@ const App = struct {
 
     pub fn suspendToJobControl(self: *App) !void {
         try self.flushBeforeBlockingExternalWork();
-        // Suspending clears fx's terminal title and status records; report
+        // Suspending clears tx's terminal title and status records; report
         // them again on resume.
         self.terminalTitle().clear();
         defer SessionAppRuntime.syncTerminalTitle(self, agents.screenAgentOf(self));
@@ -1491,7 +1491,7 @@ const App = struct {
         defer AgentsAppRuntime.invalidateSubagentStatus(self);
         try SessionAppRuntime.suspendToJobControl(self, footer_rows);
         // The suspend restore turned theme notifications off, and the theme
-        // may have changed while fx was stopped.
+        // may have changed while tx was stopped.
         self.terminal_input_runtime.terminal_theme_monitor.requestRearm();
     }
 
@@ -1573,7 +1573,7 @@ const App = struct {
 
     pub fn run(self: *App) !void {
         const callbacks = RenderAppRuntime.eventLoopCallbacks(self);
-        // A command's `fx mcp call` asks the loop to build its context, so it
+        // A command's `tx mcp call` asks the loop to build its context, so it
         // wakes the loop instead of waiting for its idle poll.
         agents.setMcpCallWake(shell_runtime.wakeLoop);
         while (true) {
@@ -1940,7 +1940,7 @@ const App = struct {
         SessionAppRuntime.startPendingResume(self, agent);
     }
 
-    /// Queues the turn that continues one a previous fx process stopped: one
+    /// Queues the turn that continues one a previous tx process stopped: one
     /// that yielded between steps for an upgrade's restart, or one a crash or
     /// a close stopped. It goes on from `checkpoint` as the same turn; the
     /// model reads the resume notice in the checkpoint's steering, if the stop
@@ -2324,14 +2324,14 @@ const App = struct {
     }
 
     /// Before a `/mcp` command runs: what changed outside this session is
-    /// loaded first, so `/mcp login NAME` finds a server `fx mcp add` added
+    /// loaded first, so `/mcp login NAME` finds a server `tx mcp add` added
     /// in a shell.
     pub fn runMcpVerbs(self: *App, rest: []const u8) !void {
         _ = self.refreshMcpHostFromFiles(self.screenAgent());
         try self.mcp.runVerbs(io_mod.homeDir() orelse "", self.workspace_root, rest);
     }
 
-    /// From any thread: a warning for the notice row, such as a question fx declined.
+    /// From any thread: a warning for the notice row, such as a question tx declined.
     pub fn addMcpHostNotice(self: *App, text: []const u8) void {
         self.mcp.addHostWarning(text);
     }
@@ -2345,22 +2345,22 @@ const App = struct {
     }
 
     pub fn runModVerbs(self: *App, rest: []const u8) !void {
-        if (comptime build_options.libfx or !host_profile.mods) return;
+        if (comptime build_options.libtx or !host_profile.mods) return;
         try self.mods.runVerbs(io_mod.homeDir() orelse "", rest);
     }
 
-    pub fn takeModNotices(self: *App) if (build_options.libfx) []struct { text: []u8, warning: bool } else []app_mods_runtime.ModNotice {
-        if (comptime build_options.libfx or !host_profile.mods) return &.{};
+    pub fn takeModNotices(self: *App) if (build_options.libtx) []struct { text: []u8, warning: bool } else []app_mods_runtime.ModNotice {
+        if (comptime build_options.libtx or !host_profile.mods) return &.{};
         return self.mods.takeNotices();
     }
 
     pub fn takeModSkillsRefresh(self: *App) bool {
-        if (comptime build_options.libfx or !host_profile.mods) return false;
+        if (comptime build_options.libtx or !host_profile.mods) return false;
         return self.mods.takeSkillsRefresh();
     }
 
     pub fn takeModMcpReload(self: *App) bool {
-        if (comptime build_options.libfx or !host_profile.mods) return false;
+        if (comptime build_options.libtx or !host_profile.mods) return false;
         return self.mods.takeMcpReload();
     }
 
@@ -2431,8 +2431,8 @@ const App = struct {
     }
 
     /// Before `agent`'s prompt: loads the MCP config again when it changed
-    /// outside this session, such as through `fx mcp add` in a shell or
-    /// another fx. Every agent uses the same servers, so a running or queued
+    /// outside this session, such as through `tx mcp add` in a shell or
+    /// another tx. Every agent uses the same servers, so a running or queued
     /// turn of any of them keeps the servers it has; the next prompt after
     /// it picks the change up. True when it loaded.
     pub fn refreshMcpHostForPrompt(self: *App, agent: *agents.Agent) bool {
@@ -2462,7 +2462,7 @@ const App = struct {
         return self.effectiveToolSet(agent);
     }
 
-    /// fx's tools before any agent profile narrows them: what a profile that
+    /// tx's tools before any agent profile narrows them: what a profile that
     /// sets tools chooses from.
     pub fn baseToolSet(self: *const App) tool_set_contract.ToolSet {
         if (comptime host_profile.tools) return builtin_tools.advertisement_set;
@@ -3780,7 +3780,7 @@ const App = struct {
         // file, pins included.
         if (!self.sessionPickerOpenHoldsTheme()) app_theme_runtime.Runtime(App).collect(self, now_ms);
 
-        // A configured light|dark pin (FX_THEME or the settings "theme" key)
+        // A configured light|dark pin (TX_THEME or the settings "theme" key)
         // locks the variant; keep owning protocol bytes (monitor started) but
         // never query or apply live theme updates. Custom theme files stay
         // live: updates re-resolve the theme pair.
@@ -4004,7 +4004,7 @@ const App = struct {
         if (try app_commands.Handlers(App).collectInfoPanelFacts(self)) {
             RenderAppRuntime.requestActiveSurfaceFrame(self, .footer);
         }
-        if (comptime !build_options.libfx) try app_commands.Handlers(App).collectModFacts(self);
+        if (comptime !build_options.libtx) try app_commands.Handlers(App).collectModFacts(self);
         try app_commands.Handlers(App).collectMcpHostFacts(self, self.screenAgent());
         try app_commands.Handlers(App).collectHookVerbFacts(self);
         try app_commands.Handlers(App).collectFolderTrustFacts(self);
@@ -4313,7 +4313,7 @@ const App = struct {
         return ProfileAppRuntime.profileMode(agent, "instance", parent);
     }
 
-    /// The footer's agent indicator, such as "fx 2/3 ↓".
+    /// The footer's agent indicator, such as "tx 2/3 ↓".
     pub fn footerAgentLabel(self: *App) []const u8 {
         return AgentsAppRuntime.footerIndicator(self);
     }
@@ -4616,7 +4616,7 @@ const App = struct {
                 std.debug.assert(routed);
                 return;
             },
-            .fx_input => {},
+            .tx_input => {},
         }
 
         if (self.terminal_input_runtime.terminal_theme_monitor.enabled) {
@@ -4688,7 +4688,7 @@ pub fn runWasmTerminal(init: std.process.Init) !void {
 }
 
 pub fn main(c_argc: c_int, c_argv: [*][*:0]c_char, c_envp: [*:null]?[*:0]c_char) callconv(.c) c_int {
-    // fx exports its own C main, so Zig's start code does not set up the signal stack or the segfault handler.
+    // tx exports its own C main, so Zig's start code does not set up the signal stack or the segfault handler.
     std.Thread.maybeAttachSignalStack();
     std.debug.maybeEnableSegfaultHandler();
     io_mod.reserveClosedStandardStreams();
@@ -4704,8 +4704,8 @@ fn mainC(c_argc: c_int, c_argv: [*][*:0]c_char, c_envp: [*:null]?[*:0]c_char) !v
     const raw_env: RawEnviron = @ptrCast(c_envp);
     // The built-in remote runner comes first (spec L4): no settings, update check, sessions, MCP or terminal setup.
     if (isBuiltinRunnerInvocation(raw_args)) runBuiltinRunner(raw_args, raw_env);
-    // Before any mode runs, since terminal helpers write under fx's folder too.
-    try useFxHomeFromEnv(raw_env);
+    // Before any mode runs, since terminal helpers write under tx's folder too.
+    try useTxHomeFromEnv(raw_env);
 
     if (rexPluginActionRaw(raw_args)) |action| {
         io_mod.setRawEnviron(raw_env);
@@ -4798,30 +4798,30 @@ fn mainC(c_argc: c_int, c_argv: [*][*:0]c_char, c_envp: [*:null]?[*:0]c_char) !v
     try runNonBenchmark(raw_args, raw_env, cli_args);
 }
 
-/// `FX_HOME` replaces `~/.fx` for the whole process. A bad value stops
-/// fx before it reads or writes anything there.
-fn useFxHomeFromEnv(raw_env: RawEnviron) !void {
-    const value = rawEnvValue(raw_env, "FX_HOME") orelse return;
-    profile_paths.useFxHome(value, rawEnvValue(raw_env, "HOME")) catch |err| {
+/// `TX_HOME` replaces `~/.tx` for the whole process. A bad value stops
+/// tx before it reads or writes anything there.
+fn useTxHomeFromEnv(raw_env: RawEnviron) !void {
+    const value = rawEnvValue(raw_env, "TX_HOME") orelse return;
+    profile_paths.useTxHome(value, rawEnvValue(raw_env, "HOME")) catch |err| {
         try writeStderrFast(switch (err) {
-            error.FxHomeNotAbsolute => "fx: FX_HOME must be an absolute path\n",
-            error.FxHomeIsRoot => "fx: FX_HOME can't be the root folder\n",
-            error.FxHomeIsHome => "fx: FX_HOME can't be your home folder; fx keeps its folder private\n",
+            error.TxHomeNotAbsolute => "tx: TX_HOME must be an absolute path\n",
+            error.TxHomeIsRoot => "tx: TX_HOME can't be the root folder\n",
+            error.TxHomeIsHome => "tx: TX_HOME can't be your home folder; tx keeps its folder private\n",
         });
         exitFast(1);
     };
     if (namesNonFolderRaw(value)) {
-        try writeStderrFast("fx: FX_HOME must name a folder, but it or a folder above it is a file\n");
+        try writeStderrFast("tx: TX_HOME must name a folder, but it or a folder above it is a file\n");
         exitFast(1);
     }
-    // fx creates its own folder on first use, but opens the folder that holds
+    // tx creates its own folder on first use, but opens the folder that holds
     // it directly, so that one has to exist.
-    if (profile_paths.fxHomeParent()) |parent| createFolderPathRaw(parent);
+    if (profile_paths.txHomeParent()) |parent| createFolderPathRaw(parent);
 }
 
 /// Whether `path` is a file, or a path through one, rather than a folder or
 /// nothing yet. Asking for `path/` makes the system resolve it as a folder.
-/// This runs before fx's I/O is set up, so it calls libc.
+/// This runs before tx's I/O is set up, so it calls libc.
 fn namesNonFolderRaw(path: []const u8) bool {
     var buffer: [std.Io.Dir.max_path_bytes + 2]u8 = undefined;
     const trimmed = std.mem.trimEnd(u8, path, "/");
@@ -4834,8 +4834,8 @@ fn namesNonFolderRaw(path: []const u8) bool {
 }
 
 /// Creates `path` and every folder above it that is missing. This runs before
-/// fx's I/O is set up, so it calls libc; a folder that already exists, or
-/// one fx can't create, is left for the first use to report.
+/// tx's I/O is set up, so it calls libc; a folder that already exists, or
+/// one tx can't create, is left for the first use to report.
 fn createFolderPathRaw(path: []const u8) void {
     var buffer: [std.Io.Dir.max_path_bytes + 1]u8 = undefined;
     if (path.len == 0 or path.len >= buffer.len) return;
@@ -4899,8 +4899,8 @@ fn runNonBenchmark(raw_args: []const [*:0]const u8, raw_env: RawEnviron, cli_arg
     io_mod.setRawEnviron(raw_env);
 
     const alloc = processAllocator();
-    const auth_mode = credentials.parseAuthMode(rawEnvValue(raw_env, "FX_AUTH_MODE")) catch {
-        try writeStderrFast("fx: FX_AUTH_MODE must be local or host-managed\n");
+    const auth_mode = credentials.parseAuthMode(rawEnvValue(raw_env, "TX_AUTH_MODE")) catch {
+        try writeStderrFast("tx: TX_AUTH_MODE must be local or host-managed\n");
         exitFast(1);
     };
     const cfg = if (cli_args.len == 0)
@@ -4923,8 +4923,8 @@ fn runNonBenchmark(raw_args: []const [*:0]const u8, raw_env: RawEnviron, cli_arg
     const before = try app_entry_runtime.runBeforeInteractive(alloc, cli_args, cfg);
     switch (before) {
         .interactive => |launch| {
-            if (t3_app_runtime.enabled(rawEnvValue(raw_env, "FX_T3_URL")) and (launch.requested_resume != null or launch.initial_prompt != null)) {
-                try writeStderrFast("fx: Open FX and select a T3 thread before sending a prompt.\n");
+            if (t3_app_runtime.enabled(rawEnvValue(raw_env, "TX_T3_URL")) and (launch.requested_resume != null or launch.initial_prompt != null)) {
+                try writeStderrFast("tx: Open Tx and select a T3 thread before sending a prompt.\n");
                 exitFast(2);
             }
             const env_block = environBlockFromRaw(raw_env);
@@ -4939,7 +4939,7 @@ fn runNonBenchmark(raw_args: []const [*:0]const u8, raw_env: RawEnviron, cli_arg
             // or a disk scan, so end the process here. The app is declared in
             // this scope because those threads still reference it.
             var app: App = undefined;
-            const interactive_auth_mode = if (t3_app_runtime.enabled(rawEnvValue(raw_env, "FX_T3_URL"))) .host_managed else auth_mode;
+            const interactive_auth_mode = if (t3_app_runtime.enabled(rawEnvValue(raw_env, "TX_T3_URL"))) .host_managed else auth_mode;
             const outcome = app_entry_runtime.runInteractive(App, &app, alloc, &owned_launch, interactive_auth_mode) catch exitFast(1);
             exitFast(switch (outcome) {
                 .returned => 0,
@@ -4947,11 +4947,11 @@ fn runNonBenchmark(raw_args: []const [*:0]const u8, raw_env: RawEnviron, cli_arg
             });
         },
         .returned => {
-            if (comptime !build_options.libfx) command_auth.shutdown();
+            if (comptime !build_options.libtx) command_auth.shutdown();
             exitFast(0);
         },
         .exit => |code| {
-            if (comptime !build_options.libfx) command_auth.shutdown();
+            if (comptime !build_options.libtx) command_auth.shutdown();
             exitFast(code);
         },
     }
@@ -4967,8 +4967,8 @@ fn argsFromRaw(raw_args: []const [*:0]const u8) std.process.Args {
     return .{ .vector = raw_args };
 }
 
-/// Options for every process Io. fx starts its own tasks with `io.concurrent`,
-/// and they count against the capacity that limits `io.async`. Once fx holds
+/// Options for every process Io. tx starts its own tasks with `io.concurrent`,
+/// and they count against the capacity that limits `io.async`. Once tx holds
 /// that many tasks, std runs each `io.async` call inline, so
 /// `HostName.connect` tries a host's addresses one at a time and waits on an
 /// unreachable address instead of returning the reachable one.
@@ -4992,9 +4992,9 @@ fn shouldRunBenchmarkNoArgRaw(raw_args: []const [*:0]const u8, raw_env: RawEnvir
 
 fn benchmarkEnvPresent(raw_env: RawEnviron) bool {
     if (comptime builtin.link_libc) {
-        if (std.c.getenv("FX_BENCH") != null) return true;
+        if (std.c.getenv("TX_BENCH") != null) return true;
     }
-    return rawEnvHas(raw_env, "FX_BENCH");
+    return rawEnvHas(raw_env, "TX_BENCH");
 }
 
 fn rawEnvHas(raw_env: RawEnviron, comptime key: []const u8) bool {
@@ -5139,7 +5139,7 @@ fn needsEarlyThreadedIo(args: []const [:0]const u8) bool {
             std.mem.eql(u8, effective_args[1], "reject");
     }
     if (std.mem.eql(u8, command, "hook") or std.mem.eql(u8, command, "hooks")) {
-        // `fx hook test` starts the hook commands as child processes.
+        // `tx hook test` starts the hook commands as child processes.
         return effective_args.len >= 2 and std.mem.eql(u8, effective_args[1], "test");
     }
     return std.mem.eql(u8, command, "slack") or
@@ -5408,7 +5408,7 @@ const ApprovalsFixture = struct {
     }
 };
 
-/// Points fx's own files at a temporary `home` for one test, as
+/// Points tx's own files at a temporary `home` for one test, as
 /// `src/core/app/app_session_runtime.zig` does, and keeps sound off.
 const TestHome = struct {
     alloc: Allocator,
@@ -5420,7 +5420,7 @@ const TestHome = struct {
         self.* = .{ .alloc = alloc, .map = std.process.Environ.Map.init(alloc) };
         errdefer self.map.deinit();
         try self.map.put("HOME", home);
-        try self.map.put("FX_SOUND", "0");
+        try self.map.put("TX_SOUND", "0");
         io_mod.setEnvironMap(&self.map);
         return self;
     }
@@ -5527,7 +5527,7 @@ const HookHeldFixture = struct {
 
     fn writeTrustedHooks(self: *HookHeldFixture, hooks_text: []const u8) !void {
         const alloc = self.alloc;
-        try self.tmp.dir.createDirPath(io_mod.getIo(), ".fx");
+        try self.tmp.dir.createDirPath(io_mod.getIo(), ".tx");
         const hooks_path = try profile_paths.rootPath(alloc, self.home, &.{"hooks.json"});
         defer alloc.free(hooks_path);
         try io_mod.writeFileAtomic(alloc, hooks_path, hooks_text);

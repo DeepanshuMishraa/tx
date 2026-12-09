@@ -13,7 +13,7 @@ const Allocator = std.mem.Allocator;
 const max_focus_bytes: usize = 4096;
 const max_provider_images_per_batch: usize = 8;
 pub const native_route_unavailable_message = "Vision is unavailable for this request.";
-pub const provider_response_format_name = "fx_vision_evidence";
+pub const provider_response_format_name = "tx_vision_evidence";
 pub const provider_response_format_description = "Factual evidence extracted from the requested images.";
 
 pub const VisionRequestError = error{
@@ -516,7 +516,7 @@ fn write_image_references(
 }
 
 /// Whether `message` is the user's own message that starts a turn, as a saved
-/// turn restores it, and not steering, feedback, or a message fx sent.
+/// turn restores it, and not steering, feedback, or a message tx sent.
 fn isTurnUserMessage(message: types.ChatMessage) bool {
     return message.role == .user and message.context_origin == .user_turn and
         !message.restored_steering and !message.permission_feedback and !message.recovery_prompt;

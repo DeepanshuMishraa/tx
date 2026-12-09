@@ -416,7 +416,7 @@ fn storeLargeResultAtHandleManaged(
 }
 
 /// What follows the preview in `formatStoredResultOutput`'s block. The handle and the notice after it are
-/// fx's own words, so the last occurrence of this is the one that ends the preview, whatever the preview holds.
+/// tx's own words, so the last occurrence of this is the one that ends the preview, whatever the preview holds.
 const preview_end = "\n</tool_result_preview>\n<tool_result_handle>";
 
 pub fn formatStoredResultOutput(alloc: Allocator, handle: []const u8, preview: []const u8, stored_bytes: usize) ![]u8 {
@@ -737,7 +737,7 @@ fn readStoredTextManaged(
     return file.readToEnd(alloc, stored_text_max_bytes);
 }
 
-/// This session's tool-results folder as fx-compactor's record store, or on
+/// This session's tool-results folder as tx-compactor's record store, or on
 /// v2 its records kept as blobs (D50). The store borrows `capability`.
 pub fn compactorStore(capability: *session_child_store.SessionChildCapability) compactor.Store {
     return .{ .context = capability, .vtable = &.{

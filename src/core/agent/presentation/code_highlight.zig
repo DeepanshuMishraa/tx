@@ -11,8 +11,8 @@ pub const Theme = enum {
 
 const Palette = shared_theme.SyntaxPalette;
 
-const dark_palette: Palette = shared_theme.fx_dark.syntax;
-const light_palette: Palette = shared_theme.fx_light.syntax;
+const dark_palette: Palette = shared_theme.tx_dark.syntax;
+const light_palette: Palette = shared_theme.tx_light.syntax;
 
 fn paletteForTheme(theme: Theme) Palette {
     const active = shared_theme.current();

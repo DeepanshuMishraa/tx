@@ -1,7 +1,7 @@
 //! The callbacks that save a turn's facts as the runtime reaches them:
 //! `AgentRuntimeDeps.append_turn_piece`, `save_recovery_record`,
 //! `record_usage`, `save_route_recovery_status` and `save_prompt_images`.
-//! Every native host (`fx acp`, `fx ask` and the TUI) saves them the same
+//! Every native host (`tx acp`, `tx ask` and the TUI) saves them the same
 //! way, under its session's write lock and through the session's sink, so a
 //! host names only where its lock and its sink are. A host that keeps no
 //! session wires none of them. The last test in this file keeps every other

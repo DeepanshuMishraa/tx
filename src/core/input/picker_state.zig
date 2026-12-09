@@ -616,7 +616,7 @@ pub fn isBareEffortCommandAtCursor(editor: *const editor_state.State) bool {
     return std.mem.eql(u8, trimmed, effort_prefix[0 .. effort_prefix.len - 1]);
 }
 
-/// Copies the options `query` keeps into `out`, in order, as every fx menu
+/// Copies the options `query` keeps into `out`, in order, as every tx menu
 /// filters (`fuzzy_match.Filter`).
 pub fn filterCompletionLabels(query: []const u8, options: []const []const u8, out: [][]const u8) usize {
     const kept: fuzzy_match.Filter(fuzzy_match.LabelMatches) = .init(.{ .labels = options, .query = query }, options.len);

@@ -68,7 +68,7 @@ const logout_providers = inCatalogOrder(&.{
 });
 
 const sessions_option_docs = [_]command_specs.OptionDoc{
-    .{ .flag = "--live", .description = "List only the sessions an tx process has open now, with their subagents" },
+    .{ .flag = "--live", .description = "List only the sessions a tx process has open now, with their subagents" },
     .{ .flag = "--all", .description = "List saved sessions across every workspace in this profile" },
     .{ .flag = "--limit <1-100>", .description = "Set the maximum sessions returned per page" },
     .{ .flag = "--cursor <cursor>", .description = "Continue from a prior sessions result" },
@@ -116,13 +116,13 @@ const workspace_subcommands = [_]command_specs.SubcommandDoc{
 const config_subcommands = [_]command_specs.SubcommandDoc{
     .{ .usage = "list", .description = "List the values set in each settings file (default)", .options = &config_options },
     .{ .usage = "get <key>", .description = "Print the value tx uses for a setting", .options = &config_options },
-    .{ .usage = "set <key> <value>", .description = "Save a preference in ~/.fx/settings.json", .settable_key = true },
-    .{ .usage = "unset <key>", .description = "Remove a preference from ~/.fx/settings.json", .settable_key = true },
-    .{ .usage = "schema", .description = "Print the JSON Schema for ~/.fx/settings.json", .options = &config_schema_options },
+    .{ .usage = "set <key> <value>", .description = "Save a preference in ~/.tx/settings.json", .settable_key = true },
+    .{ .usage = "unset <key>", .description = "Remove a preference from ~/.tx/settings.json", .settable_key = true },
+    .{ .usage = "schema", .description = "Print the JSON Schema for ~/.tx/settings.json", .options = &config_schema_options },
 };
 
 const config_schema_options = [_]command_specs.OptionDoc{
-    .{ .flag = "--project", .description = "Print the schema for a project .fx.json instead" },
+    .{ .flag = "--project", .description = "Print the schema for a project .tx.json instead" },
 };
 
 /// Every flag `tx config` parses: its own and `schema --project`.
@@ -236,10 +236,10 @@ const mcp_subcommands = [_]command_specs.SubcommandDoc{
 // The flags of the `tx mcp` and `/mcp` verbs, which `src/core/mcp_host/verbs.zig`
 // parses and completion offers.
 
-/// `--global` names ~/.fx/mcp.json, the default, and `--project` the
+/// `--global` names ~/.tx/mcp.json, the default, and `--project` the
 /// project's .mcp.json.
 const mcp_scope_option_docs = [_]command_specs.OptionDoc{
-    .{ .flag = "--global", .description = "Use mcp.json in the tx profile (~/.fx, or $FX_HOME), the default" },
+    .{ .flag = "--global", .description = "Use mcp.json in the tx profile (~/.tx, or $TX_HOME), the default" },
     .{ .flag = "--profile", .description = "", .replacement = "use --global" },
     .{ .flag = "--project", .description = "Use the project's .mcp.json" },
 };
@@ -390,7 +390,7 @@ const top_level_specs_src = [_]TopLevelSpec{
         .subcommands = &logout_providers,
         .options = &google_logout_option_docs,
         .details = &.{
-            "With google, tx logout google signs out on this device only; pass --disconnect to also disconnect your Google Account from fx.",
+            "With google, tx logout google signs out on this device only; pass --disconnect to also disconnect your Google Account from tx.",
             "Disconnecting a Google Account and deleting local tx data are separate.",
         },
     },
@@ -483,7 +483,7 @@ const top_level_specs_src = [_]TopLevelSpec{
         .options = &session_option_docs,
         .details = &.{
             "<id>/<agent> reads a subagent by the name its parent gave it, and <id>/<agent>/<agent> that subagent's own; tx sessions --live lists them.",
-            "current reads the session that FX_SESSION_ID names, and below it the subagent that FX_AGENT names. tx sets both for every command its agent runs.",
+            "current reads the session that TX_SESSION_ID names, and below it the subagent that TX_AGENT names. tx sets both for every command its agent runs.",
             "Reading takes no lock, so it works while another tx has the session open. --tail shows finished turns; the one in progress is not saved yet.",
         },
     },
@@ -530,7 +530,7 @@ const top_level_specs_src = [_]TopLevelSpec{
         .details = &.{
             "With AI Gateway, reads its usage reports: with tx login, your spend on the team and your budget; with an API key, that key's spend.",
             "With Codex, reads your ChatGPT plan's limits and activity; with Grok, your plan's allowance and credits.",
-            "Finished days are cached under ~/.fx and fetched at most once a day.",
+            "Finished days are cached under ~/.tx and fetched at most once a day.",
         },
     },
     .{
@@ -549,7 +549,7 @@ const top_level_specs_src = [_]TopLevelSpec{
         .hidden_from_top_level_help = true,
         .options = &replay_option_docs,
         .details = &.{
-            "Developer tool for reproducing terminal rendering bugs from FX_RECORD and FX_DEBUG_RECORD tapes. It is not listed in `tx help`.",
+            "Developer tool for reproducing terminal rendering bugs from TX_RECORD and TX_DEBUG_RECORD tapes. It is not listed in `tx help`.",
         },
     },
     .{
@@ -586,10 +586,10 @@ const top_level_specs_src = [_]TopLevelSpec{
         .subcommands = &config_subcommands,
         .options = &config_options,
         .details = &.{
-            "Values come from .fx.json, ~/.fx/settings.json, and this workspace's override in it. When a key repeats, the last line is the one tx uses.",
-            "Keys are dotted, such as status_line.context. A flag or an FX_* variable can override a value for one run; tx status shows what a run uses.",
+            "Values come from .tx.json, ~/.tx/settings.json, and this workspace's override in it. When a key repeats, the last line is the one tx uses.",
+            "Keys are dotted, such as status_line.context. A flag or an TX_* variable can override a value for one run; tx status shows what a run uses.",
             "set and unset change plain preferences for every workspace, such as fast_mode, effort, theme, and status_line.context. Switches take true or false. Permission, model, provider, and account settings keep their own commands.",
-            "schema prints a JSON Schema that editors use to complete and check ~/.fx/settings.json, and --project prints the one for .fx.json. A file whose \"$schema\" names https://fx.sh/schemas/settings.json or https://fx.sh/schemas/fx.json gets the same check.",
+            "schema prints a JSON Schema that editors use to complete and check ~/.tx/settings.json, and --project prints the one for .tx.json. A file whose \"$schema\" names https://fx.sh/schemas/settings.json or https://fx.sh/schemas/fx.json gets the same check.",
         },
     },
     command_specs.slack_install_spec,
@@ -734,7 +734,7 @@ const top_level_flags_src = [_]TopLevelFlag{
     },
     .{
         .usage = "--profile <name>",
-        .description = "Run an interactive session in an agent profile from ~/.fx/agents or the repository's .fx/agents",
+        .description = "Run an interactive session in an agent profile from ~/.tx/agents or the repository's .tx/agents",
     },
     .{
         .usage = "--instances <n>",
@@ -788,7 +788,7 @@ const top_level_notes_src = [_][]const u8{
 };
 
 const top_level_resources_src = [_]TopLevelResource{
-    .{ .label = "Learn more about FX:", .value = "https://fx.sh/docs", .link = true },
+    .{ .label = "Learn more about Tx:", .value = "https://github.com/DeepanshuMishraa/tx", .link = true },
     .{ .label = "Report a problem:", .value = "run `/feedback` inside tx" },
 };
 
