@@ -46,6 +46,23 @@ pub const Footer = struct {
     usage_meter: t3.usage_limits.Windows = .{},
     /// The permission mode while `/widget` is on.
     mode_badge: ?ui_render.ModeBadge = null,
+    /// The model runs in fast mode.
+    fast: bool = false,
+    /// A short error under the input, such as `/fast` on a model without it.
+    transient_error: []const u8 = "",
+};
+
+/// How long a transient error stays under the input.
+const transient_error_ms: i64 = 3000;
+
+const TransientError = struct {
+    buffer: [160]u8 = undefined,
+    len: usize = 0,
+    until_ms: i64,
+
+    fn text(self: *const TransientError) []const u8 {
+        return self.buffer[0..self.len];
+    }
 };
 
 fn modeBadge(mode: t3.RuntimeMode) ui_render.ModeBadge {
@@ -160,6 +177,35 @@ const Action = union(enum) {
     unsettle,
 };
 
+/// The commands the `/` picker lists. Ties in use keep this order.
+const commands = [_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/fast", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/clear", "/sound", "/help", "/quit" };
+const thread_only_commands = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
+const CommandUsage = [commands.len]u32;
+
+/// Positions in `commands`, most used first.
+fn commandOrder(usage: CommandUsage) [commands.len]usize {
+    var order: [commands.len]usize = undefined;
+    for (&order, 0..) |*slot, index| slot.* = index;
+    std.sort.insertion(usize, &order, usage, struct {
+        fn moreUsed(counts: CommandUsage, left: usize, right: usize) bool {
+            return counts[left] > counts[right];
+        }
+    }.moreUsed);
+    return order;
+}
+
+test "the T3 command picker lists the most used commands first" {
+    var usage: CommandUsage = @splat(0);
+    const mode = for (commands, 0..) |command, index| {
+        if (equal(command, "/mode")) break index;
+    } else unreachable;
+    try std.testing.expectEqualStrings("/model", commands[commandOrder(usage)[0]]);
+    usage[mode] = 3;
+    const order = commandOrder(usage);
+    try std.testing.expectEqualStrings("/mode", commands[order[0]]);
+    try std.testing.expectEqualStrings("/model", commands[order[1]]);
+}
+
 const exit_settle_timeout: std.Io.Duration = .fromMilliseconds(1200);
 
 /// The `/usage` panel: none at the tail, the limits shown, or a check
@@ -256,6 +302,11 @@ pub const State = struct {
     initialized: bool = false,
     picker_index: usize = 0,
     picker_window_start: usize = 0,
+    /// The composer text the picker last listed for.
+    picker_input_hash: u64 = 0,
+    /// How often each of `commands` ran; null until first read from the profile.
+    command_usage: ?CommandUsage = null,
+    transient_error: ?TransientError = null,
     skill_label_text: SkillLabelText = .{},
     rex: rex_workspace.Workspace = .{},
     rex_started: bool = false,
@@ -414,8 +465,12 @@ pub const State = struct {
                         break;
                     }
                 }
+                if (findModel(catalog, model.instanceId, model.model)) |details| if (details.fast()) |switch_| {
+                    view.fast = switch_.isOn(selectedOption(model.options, switch_.option_id));
+                };
             }
             if (cancelling) view.connection_note = "Cancelling…";
+            view.transient_error = self.transientErrorText();
             return view;
         }
         if (self.last_reported_failure != null) {
@@ -448,7 +503,30 @@ pub const State = struct {
             view.effort = ReasoningEffort.parseNamed(string(field(option, "value"))) orelse view.effort;
             break;
         }
+        if (self.catalog) |snapshot| {
+            const catalog: t3.Catalog = .{ .config = snapshot.value, .project_id = string(field(thread, "projectId")), .cwd = cwd };
+            if (findModel(catalog, string(field(selection, "instanceId")), model)) |details| if (details.fast()) |switch_| {
+                view.fast = switch_.isOn(projectedOption(selection, switch_.option_id));
+            };
+        }
+        view.transient_error = self.transientErrorText();
         return view;
+    }
+
+    fn transientErrorText(self: *const State) []const u8 {
+        const shown = if (self.transient_error) |*shown| shown else return "";
+        return shown.text();
+    }
+
+    /// Shows `text` in red under the input for a few seconds.
+    fn showTransientError(self: *State, app: anytype, comptime format: []const u8, args: anytype) void {
+        var shown: TransientError = .{ .until_ms = io_mod.milliTimestamp() + transient_error_ms };
+        var writer: std.Io.Writer = .fixed(&shown.buffer);
+        // Text past the buffer is cut; what fits still says what went wrong.
+        writer.print(format, args) catch {};
+        shown.len = writer.end;
+        self.transient_error = shown;
+        app.shell.render_requests.request(.footer);
     }
 
     pub fn stream(self: *const State) types.StreamState {
@@ -512,6 +590,10 @@ pub const State = struct {
             // the Tx running in it asks the app to show it.
             if (equal(io_mod.getenv("TX_T3_SHOW_TAB") orelse "", "1")) _ = self.rex.send(.show_tab);
         }
+        if (self.transient_error) |shown| if (io_mod.milliTimestamp() >= shown.until_ms) {
+            self.transient_error = null;
+            app.shell.render_requests.request(.footer);
+        };
         if (self.config.?.thread_id.len == 0 and !self.discovery_started) {
             self.discovery = try io.concurrent(discoverThreads, .{ self, app.alloc, io, self.config.? });
             self.discovery_started = true;
@@ -760,7 +842,19 @@ pub const State = struct {
             reportExitSettlementFailure(err);
             return;
         } orelse return;
-        settleBeforeDeadline(io, arena.allocator(), target) catch |err| reportExitSettlementFailure(err);
+        const alloc = arena.allocator();
+        rememberModelOnExit(io, alloc, target);
+        const settle_target: t3.exit_settle.Target = .{
+            .thread_id = target.config.thread_id,
+            .origin = target.config.origin,
+            .token_file = target.config.token_file,
+        };
+        // A closed pane kills this process before a settle can finish here,
+        // so a detached process settles the thread instead.
+        t3.exit_settle.spawnDetached(alloc, io, settle_target) catch |err| {
+            debug_trace.logf("t3", "detached settle not started err={s}; settling before exit", .{@errorName(err)});
+            settleBeforeDeadline(io, alloc, settle_target) catch |settle_err| reportExitSettlementFailure(settle_err);
+        };
     }
 
     fn copyExitTarget(self: *State, alloc: Allocator, io: std.Io) !?ExitTarget {
@@ -808,6 +902,14 @@ pub const State = struct {
     }
 
     pub fn picker(self: *State, input: []const u8, cwd: []const u8, skills: []const Skill) ?Picker {
+        // A changed query starts a new list, so a highlight left from an
+        // earlier one never picks the wrong row.
+        const input_hash = std.hash.Wyhash.hash(0, input);
+        if (input_hash != self.picker_input_hash) {
+            self.picker_input_hash = input_hash;
+            self.picker_index = 0;
+            self.picker_window_start = 0;
+        }
         var view = self.buildPicker(input, cwd, skills) orelse return null;
         view.window_start = list_window.updateEdgeStart(self.picker_window_start, view.count, view.index, list_window.default_max_picker_rows);
         return view;
@@ -858,10 +960,10 @@ pub const State = struct {
             if (input.len == 0 or input[0] != '/') return null;
             var view: Picker = .{ .kind = .commands, .prefix = "" };
             const attached = self.config.?.thread_id.len != 0;
-            for ([_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/clear", "/sound", "/help", "/quit" }) |command| {
+            for (commandOrder(self.commandUsage())) |position| {
+                const command = commands[position];
                 if (equal(command, "/threads") and attached) continue;
-                const thread_only = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
-                if (!attached and for (thread_only) |only| {
+                if (!attached and for (thread_only_commands) |only| {
                     if (equal(command, only)) break true;
                 } else false) continue;
                 if (std.mem.startsWith(u8, command, input)) view.add(command, command, "");
@@ -1014,6 +1116,8 @@ pub const State = struct {
     }
 
     fn expandCommand(self: *State, app: anytype, command: []const u8) !void {
+        // A command without arguments counts once it runs, not here.
+        if (hasArguments(command)) self.recordCommand(app.alloc, command);
         const suffix: []const u8 = if (hasArguments(command)) " " else "";
         const replacement = try app.alloc.print("{s}{s}", .{ command, suffix });
         defer app.alloc.free(replacement);
@@ -1170,6 +1274,7 @@ pub const State = struct {
                         try self.expandCommand(app, command);
                         return true;
                     }
+                    self.recordCommand(app.alloc, command);
                 } else if (view.kind == .threads) {
                     try self.attach(app.alloc, view.ids[view.index]);
                     clearComposer(app);
@@ -1299,6 +1404,35 @@ pub const State = struct {
         const choice = t3.preference.loadErrorNotices(fixed.allocator()) catch .on;
         self.error_notices = choice;
         return choice;
+    }
+
+    /// The command counts, read from the profile the first time they're needed.
+    fn commandUsage(self: *State) CommandUsage {
+        if (self.command_usage) |usage| return usage;
+        var usage: CommandUsage = @splat(0);
+        var buffer: [3 * std.Io.Dir.max_path_bytes + 4096]u8 = undefined;
+        var fixed = std.heap.FixedBufferAllocator.init(&buffer);
+        // Unreadable counts keep the default order; nothing else depends on them.
+        t3.preference.loadCommandUsage(fixed.allocator(), &commands, &usage) catch |err| {
+            debug_trace.logf("t3", "command usage unreadable err={s}", .{@errorName(err)});
+            usage = @splat(0);
+        };
+        self.command_usage = usage;
+        return usage;
+    }
+
+    /// Counts a run of `command`, one of `commands`, so the picker lists
+    /// the most used first. Skills are not counted.
+    fn recordCommand(self: *State, alloc: Allocator, command: []const u8) void {
+        const position = for (commands, 0..) |known, index| {
+            if (equal(known, command)) break index;
+        } else return;
+        var usage = self.commandUsage();
+        usage[position] +|= 1;
+        self.command_usage = usage;
+        t3.preference.saveCommandUsage(alloc, &commands, &usage) catch |err| {
+            debug_trace.logf("t3", "command usage not saved err={s}", .{@errorName(err)});
+        };
     }
 
     /// The /widget choice, read from the profile the first time it's needed.
@@ -1648,6 +1782,11 @@ pub const State = struct {
             clearComposer(app);
             return;
         }
+        if (equal(name, "/fast")) {
+            try self.toggleFast(app);
+            clearComposer(app);
+            return;
+        }
         if (equal(name, "/settle") or equal(name, "/unsettle")) {
             if (argument.len != 0) {
                 try notice(app, "Use /settle or /unsettle with no arguments.", true);
@@ -1806,6 +1945,66 @@ pub const State = struct {
         try out.writeAll(if (providers_only) "\nUse /provider <instance>." else if (effort_only) "\nUse /effort <level>." else "\nUse /model <instance> <model>.");
         try notice(app, output.written(), false);
         clearComposer(app);
+    }
+
+    /// Turns the selected model's fast mode on or off: on the thread when
+    /// one is open, otherwise for the next thread this composer starts.
+    fn toggleFast(self: *State, app: anytype) !void {
+        const snapshot = self.catalog orelse {
+            try notice(app, "Loading providers from T3.", false);
+            return;
+        };
+        const thread = field(if (self.projection) |projection| projection.value else .null, "thread");
+        const attached = self.config.?.thread_id.len != 0;
+        if (attached and thread == .null) {
+            try notice(app, "Loading the T3 thread.", false);
+            return;
+        }
+        var current: t3.ModelSelection = undefined;
+        var options: std.ArrayList(t3.ModelSelection.Option) = .empty;
+        defer options.deinit(app.alloc);
+        if (attached) {
+            const selection = field(thread, "modelSelection");
+            current = .{ .instanceId = string(field(selection, "instanceId")), .model = string(field(selection, "model")) };
+            for (array(field(selection, "options"))) |old| {
+                const id = string(field(old, "id"));
+                const value = field(old, "value");
+                if (id.len != 0 and (value == .string or value == .bool)) try options.append(app.alloc, .{ .id = id, .value = value });
+            }
+        } else {
+            current = self.defaultModel(app.workspace_root) orelse {
+                try notice(app, "No T3 model is available for this workspace.", false);
+                return;
+            };
+            try options.appendSlice(app.alloc, current.options);
+        }
+        const project_id = if (thread == .null) string(field(self.workspaceProject(app.workspace_root), "id")) else string(field(thread, "projectId"));
+        const catalog: t3.Catalog = .{ .config = snapshot.value, .project_id = project_id, .cwd = app.workspace_root };
+        const model = findModel(catalog, current.instanceId, current.model);
+        const switch_ = (if (model) |details| details.fast() else null) orelse {
+            self.showTransientError(app, "{f} has no fast mode", .{text_utils.terminalSafe(if (current.model.len != 0) current.model else "This model")});
+            return;
+        };
+        const next = switch_.toggled(selectedOption(options.items, switch_.option_id));
+        for (options.items, 0..) |option, index| {
+            if (!equal(option.id, switch_.option_id)) continue;
+            _ = options.orderedRemove(index);
+            break;
+        }
+        try options.append(app.alloc, .{ .id = switch_.option_id, .value = next });
+        const selection: t3.ModelSelection = .{ .instanceId = current.instanceId, .model = current.model, .options = options.items };
+        if (attached) {
+            try self.startAction(app.alloc, .{ .selection = selection });
+        } else {
+            const arena = try app.alloc.create(std.heap.ArenaAllocator);
+            errdefer app.alloc.destroy(arena);
+            arena.* = .init(app.alloc);
+            errdefer arena.deinit();
+            const copy = try copySelection(arena.allocator(), selection);
+            if (self.preferred) |previous| previous.deinit();
+            self.preferred = .{ .value = copy, .arena = arena };
+        }
+        app.shell.render_requests.request(.footer);
     }
 
     fn defaultModel(self: *const State, cwd: []const u8) ?t3.ModelSelection {
@@ -2221,13 +2420,13 @@ pub const State = struct {
     }
 };
 
-fn settleBeforeDeadline(io: std.Io, alloc: Allocator, target: ExitTarget) !void {
+fn settleBeforeDeadline(io: std.Io, alloc: Allocator, target: t3.exit_settle.Target) !void {
     const Event = union(enum) { settled: anyerror!void, timeout: std.Io.Cancelable!void };
     var events: [2]Event = undefined;
     var select: std.Io.Select(Event) = .init(io, &events);
     defer while (select.cancel()) |_| {};
     try select.concurrent(.timeout, std.Io.sleep, .{ io, exit_settle_timeout, .awake });
-    try select.concurrent(.settled, settleExisting, .{ io, alloc, target });
+    try select.concurrent(.settled, settleHere, .{ io, alloc, target });
     switch (try select.await()) {
         .settled => |result| try result,
         .timeout => |result| {
@@ -2259,16 +2458,22 @@ test "T3 exit settles owned threads and skips watcher panes and settled threads"
     try std.testing.expectEqualStrings(&state.created_thread_for_exit.?, created.config.thread_id);
 }
 
-fn settleExisting(io: std.Io, alloc: Allocator, target: ExitTarget) anyerror!void {
-    const config = target.config;
+fn settleHere(io: std.Io, alloc: Allocator, target: t3.exit_settle.Target) anyerror!void {
+    return t3.exit_settle.settle(alloc, io, target);
+}
+
+/// Saves the thread's model as the next new thread's default. It reads
+/// only the saved connection, so it never waits on T3.
+fn rememberModelOnExit(io: std.Io, alloc: Allocator, target: ExitTarget) void {
+    const model = target.model orelse return;
     var client: std.http.Client = .{ .allocator = std.heap.page_allocator, .io = io };
     defer client.deinit();
-    const endpoint = try connection.readExisting(alloc, &client, config.origin, config.token_file);
+    const endpoint = connection.readExisting(alloc, &client, target.config.origin, target.config.token_file) catch |err| {
+        debug_trace.logf("t3", "model preference on exit skipped err={s}", .{@errorName(err)});
+        return;
+    };
     defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
-    const session: t3.Session = .{ .client = &client, .endpoint = endpoint, .thread_id = config.thread_id };
-    const command_id = randomId(io);
-    _ = try session.settle(alloc, &command_id);
-    if (target.model) |model| t3.preference.save(alloc, endpoint.origin, model) catch |err| {
+    t3.preference.save(alloc, endpoint.origin, model) catch |err| {
         debug_trace.logf("t3", "model preference on exit failed err={s}", .{@errorName(err)});
     };
 }
@@ -2399,6 +2604,33 @@ fn copySelection(alloc: Allocator, selection: t3.ModelSelection) !t3.ModelSelect
         .model = try alloc.dupe(u8, selection.model),
         .options = options,
     };
+}
+
+fn findModel(catalog: t3.Catalog, instance_id: []const u8, model_id: []const u8) ?t3.Model {
+    for (catalog.providers()) |entry| {
+        const provider = catalog.provider(entry) orelse continue;
+        if (!equal(provider.id, instance_id)) continue;
+        for (provider.models) |details| {
+            const model = provider.model(details) orelse continue;
+            if (equal(model.id, model_id)) return model;
+        }
+        return null;
+    }
+    return null;
+}
+
+/// The value a selection gives option `id`, or null when it names none.
+fn selectedOption(options: []const t3.ModelSelection.Option, id: []const u8) ?Value {
+    for (options) |option| if (equal(option.id, id)) return option.value;
+    return null;
+}
+
+/// As `selectedOption`, for a selection T3 projected as JSON.
+fn projectedOption(selection: Value, id: []const u8) ?Value {
+    for (array(field(selection, "options"))) |option| {
+        if (equal(string(field(option, "id")), id)) return field(option, "value");
+    }
+    return null;
 }
 
 fn reasoningDescriptor(catalog: t3.Catalog, instance_id: []const u8, model_id: []const u8) ?Value {

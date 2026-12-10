@@ -148,3 +148,54 @@ pub fn saveUsageWidget(alloc: Allocator, choice: UsageWidget) !void {
     try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
     try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
 }
+
+const max_command_usage_bytes = 4 * 1024;
+
+fn commandUsagePath(alloc: Allocator) ![]const u8 {
+    const profile = (try profiles.activeRoot(alloc, io_mod.homeDir())) orelse return error.T3ProfileUnavailable;
+    defer alloc.free(profile);
+    return std.Io.Dir.path.join(alloc, &.{ profile, "t3", "command-usage" });
+}
+
+/// Fills `counts[i]` with how often `names[i]` was run from the `/` picker,
+/// zero for a command never counted. The file holds one `<name> <count>`
+/// per line; a line naming no command in `names` is skipped.
+pub fn loadCommandUsage(alloc: Allocator, names: []const []const u8, counts: []u32) !void {
+    std.debug.assert(names.len == counts.len);
+    @memset(counts, 0);
+    const file = try commandUsagePath(alloc);
+    defer alloc.free(file);
+    const bytes = switch (io_mod.readRegularFile(alloc, file, max_command_usage_bytes)) {
+        .bytes => |bytes| bytes,
+        .missing => return,
+        .too_large, .unreadable => return error.InvalidT3CommandUsage,
+    };
+    defer alloc.free(bytes);
+    parseCommandUsage(bytes, names, counts);
+}
+
+pub fn parseCommandUsage(bytes: []const u8, names: []const []const u8, counts: []u32) void {
+    var lines = std.mem.tokenizeScalar(u8, bytes, '\n');
+    while (lines.next()) |line| {
+        var words = std.mem.tokenizeAny(u8, line, " \t\r");
+        const name = words.next() orelse continue;
+        const count = std.fmt.parseInt(u32, words.next() orelse continue, 10) catch continue;
+        for (names, counts) |known, *slot| {
+            if (std.mem.eql(u8, known, name)) slot.* = count;
+        }
+    }
+}
+
+pub fn saveCommandUsage(alloc: Allocator, names: []const []const u8, counts: []const u32) !void {
+    std.debug.assert(names.len == counts.len);
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(alloc);
+    for (names, counts) |name, count| {
+        if (count == 0) continue;
+        try bytes.print(alloc, "{s} {d}\n", .{ name, count });
+    }
+    const file = try commandUsagePath(alloc);
+    defer alloc.free(file);
+    try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
+    try io_mod.writeFileAtomic(alloc, file, bytes.items);
+}

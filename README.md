@@ -35,7 +35,7 @@ Run the fork's `tx` binary on the machine running T3 Code. From a project checko
 
 When you connect to a remote T3 machine from a Mac, run Tx in that machine's terminal. Tx can also run directly on a Mac with its local T3 service. A Mac binary connecting directly to a different server needs a connection for that server. Tx reads a saved HTTPS origin from `~/.tx/t3/server-url` and a paired bearer access token from the private file `~/.tx/t3/remote-access-token`.
 
-Enter sends text to the shared thread. Type `/provider`, `/model`, or `/effort` and press Enter or Tab to open its picker. Select a provider and a model. Tx opens the thinking-level picker when the model offers reasoning choices. Picking a model in a fresh composer creates a thread with that selection. Press Escape twice, use `/stop`, or press Ctrl+C to stop the current server run.
+Enter sends text to the shared thread. Type `/provider`, `/model`, or `/effort` and press Enter or Tab to open its picker. The `/` list puts the commands you use most at the top. Select a provider and a model. Tx opens the thinking-level picker when the model offers reasoning choices. Picking a model in a fresh composer creates a thread with that selection. Press Escape twice, use `/stop`, or press Ctrl+C to stop the current server run.
 
 In a repository with a GitHub remote, type `#` to list recent pull requests or `##` to list recent issues. Type a number such as `#152` to look up a specific pull request, or type part of a title to filter the list. Use the arrow keys to choose a row and press Tab or Enter to insert the reference. The picker uses your GitHub CLI sign-in.
 
@@ -43,7 +43,7 @@ Use `/followup` to choose Queue or Steer. Queue sends the follow-up to T3 for th
 
 Tx shows the prompt as soon as you send it and follows the reply as T3 generates it. The turn summary shows elapsed time, an estimate of the tokens you typed, and the output token count T3 reports when available. The footer shows your selected thinking level or the model's default. Use `/sound` to control Tx's cues: `all`, `on`, `max`, `tools` (only a soft tick as each tool call starts and ends), or `none`. For Rex on a Mac connected to a remote Tx session, enable **Play sounds** in **Settings → Notifications → Program Activity** for Rex's activity cues.
 
-`/settle` settles the thread in T3 and opens a fresh composer; in Rex it closes the thread's tab instead. Settled threads remain in `/threads` for review. Use `/unsettle` to continue one. Tx also settles the current thread when you close its Rex tab, run `/quit`, or press Ctrl+C twice. If T3 cannot confirm settlement promptly, Tx still exits. The next chat keeps your last confirmed provider, model, and thinking level.
+`/settle` settles the thread in T3 and opens a fresh composer; in Rex it closes the thread's tab instead. Settled threads remain in `/threads` for review. Use `/unsettle` to continue one. Tx also settles the current thread when you close its Rex tab or pane, run `/quit`, or press Ctrl+C twice. A short-lived background process sends the settle, so it reaches T3 even after Rex ends the pane. The next chat keeps your last confirmed provider, model, and thinking level.
 
 Tool calls, file edits, searches, subagents, and plans appear as tool rows. When the agent asks for approval or asks a question, Tx shows it and lists the choices under an empty composer. Press Enter to pick one, or type your own answer to a question.
 
@@ -53,6 +53,7 @@ The first message gives T3 a title seed, so T3 names the thread as T3 Code does.
 
 | Command | What it does |
 | --- | --- |
+| `/fast` | Turn fast mode on or off for the selected model. The footer shows ⚡ while it is on. A model without fast mode shows a brief error under the composer. |
 | `/mode` | Choose the runtime mode: ask before every action, accept edits, let the provider decide, or full access (the default for new threads). |
 | `/plan` | Turn plan mode on or off for this thread. |
 | `/rename <title>` | Rename this thread. |

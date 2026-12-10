@@ -127,6 +127,7 @@ const skill_commands = @import("core/skills/skill_commands.zig");
 const skill_runtime = @import("core/skills/skill_runtime.zig");
 const cli_surface = @import("core/cli/cli_surface.zig");
 const t3_app_runtime = @import("core/app/t3_app_runtime.zig");
+const t3_exit_settle = @import("core/t3/exit_settle.zig");
 const github_completion = @import("core/app/github_completion/github_completion.zig");
 const hooks = @import("core/hooks/hooks.zig");
 const subagent_domain = @import("core/subagent/domain.zig");
@@ -4762,6 +4763,17 @@ fn mainC(c_argc: c_int, c_argv: [*][*:0]c_char, c_envp: [*:null]?[*:0]c_char) !v
         io_mod.setIo(threaded.io());
         // `run` has already said what went wrong on stderr.
         threads_command.run(processAllocator(), threaded.io()) catch std.process.exit(1);
+        return;
+    }
+
+    if (t3_exit_settle.targetFromRaw(raw_args)) |target| {
+        io_mod.setRawEnviron(raw_env);
+        const process_args = argsFromRaw(raw_args);
+        var threaded = std.Io.Threaded.init(processAllocator(), processIoOptions(process_args, environBlockFromRaw(raw_env)));
+        defer threaded.deinit();
+        io_mod.setIo(threaded.io());
+        // Nobody reads this process's output; the parent has exited.
+        t3_exit_settle.run(processAllocator(), threaded.io(), target) catch std.process.exit(1);
         return;
     }
 

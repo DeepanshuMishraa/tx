@@ -464,6 +464,8 @@ pub const RenderContext = struct {
     effort: types.ReasoningEffort = .auto,
     model_supports_effort: bool = false,
     ctrl_c_pending: bool = false,
+    /// A short error shown in red under the input until it expires.
+    transient_error: []const u8 = "",
     shimmer_pos: i16 = -render_request.animation_padding,
     now_ms: i64 = 0,
     model_query_active: bool = false,

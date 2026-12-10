@@ -20,6 +20,7 @@ const settings_schema = @import("core/config/settings_schema.zig");
 
 test {
     _ = @import("core/app/github_completion/github_completion.zig");
+    _ = @import("core/app/t3_app_runtime.zig");
 }
 
 fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
@@ -301,6 +302,41 @@ test "/errors takes on or off" {
     try testing.expectEqual(t3.preference.ErrorNotices.off, t3.preference.ErrorNotices.parseName("off\n").?);
     try testing.expectEqual(t3.preference.ErrorNotices.on, t3.preference.ErrorNotices.parseName("on").?);
     try testing.expectEqual(@as(?t3.preference.ErrorNotices, null), t3.preference.ErrorNotices.parseName("maybe"));
+}
+
+test "T3 command usage reads counts for known commands and skips the rest" {
+    const names = [_][]const u8{ "/model", "/mode", "/new" };
+    var counts: [names.len]u32 = @splat(0);
+    t3.preference.parseCommandUsage("/mode 7\n/gone 3\n/model x\nbad\n/new 2\n", &names, &counts);
+    try testing.expectEqualSlices(u32, &.{ 0, 7, 2 }, &counts);
+}
+
+test "/fast finds a model's fast switch and flips it" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const claude: t3.Model = .{ .id = "claude-opus-5-5", .label = "", .options = (try parse(a,
+        \\[{"id":"effort","type":"select","options":[]},{"id":"fastMode","label":"Fast Mode","type":"boolean"}]
+    )).array.items };
+    const claude_fast = claude.fast().?;
+    try testing.expect(!claude_fast.isOn(null));
+    try testing.expect(claude_fast.toggled(null).bool);
+    try testing.expect(claude_fast.isOn(.{ .bool = true }));
+    try testing.expect(!claude_fast.toggled(.{ .bool = true }).bool);
+
+    const codex: t3.Model = .{ .id = "gpt", .label = "", .options = (try parse(a,
+        \\[{"id":"serviceTier","label":"Service Tier","type":"select","options":[{"id":"default","label":"Standard"},{"id":"priority","label":"Fast","isDefault":true},{"id":"ultrafast","label":"Ultrafast"}],"currentValue":"priority"}]
+    )).array.items };
+    const codex_fast = codex.fast().?;
+    try testing.expect(codex_fast.isOn(null));
+    try testing.expectEqualStrings("default", codex_fast.toggled(null).string);
+    try testing.expect(codex_fast.isOn(.{ .string = "ultrafast" }));
+    try testing.expectEqualStrings("priority", codex_fast.toggled(.{ .string = "default" }).string);
+
+    const plain: t3.Model = .{ .id = "grok", .label = "", .options = (try parse(a,
+        \\[{"id":"reasoningEffort","type":"select","options":[{"id":"high","label":"High"}]}]
+    )).array.items };
+    try testing.expect(plain.fast() == null);
 }
 
 test "tx threads lists every project's threads by group, newest first, without subagents or archived ones" {

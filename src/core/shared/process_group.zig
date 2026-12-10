@@ -284,6 +284,9 @@ pub const Outlives = enum {
     mcp_owner,
     /// The MCP stop helper stops the servers that are left once tx is gone.
     mcp_stop_helper,
+    /// A closing T3 session settles its thread after the pane that ran it
+    /// is gone.
+    t3_settle,
 };
 
 /// Starts a child that must outlive tx, as `std.process.spawn` does. It

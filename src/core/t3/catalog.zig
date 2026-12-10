@@ -83,6 +83,72 @@ pub const Model = struct {
         }
         return null;
     }
+
+    /// The model's fast-mode switch, when it has one: a `fastMode` boolean,
+    /// as Claude models offer, or a select with a "Fast" choice, as Codex's
+    /// service tier is.
+    pub fn fast(self: Model) ?Fast {
+        for (self.options) |option| {
+            const id = text(field(option, "id")) orelse continue;
+            if (matches(field(option, "type"), "boolean")) {
+                const label = text(field(option, "label")) orelse "";
+                if (!std.mem.eql(u8, id, "fastMode") and !std.ascii.eqlIgnoreCase(label, "fast mode")) continue;
+                return .{ .option_id = id, .kind = .boolean, .default = .{ .bool = isTrue(field(option, "currentValue")) } };
+            }
+            if (!matches(field(option, "type"), "select")) continue;
+            var fast_id: ?[]const u8 = null;
+            var standard_id: ?[]const u8 = null;
+            var default_id: ?[]const u8 = null;
+            for (array(field(option, "options"))) |choice| {
+                const choice_id = text(field(choice, "id")) orelse continue;
+                const label = text(field(choice, "label")) orelse choice_id;
+                if (isTrue(field(choice, "isDefault"))) default_id = choice_id;
+                if (std.ascii.eqlIgnoreCase(label, "fast")) {
+                    fast_id = choice_id;
+                } else if (std.ascii.eqlIgnoreCase(label, "standard") or std.mem.eql(u8, choice_id, "default")) {
+                    standard_id = choice_id;
+                }
+            }
+            const fast_choice = fast_id orelse continue;
+            const standard = standard_id orelse continue;
+            const current = text(field(option, "currentValue")) orelse default_id orelse standard;
+            return .{
+                .option_id = id,
+                .kind = .{ .select = .{ .fast = fast_choice, .standard = standard } },
+                .default = .{ .string = current },
+            };
+        }
+        return null;
+    }
+};
+
+pub const Fast = struct {
+    option_id: []const u8,
+    kind: union(enum) {
+        boolean,
+        select: struct { fast: []const u8, standard: []const u8 },
+    },
+    /// The value the model runs with when a selection names none.
+    default: Value,
+
+    /// Whether `value`, the selection's value for `option_id` or null when
+    /// it names none, runs the model fast. A faster tier counts as fast.
+    pub fn isOn(self: Fast, value: ?Value) bool {
+        const current = value orelse self.default;
+        return switch (self.kind) {
+            .boolean => current == .bool and current.bool,
+            .select => |choices| current == .string and !std.mem.eql(u8, current.string, choices.standard),
+        };
+    }
+
+    /// The value that flips fast mode from what `value` gives.
+    pub fn toggled(self: Fast, value: ?Value) Value {
+        const on = self.isOn(value);
+        return switch (self.kind) {
+            .boolean => .{ .bool = !on },
+            .select => |choices| .{ .string = if (on) choices.standard else choices.fast },
+        };
+    }
 };
 
 /// The ids T3's own client treats as the thinking level (`reasoningEffort`

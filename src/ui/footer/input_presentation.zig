@@ -467,15 +467,18 @@ pub fn composeHintRow(
         null;
     var hint_buf: [max_status_line_len]u8 = undefined;
     const base_hint_line = buildModelHintLine(approval_active, ctx, width, &hint_buf);
+    const shows_error = question_hint == null and !ctx.ctrl_c_pending and ctx.transient_error.len > 0;
     var hint_line = if (question_hint) |hint|
         hint
     else if (ctx.ctrl_c_pending)
         "press ctrl+c again to exit"
+    else if (shows_error)
+        ctx.transient_error
     else if (auth_hint) |hint|
         hint
     else
         base_hint_line;
-    var hint_is_model_line = question_hint == null and !ctx.ctrl_c_pending and auth_hint == null;
+    var hint_is_model_line = question_hint == null and !ctx.ctrl_c_pending and !shows_error and auth_hint == null;
 
     const width_usize: usize = width;
     const danger_text = dangerStatusText(approval_active, ctx, width);
@@ -546,7 +549,7 @@ pub fn composeHintRow(
         }
     }
 
-    const left_style = if (question_hint != null) ui_render.dim_style else ui_render.statusline_style;
+    const left_style = if (question_hint != null) ui_render.dim_style else if (shows_error) ui_render.red_style else ui_render.statusline_style;
     var row: std.ArrayList(u8) = .empty;
     errdefer row.deinit(alloc);
     try row.appendSlice(alloc, left_style);
