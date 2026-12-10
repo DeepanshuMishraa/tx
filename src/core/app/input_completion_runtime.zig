@@ -4,6 +4,8 @@ const runtime_profile = @import("../hosts/runtime_profile.zig");
 const edit_contract = @import("../input/editor_state.zig");
 const file_picker_path = @import("../input/file_picker_path.zig");
 const file_completion_state = @import("../input/file_completion_state.zig");
+const github_reference = @import("../input/github_reference.zig");
+const github_completion = @import("github_completion/github_completion.zig");
 const horizontal_navigation = @import("../input/horizontal_navigation.zig");
 const picker_state = @import("../input/picker_state.zig");
 const core_input_runtime = @import("../input/runtime.zig");
@@ -84,6 +86,10 @@ pub fn CompletionRuntime(comptime App: type) type {
             query: picker_state.FilePickerQuery,
             choice: file_index.SearchResult,
         };
+        const GitHubPicker = struct {
+            query: github_reference.Query,
+            view: github_completion.View,
+        };
 
         /// What accepting a folder row does: Tab opens it to list its
         /// contents, Enter selects the folder itself.
@@ -145,6 +151,9 @@ pub fn CompletionRuntime(comptime App: type) type {
             // Escaping the picker abandons the columns it had opened, so the
             // next `/provider` starts from the provider column again.
             if (kind == .provider) provider_picker_runtime.Runtime(App).abandon(app);
+            if (comptime hasGitHubPicker()) {
+                if (kind == .github) app.github_completion.cancelFetch();
+            }
             app.input_runtime.picker.dismissInlinePicker(kind);
             return true;
         }
@@ -156,6 +165,7 @@ pub fn CompletionRuntime(comptime App: type) type {
             if (comptime agents.hasAgentField(App, "approval_prompt")) {
                 if (agent.approval_prompt.isActive()) return null;
             }
+            if (githubPicker(app, agent) != null) return .github;
             if (comptime agents.hasAgentField(App, "stream")) {
                 if (agent.stream.active) {
                     if (hasCopyQuery(app)) return .copy;
@@ -412,6 +422,12 @@ pub fn CompletionRuntime(comptime App: type) type {
             if (try routeUsageMenuMove(app, agent, delta)) return true;
             if (routeAuthPickerMove(app, agent, delta)) return true;
             if (try routeSkillsMenuMove(app, agent, delta)) return true;
+            if (comptime hasGitHubPicker()) {
+                if (githubPicker(app, agent)) |picker| {
+                    app.github_completion.move(picker.view, delta, try listPickerVisibleRows(app, agent));
+                    return true;
+                }
+            }
             if (comptime runtime_profile.allows(App, .durable_sessions)) {
                 if (try routeSessionPickerMove(app, agent, delta)) return true;
                 if (try routeForkMenuMove(app, agent, delta)) return true;
@@ -795,6 +811,56 @@ pub fn CompletionRuntime(comptime App: type) type {
         pub fn hasFileQuery(app: *App) bool {
             if (comptime !runtime_profile.allows(App, .file_index)) return false;
             return app.input_runtime.picker.activeFilePickerQuery(&app.input_runtime.edit_state) != null;
+        }
+
+        fn hasGitHubPicker() bool {
+            return @hasField(App, "github_completion") and @FieldType(App, "github_completion") != void;
+        }
+
+        fn githubQuery(app: *App, agent: *AppAgent) ?github_reference.Query {
+            if (comptime !hasGitHubPicker()) return null;
+            const input = &app.input_runtime;
+            const query = github_reference.find(input.edit_state.input.items, input.edit_state.cursor) orelse return null;
+            if (input.edit_state.selection_anchor != null or !filePickerEligible(app, agent)) return null;
+            if (input.picker.isInlinePickerSuppressed(.github) or
+                input.picker.inlinePickerTriggerKind(&input.edit_state) != .github) return null;
+            return query;
+        }
+
+        pub fn collectGitHubPicker(app: *App, agent: *AppAgent) void {
+            if (comptime !hasGitHubPicker()) return;
+            const changed = app.github_completion.collect(app.alloc, app.workspace_root, githubQuery(app, agent)) catch |err| {
+                debug_trace.logf("input", "GitHub completion could not start err={s}", .{@errorName(err)});
+                return;
+            };
+            if (changed) app.shell.render_requests.request(.footer);
+        }
+
+        pub fn githubPicker(app: *App, agent: *AppAgent) ?GitHubPicker {
+            if (comptime !hasGitHubPicker()) return null;
+            const query = githubQuery(app, agent) orelse return null;
+            const view = app.github_completion.view(app.workspace_root, query) orelse return null;
+            return .{ .query = query, .view = view };
+        }
+
+        pub fn acceptGitHubPicker(app: *App, agent: *AppAgent, max_input_len: usize) !?edit_contract.InsertResult {
+            const picker = githubPicker(app, agent) orelse return null;
+            if (picker.view.count == 0) return if (picker.view.loading) .inactive else null;
+            const query = picker.query;
+            const has_separator = query.end < app.input_runtime.edit_state.input.items.len;
+            var buffer: [16]u8 = undefined;
+            const replacement = try std.mem.print(&buffer, "{s}{d}{s}", .{
+                if (query.kind == .issue) "##" else "#",
+                picker.view.numbers[picker.view.index],
+                if (has_separator) "" else " ",
+            });
+            return try app.input_runtime.replacementState(&agent.pending_images).replaceRangeBounded(
+                app.alloc,
+                .{ .start = query.start, .end = query.end },
+                replacement,
+                query.start + replacement.len + @intFromBool(has_separator),
+                max_input_len,
+            );
         }
 
         pub fn visibleInlineSkillCompletion(app: *App, agent: *AppAgent) ?InlineSkillCompletion {

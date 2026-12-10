@@ -36,6 +36,7 @@ pub const debug = struct {
 };
 
 const app_lifecycle = @import("core/app/app_lifecycle.zig");
+const closer = @import("core/agent/runtime/closer.zig");
 const provider_runtime = @import("core/app/provider_runtime.zig");
 const auth_runtime = @import("core/auth/auth_runtime.zig");
 const command_auth = if (build_options.libtx) struct {} else @import("core/auth/command_auth.zig");
@@ -126,6 +127,7 @@ const skill_commands = @import("core/skills/skill_commands.zig");
 const skill_runtime = @import("core/skills/skill_runtime.zig");
 const cli_surface = @import("core/cli/cli_surface.zig");
 const t3_app_runtime = @import("core/app/t3_app_runtime.zig");
+const github_completion = @import("core/app/github_completion/github_completion.zig");
 const hooks = @import("core/hooks/hooks.zig");
 const subagent_domain = @import("core/subagent/domain.zig");
 const subagent_execution = @import("core/subagent/execution.zig");
@@ -661,6 +663,7 @@ const App = struct {
     prompt_history: PromptHistoryRuntime = .{},
     requested_resume: ?cli_surface.ResumeTarget = null,
     t3_session: t3_app_runtime.State = .{},
+    github_completion: if (host_target.is_wasm) void else github_completion.State = if (host_target.is_wasm) {} else .{},
     approval_screen: ApprovalScreenState = .{},
 
     should_exit: bool = false,
@@ -1204,7 +1207,11 @@ const App = struct {
     pub fn takeUpgradeRelaunchRequest(
         self: *App,
     ) ?auto_upgrade.RelaunchRequest {
-        return UpgradeAppRuntime.takeRelaunchForExit(self);
+        const request = UpgradeAppRuntime.takeRelaunchForExit(self);
+        if (comptime !host_target.is_wasm) {
+            if (request != null) closer.clearBeforeSave(&self.t3_session);
+        }
+        return request;
     }
 
     /// Native interactive exit. Runs only the work whose effects outlive the
@@ -1230,6 +1237,10 @@ const App = struct {
         self.releaseTerminalForProcessExit();
         defer app_lifecycle.uninstallAbnormalExitHandlers();
         shutdown_trace.mark("terminal_released");
+        if (comptime !host_target.is_wasm) {
+            closer.runBeforeSave();
+            self.github_completion.deinit(self.alloc);
+        }
 
         // Exit never waits, not even for a sign-in refresh, which is never cut
         // off: a preparation or prompt refresh still running ends with the
@@ -1331,7 +1342,11 @@ const App = struct {
     /// the cooperative host. Native interactive exit uses
     /// `shutdownForProcessExit`.
     pub fn deinit(self: *App) void {
-        if (comptime !host_target.is_wasm) self.t3_session.deinit(self.alloc);
+        if (comptime !host_target.is_wasm) {
+            closer.clearBeforeSave(&self.t3_session);
+            self.t3_session.deinit(self.alloc);
+            self.github_completion.deinit(self.alloc);
+        }
         // Shutdown is main's own; its subagents stop in stopChildren and
         // shutdownChildren. Main is named here, not found as the agent on
         // screen, so quitting from a subagent's screen stops main.
@@ -1452,7 +1467,8 @@ const App = struct {
     /// another instance's, or a subagent's (`app_lifecycle.closeOnHangup`);
     /// returns when no turn is running.
     pub fn closeOnHangup(self: *App) void {
-        app_lifecycle.closeOnHangup(AgentsAppRuntime.anyTurnProcessing(self));
+        const owned_t3_thread = if (comptime host_target.is_wasm) false else self.t3_session.ownsThread();
+        app_lifecycle.closeOnHangup(owned_t3_thread or AgentsAppRuntime.anyTurnProcessing(self));
     }
 
     pub fn releaseTerminal(self: *App) void {
@@ -1571,6 +1587,12 @@ const App = struct {
     }
 
     pub fn run(self: *App) !void {
+        if (comptime !host_target.is_wasm) {
+            if (self.usesT3Session()) closer.setBeforeSave(.{
+                .context = &self.t3_session,
+                .run = t3_app_runtime.State.settleOnClose,
+            });
+        }
         const callbacks = RenderAppRuntime.eventLoopCallbacks(self);
         // A command's `tx mcp call` asks the loop to build its context, so it
         // wakes the loop instead of waiting for its idle poll.
@@ -3947,7 +3969,12 @@ const App = struct {
 
     pub fn loopCollectFacts(ctx: *anyopaque) !void {
         const self: *App = @ptrCast(@alignCast(ctx));
-        if (comptime !host_target.is_wasm) try self.t3_session.tick(self);
+        if (comptime !host_target.is_wasm) {
+            try self.t3_session.tick(self);
+            if (!self.shell.render_requests.hasReason(.first_frame)) {
+                input_completion_runtime.CompletionRuntime(App).collectGitHubPicker(self, self.screenAgent());
+            }
+        }
         if (!try WorkerAppRuntime.authorizeInteractiveAdmission(self, self.screenAgent())) return;
 
         if (comptime !host_target.is_wasm) {

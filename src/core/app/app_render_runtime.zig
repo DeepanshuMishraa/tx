@@ -761,6 +761,8 @@ pub fn Runtime(comptime App: type) type {
             const copy_query = app.input_runtime.picker.activeCopyPickerQuery(&app.input_runtime.edit_state);
             const t3_footer = if (comptime @hasDecl(App, "t3Footer")) app.t3Footer() else null;
             const t3_picker = if (comptime @hasDecl(App, "t3Picker")) app.t3Picker() else null;
+            const completion_rt = input_completion_runtime.CompletionRuntime(App);
+            const github_picker = completion_rt.githubPicker(app, agent);
             const model_query = if (t3_footer == null) app.input_runtime.picker.activeModelPickerQuery(&app.input_runtime.edit_state) else null;
             // `/effort ` lists the current model's levels, whatever a `/model`
             // flow left pending.
@@ -831,6 +833,19 @@ pub fn Runtime(comptime App: type) type {
                 picker_anchor = picker.prefix.len;
                 model_picker_stage = if (picker.kind == .effort or picker.kind == .model_effort) .effort else .model;
             }
+            if (github_picker) |picker| {
+                const view = picker.view;
+                if (view.status) |status| {
+                    t3_picker_labels[0] = status;
+                    picker_items = t3_picker_labels[0..1];
+                } else {
+                    @memcpy(t3_picker_labels[0..view.count], view.labels[0..view.count]);
+                    picker_items = t3_picker_labels[0..view.count];
+                }
+                picker_index = view.index;
+                picker_window_start = view.window_start;
+                picker_anchor = picker.query.start;
+            }
 
             var copy_picker_failed = false;
             if (copy_query) |query| {
@@ -888,7 +903,6 @@ pub fn Runtime(comptime App: type) type {
                 );
             }
 
-            const completion_rt = input_completion_runtime.CompletionRuntime(App);
             const file_query = if (copy_query == null and model_query == null and provider_query == null and completion_rt.hasFileQuery(app))
                 app.input_runtime.picker.activeFilePickerQuery(&app.input_runtime.edit_state)
             else
@@ -1019,7 +1033,7 @@ pub fn Runtime(comptime App: type) type {
                 .shimmer_pos = shimmer_pos,
                 .now_ms = now_ms,
                 .show_local_slash_completions = t3_footer == null,
-                .model_query_active = t3_picker != null or copy_query != null or (model_query != null and !effort_command_without_levels),
+                .model_query_active = t3_picker != null or github_picker != null or copy_query != null or (model_query != null and !effort_command_without_levels),
                 .copy_query_active = copy_query != null,
                 .model_picker_stage = model_picker_stage,
                 .model_completions_loading = if (model_query != null and model_picker_stage == .model) app.isModelCacheLoading() else false,

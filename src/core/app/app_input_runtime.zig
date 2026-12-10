@@ -1859,6 +1859,7 @@ pub fn Runtime(comptime App: type) type {
                     try handleSemanticCtrlD(app, agent, max_input_len);
                 },
                 '\t' => {
+                    if (try acceptGitHubPicker(app, agent, max_input_len)) return;
                     if (comptime @hasDecl(App, "openT3Picker")) {
                         if (try app.openT3Picker()) return;
                     }
@@ -1976,6 +1977,7 @@ pub fn Runtime(comptime App: type) type {
                     return;
                 },
                 '\r' => {
+                    if (try acceptGitHubPicker(app, agent, max_input_len)) return;
                     if (comptime @hasDecl(App, "submitT3Composer")) {
                         if (try app.submitT3Composer()) return;
                     }
@@ -2160,6 +2162,13 @@ pub fn Runtime(comptime App: type) type {
             } else {
                 app_commands.Handlers(App).closeUsageMenu(app, "ctrl_c");
             }
+            app.shell.render_requests.request(.footer);
+            return true;
+        }
+
+        fn acceptGitHubPicker(app: *App, agent: *AppAgent, max_input_len: usize) !bool {
+            const result = (try completion_rt.acceptGitHubPicker(app, agent, max_input_len)) orelse return false;
+            if (result == .limit_exceeded) try input_limit_feedback.report(App, app, .composer, 1);
             app.shell.render_requests.request(.footer);
             return true;
         }

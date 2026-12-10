@@ -2,6 +2,7 @@
 const std = @import("std");
 const t3 = @import("../t3/t3.zig");
 const io_mod = @import("../shared/io.zig");
+const debug_trace = @import("../shared/debug_trace.zig");
 const text_utils = @import("../shared/text_utils.zig");
 const types = @import("../shared/types.zig");
 const ReasoningEffort = types.ReasoningEffort;
@@ -74,6 +75,11 @@ const Config = struct {
             .watch = thread_id.len != 0 and equal(io_mod.getenv("TX_T3_WATCH") orelse "", "1"),
         };
     }
+};
+
+const ExitTarget = struct {
+    config: Config,
+    model: ?t3.ModelSelection = null,
 };
 
 const Snapshot = struct {
@@ -154,7 +160,7 @@ const Action = union(enum) {
     unsettle,
 };
 
-const Settlement = enum { fresh_chat, exit };
+const exit_settle_timeout: std.Io.Duration = .fromMilliseconds(1200);
 
 /// The `/usage` panel: none at the tail, the limits shown, or a check
 /// running with a spinner in the panel's place.
@@ -316,7 +322,12 @@ pub const State = struct {
     /// The /errors choice; null until first read from the profile.
     error_notices: ?ErrorNotices = null,
     stop_after_ack: bool = false,
-    settlement: ?Settlement = null,
+    settlement_pending: bool = false,
+    /// Protected by mutex with the attached thread ID. The exit action can
+    /// read both from the signal closer while the UI is still running.
+    settled_before_exit: bool = false,
+    /// A creation T3 acknowledged while the composer still awaits the job.
+    created_thread_for_exit: ?[32]u8 = null,
     thread_settled: bool = false,
     /// A message sent to a settled thread waits in the composer while the
     /// thread unsettles, then goes out.
@@ -331,6 +342,11 @@ pub const State = struct {
             self.initialized = true;
         }
         return self.config != null;
+    }
+
+    pub fn ownsThread(self: *const State) bool {
+        const config = self.config orelse return false;
+        return !config.watch and config.thread_id.len != 0;
     }
 
     /// Tells the terminal (OSC 7577) that `TX_T3_THREAD=<id> tx` resumes this
@@ -411,7 +427,7 @@ pub const State = struct {
         if (self.send_after_unsettle and view.connection_note.len == 0) {
             view.connection_note = "Reopening the thread…";
         } else if (self.thread_settled and view.connection_note.len == 0) view.connection_note = "Settled · send a message to continue";
-        if (self.settlement != null and !cancelling) {
+        if (self.settlement_pending and !cancelling) {
             view.connection_note = if (self.stream().active) "Will settle after the turn" else "Settling in T3…";
         }
         const thread = field(if (self.projection) |snapshot| snapshot.value else .null, "thread");
@@ -565,13 +581,15 @@ pub const State = struct {
             }
         }
         if (projection) |value| {
+            self.mutex.lockUncancelable(io);
             var previous = self.projection;
-            defer if (previous) |*old| old.deinit();
             self.projection = value;
+            self.mutex.unlock(io);
+            defer if (previous) |*old| old.deinit();
             try self.renderMessages(app, value, if (previous) |old| old.value else .null);
             try self.syncRex(app.alloc, value.value);
             const settled = isSettled(field(value.value, "thread"));
-            if (settled and !self.thread_settled and self.settlement == null) {
+            if (settled and !self.thread_settled and !self.settlement_pending) {
                 try notice(app, if (self.rex.available())
                     "This thread is settled. Send a message to continue it, or /settle to close this tab."
                 else
@@ -630,7 +648,7 @@ pub const State = struct {
                     return;
                 }
                 if (job.action == .settle) {
-                    self.settlement = null;
+                    self.settlement_pending = false;
                     try report(app, "Could not settle the thread", err);
                     app.shell.render_requests.request(.footer);
                     return;
@@ -702,19 +720,22 @@ pub const State = struct {
         const io = io_mod.getIo();
         if (self.refresh) |*future| future.cancel(io);
         self.refresh = null;
-        if (self.attached_thread) |previous| alloc.free(previous);
-        self.attached_thread = next;
         if (self.config.?.thread_id.len != 0) {
             for (self.outgoing_follow_ups.items) |follow_up| alloc.free(follow_up.text);
             self.outgoing_follow_ups.clearRetainingCapacity();
         }
-        self.config.?.thread_id = next orelse "";
-        if (self.projection) |*previous| previous.deinit();
-        self.projection = null;
         self.remote_stream = .{};
         self.thread_settled = false;
         self.send_after_unsettle = false;
         self.mutex.lockUncancelable(io);
+        var previous_projection = self.projection;
+        defer if (previous_projection) |*previous| previous.deinit();
+        self.projection = null;
+        if (self.attached_thread) |previous| alloc.free(previous);
+        self.attached_thread = next;
+        self.config.?.thread_id = next orelse "";
+        self.settled_before_exit = false;
+        self.created_thread_for_exit = null;
         if (self.pending_projection) |*previous| previous.deinit();
         self.pending_projection = null;
         self.connection_failure = null;
@@ -724,19 +745,41 @@ pub const State = struct {
         self.uncertain_send = null;
     }
 
-    pub fn requestExit(self: *State, app: anytype) !bool {
+    pub fn requestExit(self: *State, app: anytype) bool {
         if (!self.active()) return false;
-        const creating = self.job != null and self.job.?.action == .create;
-        if (self.settlement == null and !creating and
-            (self.config.?.thread_id.len == 0 or (self.thread_settled and self.job == null))) return false;
-        self.settlement = .exit;
-        app.shell.render_requests.request(.footer);
-        try self.advanceSettlement(app);
+        app.should_exit = true;
         return true;
     }
 
+    pub fn settleOnClose(context: *anyopaque) void {
+        const self: *State = @ptrCast(@alignCast(context));
+        const io = io_mod.getIo();
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        const target = self.copyExitTarget(arena.allocator(), io) catch |err| {
+            reportExitSettlementFailure(err);
+            return;
+        } orelse return;
+        settleBeforeDeadline(io, arena.allocator(), target) catch |err| reportExitSettlementFailure(err);
+    }
+
+    fn copyExitTarget(self: *State, alloc: Allocator, io: std.Io) !?ExitTarget {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        var config = self.config orelse return null;
+        if (config.watch or self.settled_before_exit) return null;
+        const thread_id = if (config.thread_id.len != 0)
+            config.thread_id
+        else if (self.created_thread_for_exit) |*id|
+            id
+        else
+            return null;
+        config.thread_id = try alloc.dupe(u8, thread_id);
+        return .{ .config = config, .model = self.copyProjectedSelection(alloc) };
+    }
+
     fn advanceSettlement(self: *State, app: anytype) !void {
-        if (self.settlement == null or self.job != null or self.stop_job != null or self.stream().active) return;
+        if (!self.settlement_pending or self.job != null or self.stop_job != null or self.stream().active) return;
         if (self.config.?.thread_id.len == 0 or self.thread_settled) {
             try self.finishSettlement(app);
             return;
@@ -745,12 +788,12 @@ pub const State = struct {
     }
 
     fn finishSettlement(self: *State, app: anytype) !void {
-        const intent = self.settlement orelse return;
-        self.settlement = null;
-        if (intent == .exit) {
-            app.should_exit = true;
-            return;
-        }
+        if (!self.settlement_pending) return;
+        self.settlement_pending = false;
+        const io = io_mod.getIo();
+        self.mutex.lockUncancelable(io);
+        self.settled_before_exit = true;
+        self.mutex.unlock(io);
         // In Rex, /settle closes the thread's tab; closing the pane ends Tx.
         // The fresh composer below stays in case Rex can't close it.
         _ = self.rex.send(.close_tab);
@@ -1041,7 +1084,7 @@ pub const State = struct {
         defer app.alloc.free(images);
         const trimmed = std.mem.trim(u8, text, " \t\r\n");
         if (equal(trimmed, "/quit")) {
-            if (!try self.requestExit(app)) return false;
+            if (!self.requestExit(app)) return false;
             clearComposer(app);
             return true;
         }
@@ -1095,7 +1138,7 @@ pub const State = struct {
             clearComposer(app);
             return true;
         }
-        if (self.settlement != null) {
+        if (self.settlement_pending) {
             try notice(app, "Waiting to settle the T3 thread. Your draft is still in the composer.", false);
             return true;
         }
@@ -1616,7 +1659,7 @@ pub const State = struct {
                 return;
             }
             if (equal(name, "/settle")) {
-                self.settlement = .fresh_chat;
+                self.settlement_pending = true;
                 try self.advanceSettlement(app);
             } else if (self.thread_settled) {
                 try self.startAction(app.alloc, .unsettle);
@@ -2151,17 +2194,10 @@ pub const State = struct {
             .settle => .settle,
             .unsettle => .unsettle,
         };
-        if (action == .send or action == .settle) {
-            const selection = field(field(if (self.projection) |snapshot| snapshot.value else .null, "thread"), "modelSelection");
-            if (selection != .null) {
-                // A changed or incomplete selection schema cannot block a message to an existing thread.
-                const current = std.json.parseFromValueLeaky(t3.ModelSelection, arena, selection, .{ .ignore_unknown_fields = true }) catch null;
-                if (current) |model| job.model_to_remember = copySelection(arena, model) catch null;
-            }
-        }
+        if (action == .send or action == .settle) job.model_to_remember = self.copyProjectedSelection(arena);
         var config = self.config.?;
         config.thread_id = try arena.dupe(u8, config.thread_id);
-        const future = try io.concurrent(runAction, .{ job, io, config });
+        const future = try io.concurrent(runAction, .{ self, job, io, config });
         if (action == .stop) {
             self.stop_action = future;
             self.stop_job = job;
@@ -2174,7 +2210,75 @@ pub const State = struct {
             self.uncertain_send = null;
         }
     }
+
+    fn copyProjectedSelection(self: *const State, arena: Allocator) ?t3.ModelSelection {
+        const snapshot = self.projection orelse return null;
+        const selection = field(field(snapshot.value, "thread"), "modelSelection");
+        if (selection == .null) return null;
+        // A changed selection schema cannot block a command to the thread.
+        const model = std.json.parseFromValueLeaky(t3.ModelSelection, arena, selection, .{ .ignore_unknown_fields = true }) catch return null;
+        return copySelection(arena, model) catch null;
+    }
 };
+
+fn settleBeforeDeadline(io: std.Io, alloc: Allocator, target: ExitTarget) !void {
+    const Event = union(enum) { settled: anyerror!void, timeout: std.Io.Cancelable!void };
+    var events: [2]Event = undefined;
+    var select: std.Io.Select(Event) = .init(io, &events);
+    defer while (select.cancel()) |_| {};
+    try select.concurrent(.timeout, std.Io.sleep, .{ io, exit_settle_timeout, .awake });
+    try select.concurrent(.settled, settleExisting, .{ io, alloc, target });
+    switch (try select.await()) {
+        .settled => |result| try result,
+        .timeout => |result| {
+            try result;
+            return error.T3SettlementTimedOut;
+        },
+    }
+}
+
+test "T3 exit settles owned threads and skips watcher panes and settled threads" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const io = std.testing.io;
+    var state: State = .{ .config = .{ .thread_id = "thread-1", .origin = "", .token_file = "" } };
+    const target = (try state.copyExitTarget(alloc, io)).?;
+    try std.testing.expectEqualStrings("thread-1", target.config.thread_id);
+
+    state.config.?.watch = true;
+    try std.testing.expect((try state.copyExitTarget(alloc, io)) == null);
+    state.config.?.watch = false;
+    state.settled_before_exit = true;
+    try std.testing.expect((try state.copyExitTarget(alloc, io)) == null);
+
+    state.config.?.thread_id = "";
+    state.settled_before_exit = false;
+    state.created_thread_for_exit = @splat('a');
+    const created = (try state.copyExitTarget(alloc, io)).?;
+    try std.testing.expectEqualStrings(&state.created_thread_for_exit.?, created.config.thread_id);
+}
+
+fn settleExisting(io: std.Io, alloc: Allocator, target: ExitTarget) anyerror!void {
+    const config = target.config;
+    var client: std.http.Client = .{ .allocator = std.heap.page_allocator, .io = io };
+    defer client.deinit();
+    const endpoint = try connection.readExisting(alloc, &client, config.origin, config.token_file);
+    defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
+    const session: t3.Session = .{ .client = &client, .endpoint = endpoint, .thread_id = config.thread_id };
+    const command_id = randomId(io);
+    _ = try session.settle(alloc, &command_id);
+    if (target.model) |model| t3.preference.save(alloc, endpoint.origin, model) catch |err| {
+        debug_trace.logf("t3", "model preference on exit failed err={s}", .{@errorName(err)});
+    };
+}
+
+fn reportExitSettlementFailure(err: anyerror) void {
+    debug_trace.logf("t3", "thread settlement on exit failed err={s}", .{@errorName(err)});
+    std.Io.File.stderr().writeStreamingAll(io_mod.getIo(), "tx: Could not settle the T3 thread before exit.\n") catch {
+        // On terminal hangup stderr can already be closed.
+    };
+}
 
 fn refreshLoop(self: *State, alloc: Allocator, io: std.Io, config: Config) void {
     while (true) {
@@ -2333,15 +2437,15 @@ fn readCatalog(alloc: Allocator, client: *std.http.Client, endpoint: t3.Endpoint
     return catalog;
 }
 
-fn runAction(job: *ActionJob, io: std.Io, config: Config) void {
-    applyAction(job, io, config) catch |err| {
+fn runAction(state: *State, job: *ActionJob, io: std.Io, config: Config) void {
+    applyAction(state, job, io, config) catch |err| {
         job.failure = err;
     };
     job.done.store(true, .release);
     shell_runtime.wakeLoop();
 }
 
-fn applyAction(job: *ActionJob, io: std.Io, config: Config) !void {
+fn applyAction(state: *State, job: *ActionJob, io: std.Io, config: Config) !void {
     const alloc = job.arena.allocator();
     var client: std.http.Client = .{ .allocator = std.heap.page_allocator, .io = io };
     defer client.deinit();
@@ -2398,6 +2502,9 @@ fn applyAction(job: *ActionJob, io: std.Io, config: Config) !void {
             var new_session = session;
             new_session.thread_id = &job.message_id;
             _ = try new_session.create(alloc, &job.command_id, project_id, "New thread", create.model, create.runtime_mode);
+            state.mutex.lockUncancelable(io);
+            state.created_thread_for_exit = job.message_id;
+            state.mutex.unlock(io);
             job.created_thread = true;
             remember = create.model;
             if (create.prompt) |prompt| {

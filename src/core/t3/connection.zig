@@ -10,6 +10,15 @@ const Allocator = std.mem.Allocator;
 const max_secret_bytes = 16 * 1024;
 
 pub fn read(alloc: Allocator, client: *std.http.Client, origin_override: []const u8, token_override: []const u8) !rpc.Endpoint {
+    return readWithPolicy(alloc, client, origin_override, token_override, true);
+}
+
+/// Loads the saved connection without starting a service or pairing.
+pub fn readExisting(alloc: Allocator, client: *std.http.Client, origin_override: []const u8, token_override: []const u8) !rpc.Endpoint {
+    return readWithPolicy(alloc, client, origin_override, token_override, false);
+}
+
+fn readWithPolicy(alloc: Allocator, client: *std.http.Client, origin_override: []const u8, token_override: []const u8, allow_start: bool) !rpc.Endpoint {
     const io = client.io;
     const home = io_mod.homeDir();
     const profile = (try profiles.activeRoot(alloc, home)) orelse return error.T3ProfileUnavailable;
@@ -29,7 +38,7 @@ pub fn read(alloc: Allocator, client: *std.http.Client, origin_override: []const
         std.mem.trim(u8, saved, " \t\r\n")
     else
         try localOrigin(alloc, io, home);
-    if (automatic) try ensureLocalServer(alloc, io, home, origin);
+    if (automatic and allow_start) try ensureLocalServer(alloc, io, home, origin);
     if (origin_override.len != 0 and token_override.len == 0) return error.T3SignInRequired;
     const token_path = if (token_override.len != 0)
         token_override
@@ -37,7 +46,7 @@ pub fn read(alloc: Allocator, client: *std.http.Client, origin_override: []const
         try std.Io.Dir.path.join(alloc, &.{ store, if (automatic) "access-token" else "remote-access-token" });
     if (!std.Io.Dir.path.isAbsolute(token_path)) return error.InvalidT3TokenPath;
     const raw = std.Io.Dir.cwd().readFileAlloc(io, token_path, alloc, .limited(max_secret_bytes)) catch |err| switch (err) {
-        error.FileNotFound => if (automatic and token_override.len == 0)
+        error.FileNotFound => if (automatic and token_override.len == 0 and allow_start)
             try pairLocal(alloc, io, store, token_path)
         else
             return error.T3SignInRequired,

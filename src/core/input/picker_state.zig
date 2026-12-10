@@ -2,6 +2,7 @@ const std = @import("std");
 const file_picker_path = @import("file_picker_path.zig");
 const file_completion_state = @import("file_completion_state.zig");
 const editor_state = @import("editor_state.zig");
+const github_reference = @import("github_reference.zig");
 const fuzzy_match = @import("../shared/fuzzy_match.zig");
 
 const Allocator = std.mem.Allocator;
@@ -31,6 +32,7 @@ pub const InlinePickerKind = enum {
     copy,
     provider,
     file,
+    github,
     skill,
 };
 
@@ -365,6 +367,7 @@ pub const State = struct {
         if (self.rawFilePickerQuery(editor) != null) return .file;
         if (findInlineSkillQuery(editor.input.items, editor.cursor) != null) return .skill;
         if (findInlineSlashQuery(editor.input.items, editor.cursor) != null) return .slash;
+        if (github_reference.find(editor.input.items, editor.cursor) != null) return .github;
         const trimmed = std.mem.trimStart(u8, editor.input.items, " \t\r\n");
         if (trimmed.len > 0 and trimmed[0] == '/') return .slash;
         return null;
@@ -586,7 +589,7 @@ pub const State = struct {
 
 fn suppressionForHistoryRecall(trigger: ?InlinePickerKind) ?InlinePickerSuppression {
     const kind = trigger orelse return null;
-    if (kind != .slash and kind != .copy) return null;
+    if (kind != .slash and kind != .copy and kind != .github) return null;
     return .{ .history_recall_until_edit = kind };
 }
 

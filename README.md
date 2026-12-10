@@ -37,11 +37,13 @@ When you connect to a remote T3 machine from a Mac, run Tx in that machine's ter
 
 Enter sends text to the shared thread. Type `/provider`, `/model`, or `/effort` and press Enter or Tab to open its picker. Select a provider and a model. Tx opens the thinking-level picker when the model offers reasoning choices. Picking a model in a fresh composer creates a thread with that selection. Press Escape twice, use `/stop`, or press Ctrl+C to stop the current server run.
 
+In a repository with a GitHub remote, type `#` to list recent pull requests or `##` to list recent issues. Type a number such as `#152` to look up a specific pull request, or type part of a title to filter the list. Use the arrow keys to choose a row and press Tab or Enter to insert the reference. The picker uses your GitHub CLI sign-in.
+
 Use `/followup` to choose Queue or Steer. Queue sends the follow-up to T3 for the next turn. Steer sends it to the active run immediately. Pending follow-ups appear above the composer. Tx defaults to Steer and remembers your choice in its profile. T3 Code desktop saves its own follow-up preference on the device running the app.
 
 Tx shows the prompt as soon as you send it and follows the reply as T3 generates it. The turn summary shows elapsed time, an estimate of the tokens you typed, and the output token count T3 reports when available. The footer shows your selected thinking level or the model's default. Use `/sound` to control Tx's cues: `all`, `on`, `max`, `tools` (only a soft tick as each tool call starts and ends), or `none`. For Rex on a Mac connected to a remote Tx session, enable **Play sounds** in **Settings → Notifications → Program Activity** for Rex's activity cues.
 
-`/settle` settles the thread in T3 and opens a fresh composer; in Rex it closes the thread's tab instead. Settled threads remain in `/threads` for review. Use `/unsettle` to continue one. Quitting with `/quit` or two presses of Ctrl+C settles the current thread before exit. The next chat keeps your last confirmed provider, model, and thinking level.
+`/settle` settles the thread in T3 and opens a fresh composer; in Rex it closes the thread's tab instead. Settled threads remain in `/threads` for review. Use `/unsettle` to continue one. Tx also settles the current thread when you close its Rex tab, run `/quit`, or press Ctrl+C twice. If T3 cannot confirm settlement promptly, Tx still exits. The next chat keeps your last confirmed provider, model, and thinking level.
 
 Tool calls, file edits, searches, subagents, and plans appear as tool rows. When the agent asks for approval or asks a question, Tx shows it and lists the choices under an empty composer. Press Enter to pick one, or type your own answer to a question.
 

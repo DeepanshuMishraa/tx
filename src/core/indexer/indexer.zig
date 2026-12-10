@@ -110,6 +110,29 @@ pub fn ignoreFiles(arena: Allocator, workspace_root: []const u8) Allocator.Error
 
 pub const RepoFiltersError = error{ OutOfMemory, RepoConfigUnavailable };
 
+/// Literal fetch URLs from the repository's config, with origin first.
+/// Storage belongs to the caller's arena.
+pub fn repoRemoteUrls(arena: Allocator, workspace_root: []const u8) ![]const []const u8 {
+    if (!std.Io.Dir.path.isAbsolute(workspace_root)) return &.{};
+    const found = try layout.discover(arena, workspace_root) orelse return &.{};
+    const path = try std.Io.Dir.path.join(arena, &.{ found.common_dir, "config" });
+    const content = switch (try bounded_read.readAbsolute(arena, path, 1024 * 1024)) {
+        .content => |bytes| bytes,
+        .missing, .unavailable => return &.{},
+    };
+    var urls: std.ArrayList([]const u8) = .empty;
+    for (try git_config.parse(arena, content)) |entry| {
+        if (!std.mem.eql(u8, entry.section, "remote") or !std.mem.eql(u8, entry.name, "url")) continue;
+        const remote = entry.subsection orelse continue;
+        const url = entry.value orelse continue;
+        if (std.mem.eql(u8, remote, "origin"))
+            try urls.insert(arena, 0, url)
+        else
+            try urls.append(arena, url);
+    }
+    return urls.items;
+}
+
 /// Finds the repository containing the absolute `workspace_root` and every
 /// filter driver its own config defines: `config`, `config.worktree` and the
 /// files they include, counting every `includeIf` as included so no condition

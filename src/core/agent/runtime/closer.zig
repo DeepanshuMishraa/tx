@@ -57,6 +57,43 @@ var host_finish: std.atomic.Value(?Finish) = .init(null);
 /// Set by `start` on the host's main thread, and read only there.
 var started = false;
 
+pub const BeforeSave = struct {
+    context: *anyopaque,
+    run: *const fn (*anyopaque) void,
+};
+
+var before_save_mutex: std.Io.Mutex = .init;
+var before_save: ?BeforeSave = null;
+
+/// Installs an interactive host's bounded exit action. The context must
+/// outlive registration, including while the signal closer calls it.
+pub fn setBeforeSave(action: BeforeSave) void {
+    const io = io_mod.getIo();
+    before_save_mutex.lockUncancelable(io);
+    defer before_save_mutex.unlock(io);
+    before_save = action;
+}
+
+pub fn clearBeforeSave(context: *anyopaque) void {
+    const io = io_mod.getIo();
+    before_save_mutex.lockUncancelable(io);
+    defer before_save_mutex.unlock(io);
+    if (before_save) |action| if (action.context == context) {
+        before_save = null;
+    };
+}
+
+/// The terminal quit and signal paths share one exit action. Hold the lock
+/// through the call so neither path can end the process mid-action.
+pub fn runBeforeSave() void {
+    const io = io_mod.getIo();
+    before_save_mutex.lockUncancelable(io);
+    defer before_save_mutex.unlock(io);
+    const action = before_save orelse return;
+    before_save = null;
+    action.run(action.context);
+}
+
 const hold_poll_ms: u64 = 50;
 var held_claims_for_test: std.atomic.Value(u32) = .init(0);
 
@@ -120,6 +157,7 @@ fn claimOrHold(claim: i32) void {
 /// tx started (`stopEveryProcess`). Returns how many records it saved. A
 /// terminal that hangs up closes through this on the main thread.
 pub fn saveAndStop() usize {
+    runBeforeSave();
     // This thread ends tx after the save, so it must never hold for it.
     close_latch.enterClose();
     // From here on no child starts: the process door holds on the latch
@@ -243,3 +281,20 @@ pub fn resetForTest() void {
 }
 
 // Tests.
+
+test "the terminal and signal closer share a single exit action" {
+    const Counter = struct {
+        calls: usize = 0,
+
+        fn run(context: *anyopaque) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            self.calls += 1;
+        }
+    };
+    var counter: Counter = .{};
+    setBeforeSave(.{ .context = &counter, .run = Counter.run });
+    defer clearBeforeSave(&counter);
+    runBeforeSave();
+    runBeforeSave();
+    try std.testing.expectEqual(@as(usize, 1), counter.calls);
+}
