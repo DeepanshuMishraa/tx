@@ -18,6 +18,10 @@ const program_resume = @import("ui/terminal/program_resume.zig");
 const feedback = @import("core/feedback/runtime.zig");
 const settings_schema = @import("core/config/settings_schema.zig");
 
+test {
+    _ = @import("core/app/github_completion/github_completion.zig");
+}
+
 fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, arena, json, .{});
 }

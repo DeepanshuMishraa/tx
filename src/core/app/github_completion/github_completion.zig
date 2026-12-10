@@ -19,13 +19,14 @@ const Allocator = std.mem.Allocator;
 const recent_query = std.fmt.comptimePrint(
     \\query($owner: String!, $name: String!) {{
     \\  repository(owner: $owner, name: $name) {{
-    \\    pullRequests(first: {d}, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ number title }} }}
-    \\    issues(first: {d}, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ number title }} }}
+    \\    pullRequests(states: OPEN, first: {d}, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ number title }} }}
+    \\    issues(states: OPEN, first: {d}, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ number title }} }}
     \\  }}
     \\}}
 ,
     .{ recent_per_kind, recent_per_kind },
 );
+const exact_projection = "[select(.state == \"open\") | {number,title,pr:has(\"pull_request\")}]";
 
 const Entry = struct {
     number: u32,
@@ -269,7 +270,7 @@ fn fetchEntries(job: *Job) ![]const Entry {
             "--method",
             "GET",
             "--jq",
-            "[{number,title,pr:has(\"pull_request\")}]",
+            exact_projection,
             try arena.print("repos/{s}/{s}/issues/{d}", .{ repo.owner, repo.name, number }),
         },
     };
@@ -346,6 +347,12 @@ fn parseEntries(arena: Allocator, bytes: []const u8) ![]const Entry {
         };
     }
     return entries;
+}
+
+test "GitHub completion requests only open references" {
+    try std.testing.expect(std.mem.find(u8, recent_query, "pullRequests(states: OPEN,") != null);
+    try std.testing.expect(std.mem.find(u8, recent_query, "issues(states: OPEN,") != null);
+    try std.testing.expect(std.mem.find(u8, exact_projection, "select(.state == \"open\")") != null);
 }
 
 test "GitHub completion accepts GitHub remotes and filters numbered references by kind" {
