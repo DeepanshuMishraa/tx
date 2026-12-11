@@ -10,6 +10,7 @@ const token_estimate = @import("../shared/token_estimate.zig");
 const pasted_blocks = @import("../input/pasted_blocks.zig");
 const list_window = @import("../shared/list_window.zig");
 const rex_workspace = @import("../rex_workspace/rex_workspace.zig");
+const leaf = @import("../leaf/leaf.zig");
 const connection = @import("../t3/t3.zig").connection;
 const shell_runtime = @import("../../ui/shell_runtime.zig");
 const image_preview = @import("../../ui/image_preview/image_preview.zig");
@@ -178,7 +179,7 @@ const Action = union(enum) {
 };
 
 /// The commands the `/` picker lists. Ties in use keep this order.
-const commands = [_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/fast", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/clear", "/sound", "/help", "/quit" };
+const commands = [_][]const u8{ "/model", "/provider", "/new", "/threads", "/effort", "/fast", "/mode", "/plan", "/rename", "/agents", "/stop", "/settle", "/unsettle", "/archive", "/followup", "/errors", "/usage", "/widget", "/pr", "/checks", "/diff", "/clear", "/sound", "/help", "/quit" };
 const thread_only_commands = [_][]const u8{ "/effort", "/stop", "/settle", "/unsettle", "/plan", "/rename", "/agents", "/archive" };
 const CommandUsage = [commands.len]u32;
 
@@ -1242,6 +1243,13 @@ pub const State = struct {
             clearComposer(app);
             return true;
         }
+        // Local to Tx: leaf opens beside it, whatever T3 is doing.
+        if (leaf.parse(trimmed)) |parsed| {
+            app.recordT3SentText(trimmed);
+            try self.openLeaf(app, trimmed[0..command_end], parsed);
+            clearComposer(app);
+            return true;
+        }
         if (self.settlement_pending) {
             try notice(app, "Waiting to settle the T3 thread. Your draft is still in the composer.", false);
             return true;
@@ -1568,6 +1576,25 @@ pub const State = struct {
         self.live_reply.clearRetainingCapacity();
         try app.clearT3Transcript();
         if (self.projection) |snapshot| try self.renderMessages(app, snapshot, .null);
+    }
+
+    fn openLeaf(self: *State, app: anytype, command: []const u8, parsed: leaf.Parsed) !void {
+        const view = switch (parsed) {
+            .usage => |usage| return notice(app, usage, true),
+            .view => |view| view,
+        };
+        self.recordCommand(app.alloc, command);
+        var buf: [leaf.max_argv][]const u8 = undefined;
+        if (self.rex.send(.{ .open_beside = leaf.argv(view, &buf) })) {
+            if (view.opensChecks()) try notice(app, "Opening this branch's pull request in leaf. Press 5 there for Checks.", false);
+            return;
+        }
+        var text: std.Io.Writer.Allocating = .init(app.alloc);
+        defer text.deinit();
+        try text.writer.writeAll("Run `");
+        try leaf.writeCommand(view, &text.writer);
+        try text.writer.writeAll(if (view.opensChecks()) "` in another terminal, then press 5 for Checks." else "` in another terminal.");
+        try notice(app, text.written(), false);
     }
 
     fn writeUsage(self: *State, app: anytype) !void {

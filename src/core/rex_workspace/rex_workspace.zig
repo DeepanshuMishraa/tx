@@ -35,6 +35,8 @@ pub const Command = union(enum) {
     close_tab,
     /// Asks the Rex app to show the tab Tx runs in.
     show_tab,
+    /// Opens a focused pane beside Tx running `argv`; Tx does not track it.
+    open_beside: []const []const u8,
 
     fn dupe(self: Command, alloc: std.mem.Allocator) !Command {
         return switch (self) {
@@ -45,6 +47,11 @@ pub const Command = union(enum) {
             .close_pane => |key| .{ .close_pane = try alloc.dupe(u8, key) },
             .close_tab => .close_tab,
             .show_tab => .show_tab,
+            .open_beside => |args| blk: {
+                const owned = try alloc.alloc([]const u8, args.len);
+                for (owned, args) |*slot, arg| slot.* = try alloc.dupe(u8, arg);
+                break :blk .{ .open_beside = owned };
+            },
         };
     }
 };
@@ -246,6 +253,14 @@ pub const Workspace = struct {
                 _ = cli.capture(&.{ "block", "close", pane.block }, &out) orelse return error.RexBlockCloseFailed;
             },
             .close_tab => _ = cli.capture(&.{ "block", "close", target.block }, &out) orelse return error.RexBlockCloseFailed,
+            .open_beside => |args| {
+                var argv: Argv = .{};
+                // Rex starts commands with the login shell's environment, which finds them on its PATH.
+                argv.add(&.{ "split", "-b", target.block, "--split=right", "--ratio", pane_ratio, "--focus", "--json", "-c", self.workspace_root, "--", "/usr/bin/env" });
+                if (argv.len + args.len > argv.buf.len) return error.RexArgvTooLong;
+                argv.add(args);
+                _ = cli.capture(argv.items(), &out) orelse return error.RexSplitFailed;
+            },
         }
     }
 

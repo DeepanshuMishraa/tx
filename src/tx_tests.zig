@@ -19,6 +19,7 @@ const feedback = @import("core/feedback/runtime.zig");
 const settings_schema = @import("core/config/settings_schema.zig");
 const github_reference = @import("core/input/github_reference.zig");
 const image_attachments = @import("core/images/image_attachments.zig");
+const leaf = @import("core/leaf/leaf.zig");
 
 test {
     _ = @import("core/app/github_completion/github_completion.zig");
@@ -233,6 +234,52 @@ test "a command that exits non-zero shows as failed" {
     ))) orelse return error.NotATool;
     try testing.expectEqual(activity.State.failed, row.state);
     try testing.expectEqualStrings("Ran zig build", try row.phrase(a, "/repo"));
+}
+
+// --- leaf ---
+
+test "leaf commands open pull requests, checks, and diffs" {
+    var buf: [leaf.max_argv][]const u8 = undefined;
+    const Case = struct { text: []const u8, argv: []const []const u8, command: []const u8 };
+    const cases = [_]Case{
+        .{ .text = "/pr", .argv = &.{ "leaf", "pr" }, .command = "leaf pr" },
+        .{ .text = "/pr 12", .argv = &.{ "leaf", "pr", "12" }, .command = "leaf pr 12" },
+        .{ .text = "/checks owner/repo#3", .argv = &.{ "leaf", "pr", "owner/repo#3" }, .command = "leaf pr owner/repo#3" },
+        .{ .text = "/diff", .argv = &.{ "leaf", "diff" }, .command = "leaf diff" },
+        .{ .text = "/diff staged", .argv = &.{ "leaf", "diff", "--staged" }, .command = "leaf diff --staged" },
+        .{ .text = " /diff branch ", .argv = &.{ "leaf", "diff", "--branch" }, .command = "leaf diff --branch" },
+        .{ .text = "/diff main...HEAD", .argv = &.{ "leaf", "diff", "main...HEAD" }, .command = "leaf diff main...HEAD" },
+    };
+    for (cases) |case| {
+        const view = switch (leaf.parse(case.text) orelse return error.NotLeaf) {
+            .view => |view| view,
+            .usage => return error.UnexpectedUsage,
+        };
+        const args = leaf.argv(view, &buf);
+        try testing.expectEqual(case.argv.len, args.len);
+        for (case.argv, args) |want, got| try testing.expectEqualStrings(want, got);
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        try leaf.writeCommand(view, &out.writer);
+        try testing.expectEqualStrings(case.command, out.written());
+        try testing.expect(!view.opensChecks());
+    }
+
+    const checks = (leaf.parse("/checks") orelse return error.NotLeaf).view;
+    try testing.expect(checks.opensChecks());
+    try testing.expectEqualStrings("/bin/sh", leaf.argv(checks, &buf)[0]);
+}
+
+test "leaf commands refuse arguments leaf would read as flags" {
+    for ([_][]const u8{ "/pr --web", "/checks 1 2", "/diff -s", "/diff a\x1bb" }) |text| {
+        switch (leaf.parse(text) orelse return error.NotLeaf) {
+            .usage => {},
+            .view => return error.ExpectedUsage,
+        }
+    }
+    for ([_][]const u8{ "/prs", "/provider", "/differ", "pr" }) |text| {
+        try testing.expectEqual(@as(?leaf.Parsed, null), leaf.parse(text));
+    }
 }
 
 test "T3 run IDs end in the turn ordinal" {
