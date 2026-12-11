@@ -3252,3 +3252,20 @@ fn isSubagentThread(thread: Value) bool {
     return string(field(field(thread, "lineage"), "parentThreadId")).len != 0 or
         string(field(thread, "parentThreadId")).len != 0;
 }
+
+test "T3 pickers show an enabled provider that needs sign-in" {
+    var state: State = .{ .initialized = true };
+    state.config = .{ .origin = "", .token_file = "", .thread_id = "" };
+    var snapshot: Snapshot = .{ .arena = .init(std.testing.allocator) };
+    defer snapshot.deinit();
+    snapshot.value = try std.json.parseFromSliceLeaky(Value, snapshot.arena.allocator(),
+        \\{"providers":[{"instanceId":"claudeAgent","displayName":"Claude","enabled":true,"installed":true,"status":"error","auth":{"status":"unauthenticated"}},{"instanceId":"disabled","enabled":false,"installed":true,"auth":{"status":"unauthenticated"}}]}
+    , .{});
+    state.catalog = snapshot;
+    for ([_][]const u8{ "/provider ", "/model " }) |input| {
+        const view = state.picker(input, "/workspace", &.{}) orelse return error.MissingProvider;
+        try std.testing.expectEqual(@as(usize, 1), view.count);
+        try std.testing.expectEqualStrings("claudeAgent", view.ids[0]);
+        try std.testing.expectEqualStrings("Claude · sign-in required", view.labels[0]);
+    }
+}
