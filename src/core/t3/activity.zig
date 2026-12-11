@@ -166,6 +166,13 @@ fn providerTool(alloc: std.mem.Allocator, item: Value, state: State) !Tool {
     return .{ .name = if (name.len == 0) "tool" else name, .kind = .mcp, .arguments_json = raw, .state = state, .result = result };
 }
 
+/// The unified diff in T3's reply to `orchestration.getTurnItem`, or "" when
+/// the item has none. Borrowed from `reply`.
+pub fn editDiff(reply: Value) []const u8 {
+    const own = string(field(reply, "diffStr"));
+    return if (own.len != 0) own else string(field(field(reply, "item"), "diffStr"));
+}
+
 pub fn itemState(item: Value) State {
     const status = string(field(item, "status"));
     if (eql(status, "completed")) return .completed;

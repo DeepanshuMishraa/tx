@@ -120,6 +120,10 @@ pub const Session = struct {
         return call(self.client, self.endpoint, arena, .thread, .{ .threadId = self.thread_id });
     }
 
+    pub fn turnItem(self: Session, arena: std.mem.Allocator, item_id: []const u8) !Value {
+        return call(self.client, self.endpoint, arena, .turn_item, .{ .threadId = self.thread_id, .itemId = item_id });
+    }
+
     pub fn send(self: Session, arena: std.mem.Allocator, command_id: []const u8, message_id: []const u8, message: Outgoing) !Value {
         if (std.mem.trim(u8, message.text, " \r\t\n").len == 0 and message.attachments.len == 0) return error.EmptyT3Message;
         return self.dispatch(arena, messagePayload(self.thread_id, command_id, message_id, message));

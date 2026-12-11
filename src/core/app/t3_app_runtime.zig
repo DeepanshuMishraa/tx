@@ -30,6 +30,7 @@ const max_follow_up_preview_bytes = 512;
 const FollowUp = t3.preference.FollowUp;
 const ErrorNotices = t3.preference.ErrorNotices;
 const UsageWidget = t3.preference.UsageWidget;
+const InlineDiffs = t3.preference.InlineDiffs;
 const ui_render = @import("../../ui/render.zig");
 const skill_contract = @import("../skills/skill_contract.zig");
 const registered_entities = @import("../input/registered_entities.zig");
@@ -311,6 +312,20 @@ pub const State = struct {
     skill_label_text: SkillLabelText = .{},
     rex: rex_workspace.Workspace = .{},
     rex_started: bool = false,
+    /// Edits draw their diff under their row; `i` flips it. Null until read
+    /// from the profile.
+    inline_diffs: ?InlineDiffs = null,
+    /// The thread has a finished edit, so `i` has a diff to show.
+    saw_edit: bool = false,
+    /// Each edit's unified diff by item ID, "" when T3 has none. T3 leaves
+    /// diffs out of the projection, so they are read when first shown.
+    diffs: std.StringHashMapUnmanaged([]u8) = .empty,
+    /// Edits the next diff read asks T3 for.
+    diffs_wanted: std.ArrayList([]u8) = .empty,
+    diff_read: ?*DiffRead = null,
+    diff_read_task: ?std.Io.Future(void) = null,
+    /// Diffs arrived after their rows were drawn: redraw once no turn streams.
+    diffs_stale: bool = false,
     /// The tab label last sent to Rex.
     tab_title: std.ArrayList(u8) = .empty,
     /// Subagents with a Rex pane: true while open, false once closed.
@@ -541,6 +556,16 @@ pub const State = struct {
         if (self.discovery) |*future| future.cancel(io);
         if (self.usage_poll) |*future| future.cancel(io);
         if (self.usage_check) |*future| future.cancel(io);
+        if (self.diff_read_task) |*future| future.cancel(io);
+        if (self.diff_read) |read| read.destroy(alloc);
+        var diffs = self.diffs.iterator();
+        while (diffs.next()) |entry| {
+            alloc.free(entry.key_ptr.*);
+            alloc.free(entry.value_ptr.*);
+        }
+        self.diffs.deinit(alloc);
+        for (self.diffs_wanted.items) |id| alloc.free(id);
+        self.diffs_wanted.deinit(alloc);
         self.usage_spinning.store(false, .release);
         if (self.usage_spinner) |*future| future.cancel(io);
         if (self.attached_thread) |id| alloc.free(id);
@@ -621,6 +646,7 @@ pub const State = struct {
             self.usage_check = null;
         }
         try self.turnUsageSpinner(app);
+        try self.collectDiffs(app);
         const live_usage = self.usageWidget() == .on and !self.config.?.watch;
         if (!live_usage and self.usage_poll != null and self.usage_poll_repeats) {
             self.usage_poll.?.cancel(io);
@@ -2276,6 +2302,82 @@ pub const State = struct {
             .result = row.result,
         } });
         state.* = row.state;
+        if (row.kind != .edit or row.state != .completed) return;
+        self.saw_edit = true;
+        if (self.inlineDiffs() == .on) try self.showDiff(app, id);
+    }
+
+    /// `i` with nothing typed, once the thread has edited a file: shows or
+    /// hides each edit's diff under its row.
+    pub fn toggleDiffs(self: *State, app: anytype) !bool {
+        if (!self.active() or !self.saw_edit) return false;
+        // Redrawing now would draw the streaming reply twice (see `clearScreen`).
+        if (self.stream().active) {
+            try notice(app, "Press i once the turn ends.", false);
+            return true;
+        }
+        const choice: InlineDiffs = if (self.inlineDiffs() == .on) .off else .on;
+        self.inline_diffs = choice;
+        t3.preference.saveInlineDiffs(app.alloc, choice) catch |err| {
+            try report(app, "Couldn't save the diff choice (it applies until Tx exits)", err);
+        };
+        try self.clearScreen(app);
+        return true;
+    }
+
+    /// The `i` choice, read from the profile the first time it's needed.
+    fn inlineDiffs(self: *State) InlineDiffs {
+        if (self.inline_diffs) |choice| return choice;
+        // An unreadable choice hides diffs, the default.
+        var buffer: [3 * std.Io.Dir.max_path_bytes]u8 = undefined;
+        var fixed = std.heap.FixedBufferAllocator.init(&buffer);
+        const choice = t3.preference.loadInlineDiffs(fixed.allocator()) catch .off;
+        self.inline_diffs = choice;
+        return choice;
+    }
+
+    /// Draws the diff of edit `id` under its row, or asks T3 for it.
+    fn showDiff(self: *State, app: anytype, id: []const u8) !void {
+        if (self.diffs.get(id)) |diff| return app.writeT3Diff(diff);
+        for (self.diffs_wanted.items) |wanted| {
+            if (equal(wanted, id)) return;
+        }
+        if (self.diffs_wanted.items.len == max_displayed_messages) return;
+        try self.diffs_wanted.ensureUnusedCapacity(app.alloc, 1);
+        self.diffs_wanted.appendAssumeCapacity(try app.alloc.dupe(u8, id));
+    }
+
+    /// Keeps the diffs a read brought back, redraws once no turn streams,
+    /// and starts the next read.
+    fn collectDiffs(self: *State, app: anytype) !void {
+        const io = io_mod.getIo();
+        if (self.diff_read) |read| {
+            if (!read.done.load(.acquire)) return;
+            if (self.diff_read_task) |*future| future.await(io);
+            self.diff_read_task = null;
+            self.diff_read = null;
+            defer read.destroy(app.alloc);
+            for (read.ids, read.diffs) |*id, *slot| {
+                const diff = slot.* orelse continue;
+                if (self.diffs.count() == max_displayed_messages) break;
+                const entry = try self.diffs.getOrPut(app.alloc, id.*);
+                if (entry.found_existing) continue;
+                entry.value_ptr.* = diff;
+                id.* = &.{};
+                slot.* = null;
+                self.diffs_stale = true;
+            }
+            if (read.failure) |err| try report(app, "T3 diffs", err);
+        }
+        if (self.diffs_stale and self.inlineDiffs() == .on and !self.stream().active) {
+            self.diffs_stale = false;
+            try self.clearScreen(app);
+        }
+        if (self.diff_read != null or self.diffs_wanted.items.len == 0) return;
+        const read = try DiffRead.create(app.alloc, try self.diffs_wanted.toOwnedSlice(app.alloc));
+        errdefer read.destroy(app.alloc);
+        self.diff_read_task = try io.concurrent(readDiffs, .{ read, app.alloc, io, self.config.? });
+        self.diff_read = read;
     }
 
     /// Closes a finished run's tool group and writes its summary once.
@@ -2980,6 +3082,66 @@ fn firstText(item: Value, keys: []const []const u8) []const u8 {
 }
 
 /// Frees a map whose keys the map owns.
+/// One background read of edit diffs. The task fills `diffs` and `failure`,
+/// then sets `done`; the loop then owns it again.
+const DiffRead = struct {
+    ids: [][]u8,
+    /// Parallel to `ids`; null where the read did not get that far.
+    diffs: []?[]u8,
+    failure: ?anyerror = null,
+    done: std.atomic.Value(bool) = .init(false),
+
+    /// Takes `ids`.
+    fn create(alloc: Allocator, ids: [][]u8) !*DiffRead {
+        errdefer {
+            for (ids) |id| alloc.free(id);
+            alloc.free(ids);
+        }
+        const diffs = try alloc.alloc(?[]u8, ids.len);
+        errdefer alloc.free(diffs);
+        @memset(diffs, null);
+        const read = try alloc.create(DiffRead);
+        read.* = .{ .ids = ids, .diffs = diffs };
+        return read;
+    }
+
+    fn destroy(self: *DiffRead, alloc: Allocator) void {
+        for (self.ids) |id| alloc.free(id);
+        alloc.free(self.ids);
+        for (self.diffs) |diff| if (diff) |text| alloc.free(text);
+        alloc.free(self.diffs);
+        alloc.destroy(self);
+    }
+};
+
+/// A diff past this is cut; the transcript draws `diff.max_unified_rows` rows at most anyway (R3.7).
+const max_diff_bytes = 256 * 1024;
+
+fn readDiffs(read: *DiffRead, alloc: Allocator, io: std.Io, config: Config) void {
+    fetchDiffs(read, alloc, io, config) catch |err| {
+        read.failure = err;
+    };
+    read.done.store(true, .release);
+    shell_runtime.wakeLoop();
+}
+
+fn fetchDiffs(read: *DiffRead, alloc: Allocator, io: std.Io, config: Config) !void {
+    var scratch = std.heap.ArenaAllocator.init(alloc);
+    defer scratch.deinit();
+    var client: std.http.Client = .{ .allocator = alloc, .io = io };
+    defer client.deinit();
+    const endpoint = try connection.read(scratch.allocator(), &client, config.origin, config.token_file);
+    defer if (endpoint.bearer) |token| std.crypto.secureZero(u8, @constCast(token));
+    const session: t3.Session = .{ .client = &client, .endpoint = endpoint, .thread_id = config.thread_id };
+    var replies = std.heap.ArenaAllocator.init(alloc);
+    defer replies.deinit();
+    for (read.ids, read.diffs) |id, *slot| {
+        defer _ = replies.reset(.retain_capacity);
+        const diff = t3.activity.editDiff(try session.turnItem(replies.allocator(), id));
+        slot.* = try alloc.dupe(u8, diff[0..@min(diff.len, max_diff_bytes)]);
+    }
+}
+
 fn freeIds(alloc: Allocator, ids: anytype) void {
     var keys = ids.keyIterator();
     while (keys.next()) |id| alloc.free(id.*);

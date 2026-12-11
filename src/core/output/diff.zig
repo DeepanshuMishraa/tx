@@ -1467,6 +1467,153 @@ fn formatPreviewLines(
     return out.toOwnedSlice(alloc);
 }
 
+/// The most rows `formatUnifiedDiff` draws for one diff (R3.7).
+pub const max_unified_rows: usize = 200;
+
+/// Draws a unified diff, such as one a provider reports for an edit, in the
+/// rows Tx draws for its own edits. File headers are dropped, rows are
+/// numbered from each hunk header, a gap between hunks draws as `⋯`, rows
+/// past `max_rows` collapse into one count, and a row wider than `cols`
+/// ends in `…` (0 keeps rows whole). Text that is not a unified diff draws
+/// no rows. Caller owns the result.
+pub fn formatUnifiedDiff(
+    alloc: Allocator,
+    unified: []const u8,
+    max_rows: usize,
+    cols: u16,
+    styles: FormatStyles,
+) ![]u8 {
+    var lines: std.ArrayList(PreviewLine) = .empty;
+    defer lines.deinit(alloc);
+    var clipped = std.heap.ArenaAllocator.init(alloc);
+    defer clipped.deinit();
+    var hidden: usize = 0;
+    var old_line: u32 = 0;
+    var new_line: u32 = 0;
+    // Rows left in the current hunk on each side, from its header.
+    var old_left: u32 = 0;
+    var new_left: u32 = 0;
+    var hunks: usize = 0;
+    var rows = std.mem.splitScalar(u8, unified, '\n');
+    while (rows.next()) |raw| {
+        const row = std.mem.trimEnd(u8, raw, "\r");
+        if (old_left > 0 or new_left > 0) {
+            // An empty last row is the diff's final newline, not a row.
+            if (row.len == 0 and rows.peek() == null) break;
+            // "\ No newline at end of file" belongs to the row before it.
+            if (row.len > 0 and row[0] == '\\') continue;
+            const Row = enum { add, remove, keep, other };
+            const kind: Row = if (row.len == 0) .keep else switch (row[0]) {
+                '+' => .add,
+                '-' => .remove,
+                ' ' => .keep,
+                else => .other,
+            };
+            const text = if (row.len == 0) row else row[1..];
+            switch (kind) {
+                .add => if (new_left > 0) {
+                    try appendCapped(alloc, &lines, &hidden, max_rows, .{ .op = .addition, .new_line = new_line, .text = text });
+                    new_line +|= 1;
+                    new_left -= 1;
+                    continue;
+                },
+                .remove => if (old_left > 0) {
+                    try appendCapped(alloc, &lines, &hidden, max_rows, .{ .op = .deletion, .old_line = old_line, .text = text });
+                    old_line +|= 1;
+                    old_left -= 1;
+                    continue;
+                },
+                .keep => {
+                    try appendCapped(alloc, &lines, &hidden, max_rows, .{ .op = .context, .old_line = old_line, .new_line = new_line, .text = text });
+                    old_line +|= 1;
+                    new_line +|= 1;
+                    old_left -|= 1;
+                    new_left -|= 1;
+                    continue;
+                },
+                .other => {},
+            }
+            // Past the header's counts: the hunk is over.
+            old_left, new_left = .{ 0, 0 };
+        }
+        const hunk = parseHunkHeader(row) orelse continue;
+        old_line, old_left = .{ hunk.old_start, hunk.old_count };
+        new_line, new_left = .{ hunk.new_start, hunk.new_count };
+        if (hunks > 0) try appendCapped(alloc, &lines, &hidden, max_rows, .{ .op = .elision, .text = "⋯" });
+        hunks += 1;
+    }
+    var more_buffer: [48]u8 = undefined;
+    if (hidden > 0) {
+        try lines.append(alloc, .{ .op = .elision, .text = try std.fmt.bufPrint(&more_buffer, "⋯ {d} more lines", .{hidden}) });
+    }
+    if (cols != 0) {
+        var max_line_number: u32 = 1;
+        for (lines.items) |line| max_line_number = @max(max_line_number, line.new_line orelse line.old_line orelse 1);
+        // "  │ ", the number, " ", the sign, " ".
+        const prefix = 4 + decimalDigits(max_line_number) + 3;
+        const width = if (cols > prefix + 1) cols - prefix else 1;
+        for (lines.items) |*line| {
+            const cut = clipColumns(line.text, width) orelse continue;
+            line.text = try std.mem.concat(clipped.allocator(), u8, &.{ line.text[0..cut], "…" });
+        }
+    }
+    return formatPreviewLines(alloc, lines.items, styles);
+}
+
+/// Where to cut `text` so it and a trailing `…` fit `width` columns, or null
+/// when it fits whole. Counts one column per code point.
+fn clipColumns(text: []const u8, width: usize) ?usize {
+    var columns: usize = 0;
+    var cut: usize = 0;
+    for (text, 0..) |byte, index| {
+        // A continuation byte belongs to the code point before it.
+        if (byte & 0xc0 == 0x80) continue;
+        if (columns == width - 1) cut = index;
+        columns += 1;
+        if (columns > width) return cut;
+    }
+    return null;
+}
+
+const HunkHeader = struct { old_start: u32, old_count: u32, new_start: u32, new_count: u32 };
+
+/// Reads `@@ -a[,b] +c[,d] @@`; a missing count is 1.
+fn parseHunkHeader(row: []const u8) ?HunkHeader {
+    if (!std.mem.startsWith(u8, row, "@@ -")) return null;
+    var rest = row["@@ -".len..];
+    const old = parseRange(&rest) orelse return null;
+    if (!std.mem.startsWith(u8, rest, " +")) return null;
+    rest = rest[" +".len..];
+    const new = parseRange(&rest) orelse return null;
+    if (!std.mem.startsWith(u8, rest, " @@")) return null;
+    return .{ .old_start = old[0], .old_count = old[1], .new_start = new[0], .new_count = new[1] };
+}
+
+fn parseRange(rest: *[]const u8) ?[2]u32 {
+    const start = parseNumber(rest) orelse return null;
+    if (rest.len == 0 or rest.*[0] != ',') return .{ start, 1 };
+    rest.* = rest.*[1..];
+    const count = parseNumber(rest) orelse return null;
+    return .{ start, count };
+}
+
+fn parseNumber(rest: *[]const u8) ?u32 {
+    var end: usize = 0;
+    while (end < rest.len and std.ascii.isDigit(rest.*[end])) end += 1;
+    if (end == 0) return null;
+    const value = std.fmt.parseUnsigned(u32, rest.*[0..end], 10) catch return null;
+    rest.* = rest.*[end..];
+    return value;
+}
+
+fn appendCapped(alloc: Allocator, lines: *std.ArrayList(PreviewLine), hidden: *usize, max_rows: usize, line: PreviewLine) !void {
+    if (lines.items.len >= max_rows) {
+        hidden.* += 1;
+        return;
+    }
+    try lines.append(alloc, line);
+}
+
 const DiffRenderLine = struct {
     op: PreviewOp,
     line_number: ?u32,

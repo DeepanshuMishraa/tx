@@ -20,6 +20,8 @@ pub const Method = enum {
     project_mutation,
     command,
     persist_attachments,
+    /// One turn item whole; the projection leaves out large fields such as an edit's diff.
+    turn_item,
 
     fn wireName(self: Method) []const u8 {
         return switch (self) {
@@ -31,6 +33,7 @@ pub const Method = enum {
             .project_mutation => "projects.mutate",
             .command => "orchestration.dispatchCommand",
             .persist_attachments => "assets.persistChatAttachments",
+            .turn_item => "orchestration.getTurnItem",
         };
     }
 };

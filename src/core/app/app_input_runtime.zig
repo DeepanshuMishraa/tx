@@ -1221,6 +1221,11 @@ pub fn Runtime(comptime App: type) type {
                 if ((byte == 'r' or byte == 'R') and app.input_runtime.edit_state.input.items.len == 0 and
                     try app.refreshT3UsagePanel()) return;
             }
+            // `i` with nothing typed shows or hides the diffs of T3's edits.
+            if (comptime @hasDecl(App, "toggleT3Diffs")) {
+                if (byte == 'i' and app.input_runtime.edit_state.input.items.len == 0 and
+                    try app.toggleT3Diffs()) return;
+            }
             // A byte the wait card lets through moves no picker and closes no
             // menu behind it; `routeComposerShortcutAction` drops the edit.
             const card_holds_keys = waitCardHoldsKeys(app, agent);

@@ -19,6 +19,7 @@ const feedback = @import("core/feedback/runtime.zig");
 const settings_schema = @import("core/config/settings_schema.zig");
 const github_reference = @import("core/input/github_reference.zig");
 const image_attachments = @import("core/images/image_attachments.zig");
+const diff_output = @import("core/output/diff.zig");
 const leaf = @import("core/leaf/leaf.zig");
 
 test {
@@ -234,6 +235,83 @@ test "a command that exits non-zero shows as failed" {
     ))) orelse return error.NotATool;
     try testing.expectEqual(activity.State.failed, row.state);
     try testing.expectEqualStrings("Ran zig build", try row.phrase(a, "/repo"));
+}
+
+test "an edit's diff comes from T3's whole turn item" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqualStrings("@@ -1 +1 @@\n-x\n+y\n", activity.editDiff(try parse(a,
+        \\{"type":"file_change","diffStr":"@@ -1 +1 @@\n-x\n+y\n"}
+    )));
+    try testing.expectEqualStrings("@@ -1 +1 @@\n", activity.editDiff(try parse(a,
+        \\{"item":{"type":"file_change","diffStr":"@@ -1 +1 @@\n"}}
+    )));
+    try testing.expectEqualStrings("", activity.editDiff(try parse(a, "{\"type\":\"file_change\"}")));
+}
+
+// --- diffs ---
+
+const plain_diff_styles: diff_output.FormatStyles = .{ .added_fg = "", .removed_fg = "", .context_fg = "", .reset = "" };
+
+test "a unified diff draws as Tx's numbered diff rows" {
+    const out = try diff_output.formatUnifiedDiff(testing.allocator,
+        \\--- /repo/a.zig
+        \\+++ /repo/a.zig
+        \\@@ -9,3 +9,3 @@ fn main
+        \\ keep
+        \\-old
+        \\+new
+        \\\ No newline at end of file
+        \\@@ -40 +40,2 @@
+        \\ tail
+        \\+++ added row that looks like a header
+        \\
+    , diff_output.max_unified_rows, 0, plain_diff_styles);
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings(
+        "  │  9   keep\n" ++
+            "  │ 10 - old\n" ++
+            "  │ 10 + new\n" ++
+            "  │      ⋯\n" ++
+            "  │ 40   tail\n" ++
+            "  │ 41 + ++ added row that looks like a header\n",
+        out,
+    );
+}
+
+test "a long unified diff stops at its row cap" {
+    var unified: std.ArrayList(u8) = .empty;
+    defer unified.deinit(testing.allocator);
+    try unified.appendSlice(testing.allocator, "@@ -0,0 +1,5 @@\n");
+    for (0..5) |_| try unified.appendSlice(testing.allocator, "+row\n");
+    const out = try diff_output.formatUnifiedDiff(testing.allocator, unified.items, 2, 0, plain_diff_styles);
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings("  │ 1 + row\n  │ 2 + row\n  │     ⋯ 3 more lines\n", out);
+}
+
+test "a unified diff row wider than the pane ends in an ellipsis" {
+    const out = try diff_output.formatUnifiedDiff(testing.allocator, "@@ -1 +1 @@\n-abcdefghij\n+é123456789\n", 50, 16, plain_diff_styles);
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings("  │ 1 - abcdefg…\n  │ 1 + é123456…\n", out);
+}
+
+test "text that is not a unified diff draws no rows" {
+    const none = try diff_output.formatUnifiedDiff(testing.allocator, "hello\nworld\n", 50, 0, plain_diff_styles);
+    defer testing.allocator.free(none);
+    try testing.expectEqualStrings("", none);
+}
+
+test "any bytes after a hunk header draw without a crash" {
+    var prng = std.Random.DefaultPrng.init(0x7a11);
+    var input: [272]u8 = undefined;
+    const header = "@@ -1,9 +1,9 @@\n";
+    @memcpy(input[0..header.len], header);
+    for (0..500) |_| {
+        prng.random().bytes(input[header.len..]);
+        const out = try diff_output.formatUnifiedDiff(testing.allocator, &input, 50, 20, plain_diff_styles);
+        testing.allocator.free(out);
+    }
 }
 
 // --- leaf ---
@@ -579,6 +657,12 @@ test "/widget takes on or off" {
     try testing.expectEqual(t3.preference.UsageWidget.on, t3.preference.UsageWidget.parseName(" on\n").?);
     try testing.expectEqual(t3.preference.UsageWidget.off, t3.preference.UsageWidget.parseName("off").?);
     try testing.expectEqual(@as(?t3.preference.UsageWidget, null), t3.preference.UsageWidget.parseName("maybe"));
+}
+
+test "the saved inline diff choice reads on or off" {
+    try testing.expectEqual(t3.preference.InlineDiffs.on, t3.preference.InlineDiffs.parseName("on\n").?);
+    try testing.expectEqual(t3.preference.InlineDiffs.off, t3.preference.InlineDiffs.parseName(" off").?);
+    try testing.expectEqual(@as(?t3.preference.InlineDiffs, null), t3.preference.InlineDiffs.parseName("yes"));
 }
 
 // --- Rex plugin install ---

@@ -3963,6 +3963,28 @@ const App = struct {
         try self.shell.requestTerminalReset(&self.metrics);
     }
 
+    /// Draws a T3 edit's unified diff under its row in Tx's diff rows. It is
+    /// its own entry, not an attached diff block, so a finished tool group
+    /// does not fold it away.
+    pub fn writeT3Diff(self: *App, unified: []const u8) !void {
+        const diff_mod = @import("core/output/diff.zig");
+        const rows = try diff_mod.formatUnifiedDiff(self.alloc, unified, diff_mod.max_unified_rows, self.shell.layout.cols, .{
+            .added_fg = ui_render.diff_added_color_style,
+            .removed_fg = ui_render.diff_removed_color_style,
+            .context_fg = ui_render.dim_style,
+            .added_word = ui_render.diff_added_word_style,
+            .removed_word = ui_render.diff_removed_word_style,
+            .reset = ui_render.reset_style,
+        });
+        defer self.alloc.free(rows);
+        if (rows.len != 0) try self.writeTranscript(rows, true);
+    }
+
+    pub fn toggleT3Diffs(self: *App) !bool {
+        if (comptime host_target.is_wasm) return false;
+        return self.t3_session.toggleDiffs(self);
+    }
+
     /// Keeps text T3 accepted for Up to recall, as a Tx prompt is kept.
     pub fn recordT3SentText(self: *App, text: []const u8) void {
         InputSubmitRuntime.recordAcceptedTextHistory(self, max_prompt_history, text);

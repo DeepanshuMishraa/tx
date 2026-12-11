@@ -38,6 +38,10 @@ pub var failure_style: []const u8 = shared_theme.tx_dark.dim_style;
 pub var diff_added_style: []const u8 = shared_theme.tx_dark.diff_added_style;
 pub var diff_removed_style: []const u8 = shared_theme.tx_dark.diff_removed_style;
 pub var diff_added_marker_style: []const u8 = "";
+/// The theme's green and red whether or not a theme is pinned, for diffs that
+/// are always colored, such as T3 edits shown with `i`.
+pub var diff_added_color_style: []const u8 = shared_theme.tx_dark.diff_added_marker_truecolor;
+pub var diff_removed_color_style: []const u8 = shared_theme.tx_dark.diff_removed_marker_truecolor;
 pub var diff_removed_marker_style: []const u8 = "";
 pub var approval_button_inactive_style: []const u8 = shared_theme.tx_dark.approval_button_inactive_style;
 pub var selected_completion_style: []const u8 = shared_theme.tx_dark.selected_completion_style;
@@ -140,6 +144,8 @@ pub fn applyTheme(theme: shared_theme.Theme, terminal_bg: ?TerminalRgb) void {
 
     // Terminal-following defaults keep diff markers monochrome. An explicit
     // light/dark pin or named theme enables its green/red marker colors.
+    diff_added_color_style = if (truecolor_enabled) theme.diff_added_marker_truecolor else theme.diff_added_marker_fallback;
+    diff_removed_color_style = if (truecolor_enabled) theme.diff_removed_marker_truecolor else theme.diff_removed_marker_fallback;
     const theme_selected = shared_theme.variantPinned() or shared_theme.sourceName() != null;
     if (!theme_selected) {
         diff_added_marker_style = "";

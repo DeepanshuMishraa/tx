@@ -149,6 +149,42 @@ pub fn saveUsageWidget(alloc: Allocator, choice: UsageWidget) !void {
     try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
 }
 
+/// Whether T3 edits show their diff under their row. Off until `i` turns it on.
+pub const InlineDiffs = enum {
+    on,
+    off,
+
+    pub fn parseName(name: []const u8) ?InlineDiffs {
+        return std.meta.stringToEnum(InlineDiffs, std.mem.trim(u8, name, " \t\r\n"));
+    }
+};
+
+fn inlineDiffsPath(alloc: Allocator) ![]const u8 {
+    const profile = (try profiles.activeRoot(alloc, io_mod.homeDir())) orelse return error.T3ProfileUnavailable;
+    defer alloc.free(profile);
+    return std.Io.Dir.path.join(alloc, &.{ profile, "t3", "inline-diffs" });
+}
+
+/// The saved choice, or `off` when none is saved.
+pub fn loadInlineDiffs(alloc: Allocator) !InlineDiffs {
+    const file = try inlineDiffsPath(alloc);
+    defer alloc.free(file);
+    const bytes = switch (io_mod.readRegularFile(alloc, file, 32)) {
+        .bytes => |bytes| bytes,
+        .missing => return .off,
+        .too_large, .unreadable => return error.InvalidT3InlineDiffsPreference,
+    };
+    defer alloc.free(bytes);
+    return InlineDiffs.parseName(bytes) orelse error.InvalidT3InlineDiffsPreference;
+}
+
+pub fn saveInlineDiffs(alloc: Allocator, choice: InlineDiffs) !void {
+    const file = try inlineDiffsPath(alloc);
+    defer alloc.free(file);
+    try std.Io.Dir.cwd().createDirPath(io_mod.getIo(), std.Io.Dir.path.dirname(file).?);
+    try io_mod.writeFileAtomic(alloc, file, @tagName(choice));
+}
+
 const max_command_usage_bytes = 4 * 1024;
 
 fn commandUsagePath(alloc: Allocator) ![]const u8 {
