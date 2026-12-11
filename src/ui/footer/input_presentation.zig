@@ -3,7 +3,6 @@ const question_prompt = @import("../../core/agent/question_prompt.zig");
 const auth_runtime = @import("../../core/auth/auth_runtime.zig");
 const credentials = @import("../../core/auth/credentials.zig");
 const image_attachments = @import("../../core/images/image_attachments.zig");
-const types = @import("../../core/shared/types.zig");
 const image_preview = @import("../image_preview/image_preview.zig");
 const command_specs = @import("../../core/slash_commands/command_specs.zig");
 const display_width = @import("../../core/shared/display_width.zig");
@@ -24,6 +23,7 @@ pub const max_model_picker_rows: u16 = list_window.default_max_picker_rows;
 pub const composeDividerRow = row_text.composeDividerRow;
 pub const appendClipped = row_text.appendClipped;
 pub const appendAbsoluteColumn = row_text.appendAbsoluteColumn;
+pub const ComposerPreviews = image_preview.ComposerPreviews;
 
 pub const PickerKind = enum { model_stage, copy_stage, provider_stage, models, effort, file, slash, skills, help, settings, sessions, fork, agents, mcp, usage, auth };
 pub const CappedInputRows = struct {
@@ -35,6 +35,7 @@ pub const CappedInputRows = struct {
 pub const RawInputGeometry = struct {
     summary: visual_layout.Summary,
     window: visual_layout.VisibleWindow,
+    previews: ComposerPreviews,
     total_lines: u16,
     input_extra: u16,
     slash_completion_count: usize,
@@ -226,36 +227,16 @@ pub fn cappedInputRows(total_rows: usize, content_bottom: u16, input_visible: bo
 const composer_preview_indent: u16 = 2;
 /// A screen with fewer transcript rows keeps them for the transcript.
 const min_content_rows_for_previews: u16 = image_preview.composer_box.rows * 3;
-/// The most pending images drawn above the composer.
-const max_composer_previews = 16;
 
-/// The pending images' previews that fit one row of the screen; the rest
-/// keep only their badges in the text.
-fn composerPreviews(images: []const types.ImageAttachment, terminal_cols: u16, out: *[max_composer_previews]image_preview.Preview) []const image_preview.Preview {
-    return image_preview.previewsInRow(images, image_preview.composer_box, terminal_cols -| composer_preview_indent, out);
-}
-
-/// The rows the pending images' thumbnails take above the composer's text:
-/// the tallest one's, when the screen has room, else none.
-fn composerPreviewRows(images: []const types.ImageAttachment, terminal_cols: u16, content_bottom: u16, input_visible: bool) u16 {
-    if (images.len == 0 or !input_visible or content_bottom < min_content_rows_for_previews) return 0;
-    var buf: [max_composer_previews]image_preview.Preview = undefined;
-    return image_preview.rowsOf(composerPreviews(images, terminal_cols, &buf));
-}
-
-/// Row `row` of the pending images' thumbnails, side by side.
 pub fn composeComposerPreviewRow(
     alloc: Allocator,
-    images: []const types.ImageAttachment,
-    terminal_cols: u16,
+    previews: *const ComposerPreviews,
     row: u16,
 ) !std.ArrayList(u8) {
-    var buf: [max_composer_previews]image_preview.Preview = undefined;
-    const previews = composerPreviews(images, terminal_cols, &buf);
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
     try out.writer.splatByteAll(' ', composer_preview_indent);
-    try image_preview.writeRowOfImages(&out.writer, previews, row);
+    try previews.writeRow(&out.writer, row);
     return out.toArrayList();
 }
 
@@ -321,7 +302,13 @@ pub fn measureRawInputGeometryPreparedWithProvider(
         .skill_tokens = display_skill_tokens,
     }, raw_anchor);
     const capped = cappedInputRows(summary.total_rows, content_bottom, input_visible);
-    const preview_rows = composerPreviewRows(display_images, terminal_cols, content_bottom, input_visible);
+    const previews: ComposerPreviews = if (input_visible and content_bottom >= min_content_rows_for_previews)
+        .measure(display_images, .{
+            .cols = terminal_cols -| composer_preview_indent,
+            .rows = @intCast(@max(image_preview.composer_box.rows, capped.row_limit - 1 - capped.input_extra)),
+        })
+    else
+        .{};
     const window = visual_layout.visibleWindow(summary.cursor.row_index, summary.total_rows, capped.row_limit);
     const slash_query_active = slashCompletionPickerActive(ctx, modal_active, show_model_query, show_provider_query or show_file_query);
     const slash_completion_count = if (slash_query_active)
@@ -338,8 +325,9 @@ pub fn measureRawInputGeometryPreparedWithProvider(
     return .{
         .summary = summary,
         .window = window,
+        .previews = previews,
         .total_lines = capped.total_lines,
-        .input_extra = capped.input_extra +| preview_rows,
+        .input_extra = capped.input_extra + previews.rows,
         .slash_completion_count = slash_completion_count,
         .show_slash_query = show_slash_query,
         .picker_start_col = picker_start_col,

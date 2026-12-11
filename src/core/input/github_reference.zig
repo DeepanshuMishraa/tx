@@ -1,4 +1,5 @@
 const std = @import("std");
+const image_attachments = @import("../images/image_attachments.zig");
 
 pub const Kind = enum { pull_request, issue };
 
@@ -34,6 +35,7 @@ pub fn find(input: []const u8, cursor: usize) ?Query {
     while (end < input.len and !std.ascii.isWhitespace(input[end])) : (end += 1) {
         if (end - start >= Query.max_query_bytes + marks) return null;
     }
+    if (image_attachments.isImagePlaceholderHash(input[0..end], start)) return null;
     return .{
         .kind = if (marks == 1) .pull_request else .issue,
         .start = start,

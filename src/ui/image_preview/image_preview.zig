@@ -22,7 +22,7 @@ pub const chat_box: Box = .{ .cols = 60, .rows = 24 };
 /// The box each pending image fits in above the composer.
 pub const composer_box: Box = .{ .cols = 16, .rows = 4 };
 /// The columns between two images on a row.
-pub const gap: u16 = 1;
+const gap: u16 = 1;
 
 /// The most image sizes one process registers. Later images keep their badge.
 const max_entries = 64;
@@ -267,36 +267,74 @@ fn writeDiacritic(writer: *std.Io.Writer, index: u16) std.Io.Writer.Error!void {
 }
 
 /// Writes row `row` of each image in `images`, `gap` spaces apart.
-pub fn writeRowOfImages(writer: *std.Io.Writer, images: []const Preview, row: u16) std.Io.Writer.Error!void {
+fn writeRowOfImages(writer: *std.Io.Writer, images: []const Preview, row: u16) std.Io.Writer.Error!void {
     for (images, 0..) |image, index| {
         if (index > 0) try writer.splatByteAll(' ', gap);
         try writeRow(writer, image, row);
     }
 }
 
-/// The previews of `images` in `box`, at most `out.len` of them and only
-/// as many as fit side by side in `width` columns, in order.
-pub fn previewsInRow(images: []const types.ImageAttachment, box: Box, width: usize, out: []Preview) []const Preview {
-    var count: usize = 0;
-    var used: usize = 0;
-    for (images) |image| {
-        if (count == out.len) break;
-        const shown = preview(image, box) orelse continue;
-        const needed = used + (if (count > 0) gap else 0) + shown.size.cols;
-        if (needed > width) break;
-        out[count] = shown;
-        used = needed;
-        count += 1;
-    }
-    return out[0..count];
-}
+pub const ComposerPreviews = struct {
+    const max_previews = 16;
+    const row_gap: u16 = 1;
+    const Strip = struct { end: usize, top: u16, height: u16 };
 
-/// The tallest image in `images`, in rows.
-pub fn rowsOf(images: []const Preview) u16 {
-    var rows: u16 = 0;
-    for (images) |image| rows = @max(rows, image.size.rows);
-    return rows;
-}
+    previews: [max_previews]Preview = undefined,
+    strips: [max_previews]Strip = undefined,
+    count: usize = 0,
+    strip_count: usize = 0,
+    strip_width: u16 = 0,
+    rows: u16 = 0,
+
+    pub fn measure(images: []const types.ImageAttachment, space: Box) ComposerPreviews {
+        var layout: ComposerPreviews = .{};
+        if (!enabled or space.cols == 0 or space.rows == 0) return layout;
+        for (images) |image| {
+            if (layout.count == max_previews) break;
+            const shown = preview(image, composer_box) orelse continue;
+            if (shown.size.cols > space.cols) continue;
+            if (!layout.append(shown, space)) break;
+        }
+        return layout;
+    }
+
+    /// Places a thumbnail in the current strip or starts the next one.
+    pub fn append(self: *ComposerPreviews, shown: Preview, space: Box) bool {
+        if (self.count == max_previews or shown.size.cols > space.cols) return false;
+        const next_width = @as(u32, self.strip_width) + gap + shown.size.cols;
+        const wrap = self.strip_count > 0 and next_width > space.cols;
+        if (self.strip_count == 0 or wrap) {
+            const top = @as(u32, self.rows) + if (wrap) row_gap else 0;
+            if (top + shown.size.rows > space.rows) return false;
+            self.strips[self.strip_count] = .{ .end = self.count, .top = @intCast(top), .height = 0 };
+            self.strip_count += 1;
+            self.strip_width = shown.size.cols;
+        } else {
+            const strip = self.strips[self.strip_count - 1];
+            if (@as(u32, strip.top) + shown.size.rows > space.rows) return false;
+            self.strip_width = @intCast(next_width);
+        }
+
+        self.previews[self.count] = shown;
+        self.count += 1;
+        const strip = &self.strips[self.strip_count - 1];
+        strip.end = self.count;
+        strip.height = @max(strip.height, shown.size.rows);
+        self.rows = strip.top + strip.height;
+        return true;
+    }
+
+    pub fn writeRow(self: *const ComposerPreviews, writer: *std.Io.Writer, row: u16) std.Io.Writer.Error!void {
+        var start: usize = 0;
+        for (self.strips[0..self.strip_count]) |strip| {
+            if (row < strip.top) return;
+            if (row - strip.top < strip.height) {
+                return writeRowOfImages(writer, self.previews[start..strip.end], row - strip.top);
+            }
+            start = strip.end;
+        }
+    }
+};
 
 test "supportedFor names kitty, Ghostty, and libghostty terminals outside multiplexers" {
     try std.testing.expect(supportedFor(.{ .term = "xterm-kitty" }));

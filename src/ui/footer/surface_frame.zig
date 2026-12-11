@@ -100,6 +100,7 @@ const FooterSurfaceProjection = struct {
     input_cursor: usize,
     input_summary: visual_layout.Summary,
     input_window: visual_layout.VisibleWindow,
+    composer_previews: input_presentation.ComposerPreviews,
     input_extra: u16,
     input_visible: bool,
     composer_top_chrome_rows: u16,
@@ -523,6 +524,7 @@ fn buildFooterSurfaceProjection(
         .input_cursor = ctx.input.edit_state.cursor,
         .input_summary = geometry.summary,
         .input_window = geometry.window,
+        .composer_previews = geometry.previews,
         .input_extra = geometry.input_extra,
         .input_visible = input_visible,
         .composer_top_chrome_rows = composer_top_chrome_rows,
@@ -723,6 +725,7 @@ pub const SurfaceFooterMeasurement = struct {
         .anchor = null,
     },
     input_window: visual_layout.VisibleWindow = .{ .first_row = 0, .row_count = 1 },
+    composer_previews: input_presentation.ComposerPreviews = .{},
     input_extra: u16 = 0,
     input_visible: bool = true,
     composer_top_chrome_rows: u16 = 1,
@@ -877,6 +880,7 @@ pub const SurfaceFooterMeasurement = struct {
             .input_cursor = self.input_cursor,
             .input_summary = self.input_summary,
             .input_window = self.input_window,
+            .composer_previews = self.composer_previews,
             .total_lines = self.total_lines,
             .show_picker = self.show_picker,
             .picker_kind = self.picker_kind,
@@ -1011,6 +1015,7 @@ pub noinline fn measureSurfaceFooter(
     measurement.input_cursor = projection.input_cursor;
     measurement.input_summary = projection.input_summary;
     measurement.input_window = projection.input_window;
+    measurement.composer_previews = projection.composer_previews;
     measurement.total_lines = projection.total_lines;
     measurement.input_extra = projection.input_extra;
     measurement.composer_top_chrome_rows = projection.composer_top_chrome_rows;

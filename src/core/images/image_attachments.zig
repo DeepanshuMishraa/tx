@@ -1622,6 +1622,11 @@ pub fn matchImagePlaceholder(text: []const u8, start: usize) ?ImagePlaceholderMa
     return .{ .id = id, .length = i + 1 - start };
 }
 
+pub fn isImagePlaceholderHash(text: []const u8, hash: usize) bool {
+    const hash_offset = image_placeholder_prefix.len - 1;
+    return hash >= hash_offset and matchImagePlaceholder(text, hash - hash_offset) != null;
+}
+
 pub fn imageAttachmentsSortedById(images: []const types.ImageAttachment) bool {
     var previous: ?usize = null;
     for (images) |image| {

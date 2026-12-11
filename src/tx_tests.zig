@@ -17,6 +17,8 @@ const threads_command = @import("core/t3/threads_command.zig");
 const program_resume = @import("ui/terminal/program_resume.zig");
 const feedback = @import("core/feedback/runtime.zig");
 const settings_schema = @import("core/config/settings_schema.zig");
+const github_reference = @import("core/input/github_reference.zig");
+const image_attachments = @import("core/images/image_attachments.zig");
 
 test {
     _ = @import("core/app/github_completion/github_completion.zig");
@@ -25,6 +27,50 @@ test {
 
 fn parse(arena: std.mem.Allocator, json: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, arena, json, .{});
+}
+
+test "composer image placeholders never open the GitHub picker" {
+    var first_buf: [32]u8 = undefined;
+    var second_buf: [32]u8 = undefined;
+    const first = try image_attachments.formatImagePlaceholder(&first_buf, 1);
+    const second = try image_attachments.formatImagePlaceholder(&second_buf, 20);
+    var input_buf: [96]u8 = undefined;
+    const input = try std.mem.print(&input_buf, "{s}{s}, see #42 and ##bug", .{ first, second });
+    for (0..first.len + second.len + 2) |cursor| {
+        try testing.expectEqual(@as(?github_reference.Query, null), github_reference.find(input, cursor));
+    }
+
+    const pr = github_reference.find(input, input.len - " and ##bug".len).?;
+    try testing.expectEqual(.pull_request, pr.kind);
+    try testing.expectEqual(@as(?u32, 42), pr.number());
+    const issue = github_reference.find(input, input.len).?;
+    try testing.expectEqual(.issue, issue.kind);
+    try testing.expectEqualStrings("bug", issue.text);
+}
+
+test "composer thumbnails wrap in paste order within the available rows" {
+    const space: image_preview.Box = .{ .cols = 10, .rows = 6 };
+    var layout: image_preview.ComposerPreviews = .{};
+    try testing.expect(layout.append(.{ .id = 1, .size = .{ .cols = 4, .rows = 1 } }, space));
+    try testing.expect(layout.append(.{ .id = 2, .size = .{ .cols = 5, .rows = 2 } }, space));
+    try testing.expect(layout.append(.{ .id = 3, .size = .{ .cols = 7, .rows = 3 } }, space));
+    try testing.expect(!layout.append(.{ .id = 4, .size = .{ .cols = 4, .rows = 1 } }, space));
+    try testing.expectEqual(@as(u16, 6), layout.rows);
+
+    var buf: [512]u8 = undefined;
+    var first: std.Io.Writer = .fixed(&buf);
+    try layout.writeRow(&first, 0);
+    const first_image = std.mem.find(u8, first.buffered(), "\x1b[38;2;0;0;1m").?;
+    const second_image = std.mem.find(u8, first.buffered(), "\x1b[38;2;0;0;2m").?;
+    try testing.expect(first_image < second_image);
+
+    var gap: std.Io.Writer = .fixed(&buf);
+    try layout.writeRow(&gap, 2);
+    try testing.expectEqualStrings("", gap.buffered());
+
+    var wrapped: std.Io.Writer = .fixed(&buf);
+    try layout.writeRow(&wrapped, 3);
+    try testing.expect(std.mem.startsWith(u8, wrapped.buffered(), "\x1b[38;2;0;0;3m"));
 }
 
 test "feedback opens the tx issue tracker" {
