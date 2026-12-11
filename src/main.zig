@@ -3963,6 +3963,11 @@ const App = struct {
         try self.shell.requestTerminalReset(&self.metrics);
     }
 
+    /// Keeps text T3 accepted for Up to recall, as a Tx prompt is kept.
+    pub fn recordT3SentText(self: *App, text: []const u8) void {
+        InputSubmitRuntime.recordAcceptedTextHistory(self, max_prompt_history, text);
+    }
+
     pub fn submitT3Composer(self: *App) !bool {
         if (comptime host_target.is_wasm) return false;
         return self.t3_session.submit(self);

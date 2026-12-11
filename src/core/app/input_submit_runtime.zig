@@ -1252,7 +1252,7 @@ pub fn SubmitRuntime(comptime App: type) type {
                 }
                 app.shell.render_requests.request(.footer);
             };
-            recordAcceptedSlashCommandHistory(
+            recordAcceptedTextHistory(
                 app,
                 max_prompt_history,
                 command_copy,
@@ -1519,7 +1519,9 @@ pub fn SubmitRuntime(comptime App: type) type {
             );
         }
 
-        fn recordAcceptedSlashCommandHistory(
+        /// Records text that went out with no paste blocks, images, or chips kept
+        /// for recall: a slash command, or a prompt T3 sent.
+        pub fn recordAcceptedTextHistory(
             app: *App,
             max_prompt_history: usize,
             command: []const u8,

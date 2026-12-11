@@ -1289,10 +1289,12 @@ pub const State = struct {
                     clearComposer(app);
                     try app.input_runtime.insertionState().insertSlice(app.alloc, choice, .clear);
                 } else {
+                    app.recordT3SentText(choice);
                     try self.submitSlash(app, choice);
                 }
                 return true;
             }
+            app.recordT3SentText(trimmed);
             try self.submitSlash(app, trimmed);
             return true;
         }
@@ -1628,6 +1630,7 @@ pub const State = struct {
             .text = try app.alloc.dupe(u8, text),
             .mode = self.followUpMode(),
         });
+        app.recordT3SentText(text);
         clearComposer(app);
         app.playInteractionSound();
     }
@@ -1729,6 +1732,7 @@ pub const State = struct {
             };
         }
         try self.writeMessage(app, &id, "user", shown.written(), previews.items);
+        app.recordT3SentText(text);
         clearComposer(app);
         app.clearT3ComposerAttachments();
         app.playInteractionSound();
